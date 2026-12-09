@@ -66,6 +66,7 @@ driving the page with synthetic events from the injected script. Volumes come fr
 | `editFeature` / `fill` / `finishEdit` | verified | Plane 1 offset changed 12 → 20 mm; re-opening showed 20 mm, feature count unchanged |
 | `fill` for `list` (drop-down) fields | verified | `feature('Plane', { 'Plane type': 'Mid plane', Entities: ['Top', 'Plane 1'] })` made Plane 2. A drop-down's name is its `data-display-tooltip`, not a label element |
 | `draw`, `dimensionAt` | verified | `draw('Line', …)` and `draw('Point', …)`; `dimensionAt` on one line (15 → 20 mm) and between two lines (25.93 → 12 mm). Put the label 35 px or more from the geometry: 15 px missed |
+| `rectangle` after the scaling fix | verified (2026-12-09) | Drawn 120 x 70 px, width 49.82 → 15 mm scaled it to 36 x 21 px; the height was found on the first pick at the predicted middle of the scaled left edge (8.75 → 6 mm), constraint icons hidden while picking |
 | `activate(name)` via tool search | verified | In a 1389 px wide window the toolbar stopped at Coincident; Midpoint, Symmetric, Curvature, Normal, Pierce and Plane opened through Onshape's "Search tools" box |
 | Count-based `settle` | verified | Plane 1 and Boolean 2 found at the end of a 39–40 feature tree |
 | `viewFor` with a focused input | verified | Filter box focused before `newSketch('Front')`: the view key did not type into it (value stayed empty) |
