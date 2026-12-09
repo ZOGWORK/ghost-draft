@@ -49,6 +49,17 @@ describe('features', () => {
     expect(byName['Sketch 1'].hidden).toBe(true);
     expect(byName['Extrude 1'].error).toBe(false);
     expect(byName['Fillet 1'].error).toBe(true);
+    expect(byName['Fillet 1'].message).toBe('Select edges or faces to fillet.');
+  });
+
+  it('reads the feature type and state overlay from the row icon', () => {
+    const byName = Object.fromEntries(gd.features().map((f) => [f.name, f]));
+    expect(byName['Sketch 1'].type).toBe('new-sketch');
+    expect(byName['Extrude 1'].type).toBe('extrude');
+    // An under-defined sketch is a state, not an error (it once read as an error through its
+    // "error-overlay" class name, live on 2026-12-08)
+    expect(byName['Sketch 1'].states).toEqual(['underdefined']);
+    expect(byName['Sketch 1'].error).toBe(false);
   });
 
   it('finds a plane row by its name, not its position', () => {
@@ -103,7 +114,7 @@ describe('snapshot', () => {
       tab: 'Agent sandbox',
       featureCount: 7,
       complete: true,
-      features: ['Sketch 1', 'Extrude 1', 'Fillet 1 [error]'],
+      features: ['Sketch 1 [underdefined]', 'Extrude 1', 'Fillet 1 [error: Select edges or faces to fillet.]'],
       partCount: 1,
       parts: ['Part 1'],
     });

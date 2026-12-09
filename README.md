@@ -20,7 +20,8 @@ then reads the feature tree back and only reports success once the new feature i
 
 ## Status
 
-Early. The page reader and a first set of actions are being built and verified live one by one. The table in
+Early, but it models. Sketches with typed dimensions and constraints, extrude, revolve, fillet, shell,
+split, boolean and mirror have run against real Onshape and been checked by volume. The table in
 [docs/verification.md](docs/verification.md) is the source of truth for which actions have been run against
 real Onshape and which have not.
 
@@ -28,7 +29,7 @@ real Onshape and which have not.
 
 ```
 agent ──(inject dist/ghostdraft.inject.js)──▶ your signed-in Onshape tab
-      ──GhostDraft.sketchRectangle({...})──▶ clicks toolbar / types values in the page
+      ──GhostDraft.rectangle({...})──▶ clicks toolbar / types values in the page
       ◀── { ok, features: [...], parts: [...] } ── reads the feature tree back
 ```
 

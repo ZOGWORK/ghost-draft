@@ -9,7 +9,16 @@ const parts = ['src/selectors.js', 'src/reader.js'].concat(
   fs.existsSync(path.join(root, 'src/actions.js')) ? ['src/actions.js'] : [],
 );
 
-const strip = (code) => code.replace(/^if \(typeof module !== 'undefined'.*$/gm, '');
+// The bundle is pasted into the page by an agent, so keep it small: drop the Node export line, block
+// comments, whole-line // comments, indentation and blank lines. Source files keep their comments.
+const strip = (code) =>
+  code
+    .replace(/^if \(typeof module !== 'undefined'.*$/gm, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('//'))
+    .join('\n');
 const body = parts.map((p) => `// ---- ${p}\n${strip(fs.readFileSync(path.join(root, p), 'utf8'))}`).join('\n');
 
 const out = `// Ghost Draft ${pkg.version} (GPL-3.0) https://github.com/ZOGWORK/ghost-draft

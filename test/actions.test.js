@@ -1,0 +1,178 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { JSDOM } from 'jsdom';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const SEL = require('../src/selectors.js');
+const createReader = require('../src/reader.js');
+const createActions = require('../src/actions.js');
+
+const html = readFileSync(new URL('./fixtures/part-studio.html', import.meta.url), 'utf8');
+
+function setup(extra = '') {
+  const dom = new JSDOM(html.replace('</div>\n', '</div>\n' + extra), { pretendToBeVisual: true });
+  const { window } = dom;
+  const doc = window.document;
+  // jsdom has no layout: treat every element as visible
+  Object.defineProperty(window.HTMLElement.prototype, 'offsetParent', { get() { return this.parentNode; } });
+  const reader = createReader(doc, SEL);
+  const gd = Object.assign(reader, createActions(doc, window, SEL, reader));
+  return { window, doc, gd };
+}
+
+/** Onshape-like list rows: a press on a row label toggles its "selected" class. */
+function selectableRows(doc) {
+  for (const label of doc.querySelectorAll(SEL.listItemLabel)) {
+    label.addEventListener('click', () => label.closest(SEL.listItem).classList.toggle('selected'));
+  }
+}
+
+describe('press', () => {
+  it('dispatches on the element itself, not on an SVG child under the point', () => {
+    const { doc, gd } = setup();
+    const tool = gd.findTool('Boolean');
+    tool.innerHTML = '<svg><use href="#x"></use></svg>';
+    const seen = [];
+    tool.addEventListener('mousedown', (e) => seen.push(e.target === tool));
+    doc.elementFromPoint = () => tool.querySelector('use');
+    gd.press(tool);
+    expect(seen).toEqual([true]);
+  });
+
+  it('sends a right-button press with a contextmenu event', () => {
+    const { gd } = setup();
+    const tab = gd.findTab('Agent sandbox');
+    const kinds = [];
+    tab.addEventListener('contextmenu', (e) => kinds.push(e.button));
+    gd.press(tab, { button: 2 });
+    expect(kinds).toEqual([2]);
+  });
+});
+
+describe('clearSelection', () => {
+  it('toggles selected rows off until none is selected', async () => {
+    const { doc, gd } = setup();
+    selectableRows(doc);
+    doc.querySelectorAll(SEL.listItem)[2].classList.add('selected');
+    doc.querySelectorAll(SEL.listItem)[9].classList.add('selected');
+    expect(await gd.clearSelection()).toBe(true);
+    expect(doc.querySelectorAll('.os-list-item.selected')).toHaveLength(0);
+  });
+});
+
+const mirrorDialog = `
+<div class="feature-dialog">
+  <div class="os-parameter-list-item"><label class="os-param-query-list-label">Entities to mirror</label>
+    <div class="os-param-query-list os-param-selection-list">
+      <li class="os-param-selection-list-entry">Part 2<span class="os-param-selection-list-entry-delete">×</span></li>
+    </div></div>
+  <div class="os-parameter-list-item"><label class="os-param-query-list-label">Mirror plane</label>
+    <div class="os-param-query-list os-param-selection-list"></div></div>
+  <div class="ns-dialog-button-ok"></div>
+</div>`;
+
+/** Onshape-like selection fields: pressing a field focuses it; pressing a row adds an entry there. */
+function selectionFields(doc) {
+  const fields = Array.from(doc.querySelectorAll('.os-param-selection-list'));
+  for (const f of fields) {
+    f.addEventListener('click', () => {
+      fields.forEach((x) => x.classList.remove(SEL.selectionFocusClass));
+      f.classList.add(SEL.selectionFocusClass);
+    });
+  }
+  doc.addEventListener('click', (e) => {
+    const del = e.target.closest && e.target.closest(SEL.selectionEntryDelete);
+    if (del) del.closest(SEL.selectionEntry).remove();
+  });
+  for (const label of doc.querySelectorAll(SEL.listItemLabel)) {
+    label.addEventListener('click', () => {
+      const f = doc.querySelector('.' + SEL.selectionFocusClass);
+      if (!f) return;
+      const name = label.textContent.trim();
+      const isPlane = ['Top', 'Front', 'Right'].includes(name);
+      f.insertAdjacentHTML('beforeend',
+        `<li class="os-param-selection-list-entry">${isPlane ? name + ' plane' : name}<span class="os-param-selection-list-entry-delete">×</span></li>`);
+    });
+  }
+}
+
+describe('dialog picks', () => {
+  it('fills a selection field with exactly the rows asked for', async () => {
+    const { doc, gd } = setup(mirrorDialog);
+    selectionFields(doc);
+    // Part 2 was pre-filled from an old selection and must go; Part 1 must land
+    gd.press(doc.querySelector('.ns-dialog-button-ok')); // no-op handler, just proves nothing throws
+    const picked = await gd.pickInto('Entities to mirror', 'Part 1');
+    expect(picked).toEqual(['Part 1']);
+    const plane = await gd.pickInto('Mirror plane', 'Right');
+    expect(plane).toEqual(['Right plane']);
+  });
+
+  it('finds a field by a pattern when Onshape words its label differently', () => {
+    const { gd } = setup(mirrorDialog.replace('Entities to mirror', 'Parts, surfaces, or curves to split'));
+    expect(() => gd.dialogParam([/^Parts.* to split$/])).not.toThrow();
+    expect(() => gd.dialogParam('Nope')).toThrow(/No field labelled Nope/);
+  });
+});
+
+describe('massProperties', () => {
+  it('reads Onshape automation attributes and closes the panel', async () => {
+    const panel = `
+      <button class="mass-properties" data-bs-original-title="Display mass and section properties"></button>
+      <div class="feature-dialog mass-property-dialog" style="display:none">
+        <input class="os-param-number" data-automation-tooltip-text="Mass: ">
+        <input class="os-param-number" data-automation-tooltip-text="Volume: 7999.99929 mm³">
+        <input class="os-param-number" data-automation-tooltip-text="Surface area: 2799.99982 mm²">
+        <div class="ns-dialog-button-cancel"></div>
+      </div>`;
+    const { doc, window, gd } = setup(panel);
+    selectableRows(doc);
+    const dlg = doc.querySelector('.mass-property-dialog');
+    let shown = false;
+    Object.defineProperty(dlg, 'offsetParent', { get: () => (shown ? doc.body : null) });
+    dlg.getClientRects = () => (shown ? [1] : []);
+    doc.querySelector('.mass-properties').addEventListener('click', () => { shown = true; });
+    dlg.querySelector('.ns-dialog-button-cancel').addEventListener('click', () => { shown = false; });
+    const r = await gd.massProperties('Part 1');
+    expect(r).toEqual({ ok: true, part: 'Part 1', volume: '7999.99929 mm³', area: '2799.99982 mm²' });
+    expect(shown).toBe(false);
+    expect(gd.quantity(r.volume)).toBeCloseTo(7999.99929, 5);
+    expect(window).toBeTruthy();
+  });
+});
+
+describe('constrain', () => {
+  it('refuses a name that is not a constraint tool', async () => {
+    const { doc, gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Front plane</div>');
+    doc.querySelector('canvas') || doc.body.insertAdjacentHTML('beforeend', '<canvas></canvas>');
+    const r = await gd.constrain('Extrude', [[0, 0]]);
+    expect(r).toEqual({ ok: false, reason: 'Unknown constraint "Extrude"' });
+  });
+});
+
+describe('notices', () => {
+  it('reads the preview notice bubbles that are showing', () => {
+    const { gd } = setup('<span class="osx-bubble-message">Selected tools and targets do not intersect.</span>');
+    expect(gd.notices()).toEqual(['Selected tools and targets do not intersect.']);
+    expect(SEL.noIntersectPattern.test(gd.notices()[0])).toBe(true);
+  });
+});
+
+describe('pointAt', () => {
+  it('parses the selection readout and presses the point again to deselect it', async () => {
+    const { window, doc, gd } = setup('<canvas></canvas><div class="primary-measurements"></div>');
+    const canvas = doc.querySelector('canvas');
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 100 });
+    const out = doc.querySelector('.primary-measurements');
+    let presses = 0;
+    canvas.addEventListener('click', () => {
+      presses += 1;
+      out.textContent = presses % 2 ? 'Point:0.000mm-51.462mm-31.187mm' : '';
+    });
+    const vp = { el: canvas, cx: 100, cy: 50 };
+    window.setTimeout = (fn) => fn();
+    expect(await gd.pointAt(vp, 10, 10)).toEqual([0, -51.462, -31.187]);
+    expect(presses).toBe(2);
+  });
+});

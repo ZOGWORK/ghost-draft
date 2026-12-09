@@ -70,19 +70,32 @@ function createReader(doc, SEL) {
     };
   }
 
+  function iconRefs(el) {
+    return Array.from(el.querySelectorAll(SEL.rowIconUse)).map(
+      (u) => u.getAttribute('href') || u.getAttribute('xlink:href') || '',
+    );
+  }
+
   function rowInfo(el) {
     const label = el.querySelector(SEL.listItemLabel);
     const tip = tooltip(label);
+    const refs = iconRefs(el);
+    const typeMatch = refs.map((h) => SEL.featureTypePattern.exec(h)).find(Boolean);
+    const states = refs.map((h) => SEL.overlayPattern.exec(h)).filter(Boolean).map((m) => m[1]);
     return {
       name: text(el.querySelector(SEL.listItemName)),
       // 'other' covers rows that are neither (feature-list folders): they are not modelling features.
       kind: el.classList.contains(SEL.defaultFeatureClass)
         ? 'default'
         : el.classList.contains(SEL.userFeatureClass) ? 'user' : 'other',
+      type: typeMatch ? typeMatch[1] : null,
+      states,
       hidden: el.classList.contains(SEL.hiddenClass) || SEL.hiddenTooltipPattern.test(tip),
       suppressed: SEL.suppressedTooltipPattern.test(tip) || hasClassMatching(el, SEL.suppressedClassPattern),
-      error: hasClassMatching(el, SEL.errorClassPattern),
-      warning: hasClassMatching(el, SEL.warningClassPattern),
+      error: el.classList.contains(SEL.errorRowClass) || states.some((st) => SEL.errorStatePattern.test(st)),
+      warning: el.classList.contains(SEL.warningRowClass) || states.some((st) => SEL.warningStatePattern.test(st)),
+      message: el.classList.contains(SEL.errorRowClass) || el.classList.contains(SEL.warningRowClass)
+        ? tip.replace(/^.*?(did not regenerate properly:\s*)/, '') : null,
       selected: classes(el).some((c) => SEL.selectedClassPattern.test(c)),
       tooltip: tip,
     };
@@ -165,7 +178,10 @@ function createReader(doc, SEL) {
       featureCount: count,
       complete: featuresComplete(),
       features: user.map((x) => {
-        const flags = ['error', 'warning', 'suppressed'].filter((k) => x[k]);
+        const flags = x.states
+          .concat(x.error && !x.states.some((st) => SEL.errorStatePattern.test(st)) ? ['error: ' + x.message] : [])
+          .concat(x.warning && !x.states.some((st) => SEL.warningStatePattern.test(st)) ? ['warning: ' + x.message] : [])
+          .concat(x.suppressed ? ['suppressed'] : []);
         return flags.length ? x.name + ' [' + flags.join(', ') + ']' : x.name;
       }),
       partCount: partCount(),
