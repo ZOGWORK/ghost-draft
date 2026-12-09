@@ -86,6 +86,32 @@ Building blocks for features without an action: `tool(name)`, `revealRow(name)`,
 `dialogParam(label)`, `pickInto(label, rows)`, `setNumber(label, value)`, `chooseOption(text)`,
 `confirmDialog()`, `cancelDialog()`, `notices()`, `pointAt(vp, x, y)`.
 
+## Any other feature or sketch tool
+
+Ghost Draft does not need an action per feature. For anything on the toolbar (Plane, Chamfer, Hole,
+Linear pattern, Loft, Sweep, Draft, Boolean subtract, …):
+
+1. Open the tool once and read its fields: `G.press(G.tool('Chamfer'))`, then `G.describeDialog()` returns
+   `[{ label, kind, value | options }]`, where `kind` is `selection`, `number`, `checkbox`, `choice` or `list`.
+   Close it with `G.cancelDialog()`.
+2. Run it with the labels you saw:
+   `await G.feature('Plane', { Entities: 'Top', 'Offset distance': 12, 'Flip normal': true }, { parts: 'same' })`.
+   - `selection` takes row names (`'Top'`, `'Part 2'`) and/or viewport points `{ at: [dx, dy] }`.
+   - A `choice` row with no label (for example Boolean's Union / Subtract / Intersect) can be given any
+     key; Ghost Draft finds the row by the option text.
+   - `options.parts`: `'more'`, `'fewer'` or `'same'` makes `ok` also check the part count.
+   - If Onshape keeps the dialog open (bad input), the result is `ok: false` with the dialog's fields, and
+     the dialog is cancelled.
+3. To change an existing feature: `await G.editFeature('Plane 1')` (returns its fields), `await G.fill(label, value)`
+   for each change, then `await G.finishEdit('Plane 1')`.
+
+Inside a sketch, `await G.draw('Line', [[x1, y1], [x2, y2]])` presses any sketch tool at viewport points,
+and `await G.dimensionAt([x, y], [px, py], 25)` (one entity) or `dimensionAt([[x1, y1], [x2, y2]], place, 25)`
+(between two) adds a typed dimension. Follow with `constrain` and `sketchState()` as usual.
+
+Always check volumes after a feature that changes solids (`massProperties`) against your own arithmetic,
+and re-read `parts()`: Onshape renumbers parts when one is consumed.
+
 ## Fully defined sketches
 
 Onshape marks an underdefined sketch with an overlay on its row; Ghost Draft reads it as
@@ -102,6 +128,7 @@ Onshape marks an underdefined sketch with an overlay on its row; Ghost Draft rea
   Always check `state`, and if it is still `underdefined`, tell the user instead of guessing.
 - Each plane's named view has its own zoom. Use a `pxPerMm` only on the plane it came from.
 - In long feature trees only rows near the visible part exist; `revealRow` scrolls to find them.
-- Not verified yet: spline, extrude Add/Intersect, boolean subtract/intersect, open shell, the
+- Not verified yet: spline, extrude Add/Intersect, boolean intersect, open shell, `list` (drop-down)
+  fields in `fill`, `draw` and `dimensionAt`, the
   constraints Midpoint, Normal, Pierce, Symmetric and Curvature, and `createPartStudio`/`renameTab` as
   functions.

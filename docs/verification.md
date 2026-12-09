@@ -54,7 +54,16 @@ driving the page with synthetic events from the injected script. Volumes come fr
 | `shell({ faceAt })` | **unverified** | |
 | `split({ parts, plane })` | verified | Split by the Right plane: parts 2 → 3 |
 | `boolean({ parts })` union | verified | Parts 3 → 2 |
-| `boolean` subtract / intersect | **unverified** | |
+| `boolean` subtract (via `feature`) | verified | `feature('Boolean', { operation: 'Subtract', Tools: 'Part 2', Targets: 'Part 8' }, { parts: 'fewer' })`: parts 9 → 8, target 2806.888 → 1986.147 mm³ (1986.1 expected: the overlap removed is π(15² − 4²)/4 × 5 mm) |
+| `boolean` intersect | **unverified** | |
+| `describeDialog()` | verified | Plane dialog read as Entities (selection), Offset distance (number, 25 mm), Flip normal (checkbox) |
+| `feature(toolName, fields)` | verified | Plane 1 made from Top at 12 mm with Flip normal; Boolean subtract above |
+| `editFeature` / `fill` / `finishEdit` | verified | Plane 1 offset changed 12 → 20 mm; re-opening showed 20 mm, feature count unchanged |
+| `fill` for `list` (drop-down) fields | **unverified** | The option selector has not been seen live |
+| `draw`, `dimensionAt` | **unverified** | Built on the same presses as `rectangle`/`circle` |
+| Count-based `settle` | verified | Plane 1 and Boolean 2 found at the end of a 39–40 feature tree |
+| `viewFor` with a focused input | verified | Filter box focused before `newSketch('Front')`: the view key did not type into it (value stayed empty) |
+| `closeSketch()` by name | verified | Sketch 16 found and reported by name |
 | `mirror({ parts, plane })` | verified | Part 1 about Right: new 8000 mm³ part |
 | `renameFeature(from, to)` | verified | Extrude 1 → "Block" |
 | `massProperties(part)` | verified | Every volume above |

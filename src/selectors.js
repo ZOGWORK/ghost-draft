@@ -99,6 +99,59 @@ var GD_SELECTORS = {
     dimension: 'Dimension',
   },
 
+  // A toolbar tool that is switched on (Dimension, a constraint tool) carries this class
+  activeToolClass: 'is-active',
+  // Icon buttons inside dialogs (the direction arrow) are the nearest ancestor matching this
+  iconButton: '[class*="button"]',
+  // An open sketch's dialog text starts with its name: "Sketch 3 Sketch plane Top plane ×..."
+  sketchDialogPattern: /^(.*?)\s*Sketch plane/,
+
+  // Toolbar tools by tooltip name
+  tools: {
+    newSketch: 'Create new sketch',
+    undo: 'Undo',
+    extrude: 'Extrude',
+    revolve: 'Revolve',
+    mirror: 'Mirror',
+    split: 'Split',
+    boolean: 'Boolean',
+    fillet: 'Fillet',
+    shell: 'Shell',
+  },
+
+  // Field labels in feature dialogs, exactly as shown (seen 1.224.1000707)
+  labels: {
+    depth: 'Depth',
+    mergeScope: 'Merge scope',
+    revolveAxis: 'Revolve axis',
+    entitiesToMirror: 'Entities to mirror',
+    mirrorPlane: 'Mirror plane',
+    partsToSplit: [/^Parts.* to split$/],
+    splitTool: 'Entity to split with',
+    booleanTools: 'Tools',
+    booleanTargets: 'Targets',
+    radius: 'Radius',
+    hollow: 'Hollow',
+    partsToHollow: 'Parts to hollow',
+    shellThickness: 'Shell thickness',
+  },
+
+  // Field controls inside a dialog row (seen 1.224.1000707): a row of buttons (New / Add / Remove) is an
+  // .os-param-tabs holding .option items; a dropdown (Blind / Up to face) is an osx-select with a toggle
+  checkboxInput: 'input[type="checkbox"]',
+  paramTabs: '.os-param-tabs',
+  paramOption: '.option',
+  selectToggle: '.os-select-toggle',
+  selectValue: '.os-select-match-text',
+  // Not yet seen live: the items of an open osx-select dropdown
+  selectOption: '.os-select-choices-row, .osx-select-choices-row, .dropdown-item, [role="option"]',
+
+  // Context menu items on tabs and feature rows
+  menu: {
+    rename: 'Rename',
+    edit: 'Edit…',
+  },
+
   // Sketch constraint tools, by their tooltip names (seen 1.224.1000707)
   constraints: [
     'Coincident', 'Concentric', 'Parallel', 'Tangent', 'Horizontal', 'Vertical', 'Perpendicular', 'Equal',

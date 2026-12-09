@@ -4,6 +4,13 @@ All notable changes. Versions follow [semver](https://semver.org/).
 
 ## 0.3.0
 
+- Any feature without its own action: `describeDialog()` reads an open dialog's fields, `feature(tool, fields)`
+  fills and confirms it, `editFeature` / `fill` / `finishEdit` change an existing feature. `draw` and
+  `dimensionAt` for any sketch tool.
+- Review fixes: `settle` finds new features by the feature count, not by diffing rendered rows; notices are
+  compared against a mark taken before the dialog opened; `closeSketch` and `sketchState` work by the open
+  sketch's name; view keys go to the page, not a focused input; `renameFeature` never types into the filter box.
+
 - Modelling actions (`src/actions.js`), driving Onshape's own UI with synthetic events: `newSketch`,
   `rectangle`, `circle`, `line`, `arc`, `spline`, `closeSketch`, `extrude` (New / Add / Remove / Intersect,
   merge scope, direction flip), `revolve`, `fillet`, `shell`, `split`, `boolean`, `mirror`,

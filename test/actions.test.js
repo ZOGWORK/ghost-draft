@@ -176,3 +176,51 @@ describe('pointAt', () => {
     expect(presses).toBe(2);
   });
 });
+
+const dialogHtml = `<div class="feature-dialog">Fillet 1
+  <div class="os-parameter-list-item"><div class="os-param-tabs"><div class="option">Edge</div><div class="option">Full round</div></div></div>
+  <div class="os-parameter-list-item"><label class="os-param-query-list-label">Entities to fillet</label><div class="os-param-selection-list"></div></div>
+  <div class="os-parameter-list-item"><span class="os-param-label">Radius</span><input class="os-param-number" value="0.2 in"></div>
+  <div class="os-parameter-list-item"><label><input type="checkbox"><span class="os-param-checkbox-label">Tangent propagation</span></label></div>
+</div>`;
+
+describe('describeDialog and fill', () => {
+  it('lists any dialog\'s fields with their kinds', () => {
+    const { gd } = setup(dialogHtml);
+    expect(gd.describeDialog()).toEqual([
+      { label: '', kind: 'choice', options: ['Edge', 'Full round'] },
+      { label: 'Entities to fillet', kind: 'selection', value: [] },
+      { label: 'Radius', kind: 'number', value: '0.2 in' },
+      { label: 'Tangent propagation', kind: 'checkbox', value: false },
+    ]);
+  });
+
+  it('fills a number, a checkbox and an unlabelled choice', async () => {
+    const { window, doc, gd } = setup(dialogHtml);
+    window.setTimeout = (fn) => fn();
+    // A dispatched click toggles a checkbox by itself, as in a browser
+    const chosen = [];
+    for (const o of doc.querySelectorAll('.option')) o.addEventListener('click', () => chosen.push(o.textContent));
+    expect(await gd.fill('Radius', 2)).toBe('2 mm');
+    expect(await gd.fill('Tangent propagation', true)).toBe(true);
+    expect(await gd.fill('type', 'Full round')).toBe('Full round');
+    expect(chosen).toEqual(['Full round']);
+  });
+});
+
+describe('notices', () => {
+  it('ignores a bubble that was already showing with the same text', () => {
+    const { doc, gd } = setup('<span class="osx-bubble-message">Selected tools and targets do not intersect.</span>');
+    const old = doc.querySelector('.osx-bubble-message');
+    expect(gd.notices(new Map([[old, old.textContent]]))).toEqual([]);
+    old.textContent = 'Something new';
+    expect(gd.notices(new Map([[old, 'Selected tools and targets do not intersect.']]))).toEqual(['Something new']);
+  });
+});
+
+describe('sketch names', () => {
+  it('reads the open sketch name even when it was renamed', () => {
+    expect(SEL.sketchDialogPattern.exec('Base profile Sketch plane Top plane ×')[1]).toBe('Base profile');
+    expect(SEL.sketchDialogPattern.exec('Sketch 12 Sketch plane Front plane')[1]).toBe('Sketch 12');
+  });
+});
