@@ -98,6 +98,51 @@ function createActions(doc, win, SEL, reader) {
     return el;
   }
 
+  /**
+   * Make a toolbar tool the active one. A narrow window folds the tools that do not fit out of the page
+   * entirely, so when the tool is not showing it is opened through Onshape's own "Search tools" box
+   * (Alt+C), which lists every tool by name.
+   */
+  async function activate(name) {
+    let el = null;
+    try {
+      el = tool(name);
+    } catch {
+      el = null;
+    }
+    if (el) {
+      if (!el.classList.contains(SEL.activeToolClass)) press(el);
+      await sleep(250);
+      return el;
+    }
+    const trigger = doc.querySelector(SEL.toolSearchTrigger);
+    if (!trigger) throw new Error('No toolbar tool named "' + name + '" is showing, and there is no tool search');
+    if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.blur) doc.activeElement.blur();
+    press(trigger);
+    const input = await waitFor(() =>
+      Array.from(doc.querySelectorAll(SEL.toolSearchInput)).find(
+        (i) => visible(i) && i.getAttribute('placeholder') === SEL.toolSearchPlaceholder,
+      ), 3000);
+    if (!input) throw new Error('The tool search box did not open');
+    const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set;
+    input.focus();
+    setter.call(input, name);
+    input.dispatchEvent(new win.Event('input', { bubbles: true }));
+    const hit = await waitFor(() =>
+      Array.from(doc.querySelectorAll(SEL.toolbarTool.split(' ').pop())).find(
+        (t) => visible(t) && reader.text(t.querySelector(SEL.toolLabel)) === name,
+      ), 3000);
+    if (!hit) {
+      key('Escape');
+      await sleep(300);
+      throw new Error('No tool named "' + name + '" in the Onshape tool search');
+    }
+    press(hit);
+    await waitFor(() => !visible(input), 3000);
+    await sleep(300);
+    return hit;
+  }
+
   function byTooltip(text) {
     return Array.from(doc.querySelectorAll('[' + SEL.tooltipAttrs.slice(0, 3).join('],[') + ']')).find(
       (e) => reader.tooltip(e) === text,
@@ -169,8 +214,13 @@ function createActions(doc, win, SEL, reader) {
     const l = Array.from(d.querySelectorAll(SEL.dialogLabel)).find((e) =>
       wanted.some((w) => (w instanceof RegExp ? w.test(reader.text(e)) : reader.text(e) === w)),
     );
-    if (!l) throw new Error('No field labelled ' + wanted.join(' / ') + ' in the open dialog');
-    return l.closest(SEL.dialogParamItem) || l.parentElement;
+    if (l) return l.closest(SEL.dialogParamItem) || l.parentElement;
+    // A drop-down has no label element: its name is an attribute on the select (Plane type, End type)
+    const named = Array.from(d.querySelectorAll('[' + SEL.listLabelAttr + ']')).find((e) =>
+      wanted.some((w) => (w instanceof RegExp ? w.test(e.getAttribute(SEL.listLabelAttr)) : e.getAttribute(SEL.listLabelAttr) === w)),
+    );
+    if (named) return named.closest(SEL.dialogParamItem) || named.parentElement;
+    throw new Error('No field labelled ' + wanted.join(' / ') + ' in the open dialog');
   }
 
   function viewport() {
@@ -341,7 +391,7 @@ function createActions(doc, win, SEL, reader) {
     await clearSelection();
     press(await revealRow(plane));
     await sleep(300);
-    press(tool(SEL.tools.newSketch));
+    await activate(SEL.tools.newSketch);
     const d = await waitFor(() => openDialog());
     const txt = d ? reader.text(d) : '';
     const onPlane = new RegExp('Sketch plane\\s*' + plane.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(txt);
@@ -372,9 +422,7 @@ function createActions(doc, win, SEL, reader) {
   }
 
   async function dimension(vp, at, place, value) {
-    const dim = tool(SEL.sketchTools.dimension);
-    if (!dim.classList.contains(SEL.activeToolClass)) press(dim);
-    await sleep(250);
+    await activate(SEL.sketchTools.dimension);
     await pressCanvas(vp, at[0], at[1]);
     await pressCanvas(vp, place[0], place[1]);
     const box = await waitFor(() => {
@@ -436,9 +484,8 @@ function createActions(doc, win, SEL, reader) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     if (!SEL.constraints.includes(name)) return { ok: false, reason: 'Unknown constraint "' + name + '"' };
     const vp = viewport();
-    const t = tool(name);
-    if (!t.classList.contains(SEL.activeToolClass)) press(t);
-    await sleep(300);
+    const seen = noticeMark();
+    await activate(name);
     // Canvas picks first, then rows: pressing in the viewport scrolls the (virtualized) feature list back
     // to the sketch, which takes a row revealed earlier out of the page again.
     for (const p of picks) if (typeof p !== 'string') await pressCanvas(vp, p[0], p[1]);
@@ -454,10 +501,14 @@ function createActions(doc, win, SEL, reader) {
     const state = await sketchState();
     if (state && state.indexOf('error') === 0) {
       // An over-constrained sketch cannot be solved; undo this constraint so the sketch stays usable.
-      press(tool(SEL.tools.undo));
+      await activate(SEL.tools.undo);
       await sleep(900);
       return { ok: false, constraint: name, state, undone: true, stateAfterUndo: await sketchState() };
     }
+    // A pick of the wrong kind (a vertex where an edge is needed) is refused with a notice, and the sketch
+    // stays solvable, so the state alone would look like success.
+    const refused = notices(seen).filter((n) => SEL.unusableEntitiesPattern.test(n));
+    if (refused.length) return { ok: false, constraint: name, state, notice: refused, reason: 'Onshape could not use the picks' };
     return { ok: !!state, constraint: name, state };
   }
 
@@ -508,11 +559,11 @@ function createActions(doc, win, SEL, reader) {
    * anchor: 'origin' then makes the bottom-left corner coincident with the Origin; with the two
    * dimensions that leaves the sketch fully defined (state 'defined', checked into ok).
    */
-  async function rectangle({ width, height, at = [-300, 150], size = [180, 90], anchor }) {
+  async function drawRectangle({ width, height, at = [-300, 150], size = [180, 90], anchor }) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     const vp = viewport();
     const [ax, ay] = at;
-    press(tool(SEL.sketchTools.rectangle));
+    await activate(SEL.sketchTools.rectangle);
     await sleep(300);
     await pressCanvas(vp, ax, ay);
     for (let i = 1; i <= 6; i++) move(vp, vp.cx + ax + (i * size[0]) / 6, vp.cy + ay - (i * size[1]) / 6);
@@ -531,13 +582,24 @@ function createActions(doc, win, SEL, reader) {
       if (w.ok) scale = pxPerMm(size[0], w.measured);
       dims.push(w);
     }
-    // Setting the width moved the left edge, the right edge, or both by half; it is not known which.
+    // The first dimension typed in a sketch scales the whole sketch about its centre by value/measured
+    // (seen live: a 120 x 70 px rectangle became 48 x 28 px around the same centre). In a sketch that
+    // already has a dimension, only the dimensioned edges move, the left, the right or both by half.
+    // Try the scaled position first, then those.
+    const k = w && w.ok && typeof width === 'number' && parseFloat(w.measured) > 0 ? width / parseFloat(w.measured) : 1;
+    const cx = ax + size[0] / 2;
+    const cy = ay - size[1] / 2;
+    const scaled = ([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k];
     const shift = w && w.ok && scale && typeof width === 'number' ? (parseFloat(w.measured) - width) * scale : 0;
-    const tries = shift ? [0, shift, -shift, shift / 2, -shift / 2] : [0];
+    const tries = (shift ? [0, shift, -shift, shift / 2, -shift / 2] : [0]).map((dx) => ([x, y]) => [x + dx, y]);
+    if (k !== 1) tries.unshift(scaled);
     if (height !== undefined) {
       let h = null;
-      for (const dx of tries) {
-        h = await dimension(vp, [ax + dx, hy], [ax + dx - 70, hy], withUnits(height));
+      // After scaling the edge can be short (20 px), and a third of the way along is then inside a
+      // corner's snap radius: aim at its middle instead.
+      for (const at of tries) {
+        const [ex, ey] = at === scaled ? scaled([ax, cy]) : at([ax, hy]);
+        h = await dimension(vp, [ex, ey], [ex - 70, ey], withUnits(height));
         if (h.ok) break;
       }
       dims.push(h);
@@ -546,10 +608,11 @@ function createActions(doc, win, SEL, reader) {
     await sleep(300);
     let anchored = null;
     if (anchor === 'origin') {
-      for (const dx of tries) {
+      for (const at of tries) {
+        const [px, py] = at([ax, ay]);
         // Only press Coincident where there is a point: a press on an edge would pin the edge instead.
-        if (!(await pointAt(vp, ax + dx, ay))) continue;
-        anchored = await constrain('Coincident', [[ax + dx, ay], SEL.origin]);
+        if (!(await pointAt(vp, px, py))) continue;
+        anchored = await constrain('Coincident', [[px, py], SEL.origin]);
         if (anchored.ok && anchored.state === 'defined') break;
       }
     }
@@ -568,11 +631,11 @@ function createActions(doc, win, SEL, reader) {
    * size the circle by a constraint such as Equal or Tangent instead). anchor: 'origin' makes the centre
    * coincident with the Origin (applied last).
    */
-  async function circle({ diameter, at = [0, 0], radiusPx = 60, anchor }) {
+  async function drawCircle({ diameter, at = [0, 0], radiusPx = 60, anchor }) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     const vp = viewport();
     const [x, y] = at;
-    press(tool(SEL.sketchTools.circle));
+    await activate(SEL.sketchTools.circle);
     await sleep(300);
     await pressCanvas(vp, x, y);
     for (let i = 1; i <= 5; i++) move(vp, vp.cx + x + (i * radiusPx) / 5, vp.cy + y);
@@ -603,10 +666,36 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /** Line between two canvas points, with an optional typed length. */
+  /**
+   * Run fn with the sketch's constraint icons hidden. Onshape draws an icon at each edge's middle, and on
+   * a small shape (a rectangle shrunk by its first dimension) the icons cover the edges and catch the
+   * presses meant for them ("A dimension cannot be created between these items").
+   */
+  async function iconsHidden(fn) {
+    let hidden = false;
+    try {
+      const box = dialogParam(SEL.labels.showConstraints).querySelector(SEL.checkboxInput);
+      if (box && box.checked) {
+        await fill(SEL.labels.showConstraints, false);
+        hidden = true;
+      }
+    } catch {
+      hidden = false;
+    }
+    try {
+      return await fn();
+    } finally {
+      if (hidden) await fill(SEL.labels.showConstraints, true);
+    }
+  }
+
+  const rectangle = (options) => iconsHidden(() => drawRectangle(options));
+  const circle = (options) => iconsHidden(() => drawCircle(options));
+
   async function line({ from, to, length }) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     const vp = viewport();
-    press(tool(SEL.sketchTools.line));
+    await activate(SEL.sketchTools.line);
     await sleep(300);
     await pressCanvas(vp, from[0], from[1]);
     for (let i = 1; i <= 5; i++) move(vp, vp.cx + from[0] + ((to[0] - from[0]) * i) / 5, vp.cy + from[1] + ((to[1] - from[1]) * i) / 5);
@@ -629,7 +718,7 @@ function createActions(doc, win, SEL, reader) {
   async function arc({ from, to, through, radius }) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     const vp = viewport();
-    press(tool(SEL.sketchTools.arc));
+    await activate(SEL.sketchTools.arc);
     await sleep(300);
     await pressCanvas(vp, from[0], from[1]);
     await pressCanvas(vp, to[0], to[1]);
@@ -646,7 +735,7 @@ function createActions(doc, win, SEL, reader) {
   async function spline({ points }) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     const vp = viewport();
-    press(tool(SEL.sketchTools.spline));
+    await activate(SEL.sketchTools.spline);
     await sleep(300);
     for (const p of points) await pressCanvas(vp, p[0], p[1]);
     key('Escape');
@@ -682,14 +771,31 @@ function createActions(doc, win, SEL, reader) {
 
   // ---------- features ----------
 
+  /**
+   * Choose a dialog option by its text (Extrude's New / Add / Remove, Boolean's Union / Subtract, ...).
+   * Onshape sets its own default just after a dialog opens (Add when the sketch touches a part), which
+   * can land after an early press, so the choice is checked and pressed again until it holds.
+   */
   async function chooseOption(text) {
-    const d = openDialog();
-    const el = Array.from(d.querySelectorAll('*')).find(
-      (e) => visible(e) && e.childElementCount === 0 && reader.text(e) === text,
-    );
-    if (!el) throw new Error('No option "' + text + '" in the open dialog');
-    press(el);
-    await sleep(300);
+    const find = () => {
+      const d = openDialog();
+      return d && Array.from(d.querySelectorAll('*')).find(
+        (e) => visible(e) && e.childElementCount === 0 && reader.text(e) === text,
+      );
+    };
+    const chosen = () => {
+      const el = find();
+      const option = el && el.closest(SEL.paramOption);
+      return !option || option.classList.contains(SEL.activeOptionClass);
+    };
+    for (let i = 0; i < 3; i++) {
+      const el = find();
+      if (!el) throw new Error('No option "' + text + '" in the open dialog');
+      press(el);
+      await sleep(500);
+      if (chosen()) return text;
+    }
+    throw new Error('Option "' + text + '" did not stay chosen');
   }
 
   function entries(param) {
@@ -774,8 +880,9 @@ function createActions(doc, win, SEL, reader) {
     const seen = noticeMark();
     press(await revealRow(sketch));
     await sleep(300);
-    press(tool(SEL.tools.extrude));
+    await activate(SEL.tools.extrude);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Extrude dialog did not open' };
+    await sleep(500);
     if (operation) await chooseOption(operation);
     const set = await setNumber(SEL.labels.depth, depth);
     const scopePicked = scope ? await pickInto(SEL.labels.mergeScope, scope) : [];
@@ -812,7 +919,7 @@ function createActions(doc, win, SEL, reader) {
     const before = mark();
     press(await revealRow(sketch));
     await sleep(300);
-    press(tool(SEL.tools.revolve));
+    await activate(SEL.tools.revolve);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Revolve dialog did not open' };
     const axis = dialogParam(SEL.labels.revolveAxis);
     press(axis.querySelector(SEL.selectionList) || axis);
@@ -828,7 +935,7 @@ function createActions(doc, win, SEL, reader) {
     await clearSelection();
     const before = mark();
     const partsBefore = reader.partCount();
-    press(tool(SEL.tools.mirror));
+    await activate(SEL.tools.mirror);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Mirror dialog did not open' };
     const picked = await pickInto(SEL.labels.entitiesToMirror, parts);
     const planePicked = await pickInto(SEL.labels.mirrorPlane, plane);
@@ -841,7 +948,7 @@ function createActions(doc, win, SEL, reader) {
     await clearSelection();
     const before = mark();
     const partsBefore = reader.partCount();
-    press(tool(SEL.tools.split));
+    await activate(SEL.tools.split);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Split dialog did not open' };
     const picked = await pickInto(SEL.labels.partsToSplit, parts);
     const toolPicked = await pickInto(SEL.labels.splitTool, plane);
@@ -854,7 +961,7 @@ function createActions(doc, win, SEL, reader) {
     await clearSelection();
     const before = mark();
     const partsBefore = reader.partCount();
-    press(tool(SEL.tools.boolean));
+    await activate(SEL.tools.boolean);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Boolean dialog did not open' };
     if (operation !== 'Union') await chooseOption(operation);
     const picked = await pickInto(SEL.labels.booleanTools, parts);
@@ -870,7 +977,7 @@ function createActions(doc, win, SEL, reader) {
   async function fillet({ edgesAt, radius }) {
     await clearSelection();
     const before = mark();
-    press(tool(SEL.tools.fillet));
+    await activate(SEL.tools.fillet);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Fillet dialog did not open' };
     const vp = viewport();
     for (const p of edgesAt) await pressCanvas(vp, p[0], p[1]);
@@ -886,7 +993,7 @@ function createActions(doc, win, SEL, reader) {
   async function shell({ parts, faceAt, thickness }) {
     await clearSelection();
     const before = mark();
-    press(tool(SEL.tools.shell));
+    await activate(SEL.tools.shell);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Shell dialog did not open' };
     let picked = [];
     if (parts) {
@@ -957,7 +1064,9 @@ function createActions(doc, win, SEL, reader) {
       .map((item) => {
         const kind = fieldKind(item);
         const labelEl = item.querySelector(SEL.dialogLabel);
-        const field = { label: labelEl ? reader.text(labelEl) : '', kind };
+        const named = item.querySelector('[' + SEL.listLabelAttr + ']');
+      const label = labelEl ? reader.text(labelEl) : named ? named.getAttribute(SEL.listLabelAttr) : '';
+      const field = { label, kind };
         if (kind === 'selection') field.value = entries(item);
         if (kind === 'number') {
           const input = item.querySelector(SEL.numberField);
@@ -1063,7 +1172,7 @@ function createActions(doc, win, SEL, reader) {
     const before = mark();
     const partsBefore = reader.partCount();
     const seen = noticeMark();
-    press(tool(toolName));
+    await activate(toolName);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: toolName + ' dialog did not open' };
     await sleep(300);
     const set = {};
@@ -1125,7 +1234,7 @@ function createActions(doc, win, SEL, reader) {
   async function draw(toolName, points) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     const vp = viewport();
-    press(tool(toolName));
+    await activate(toolName);
     await sleep(300);
     for (const p of points) await pressCanvas(vp, p[0], p[1]);
     key('Escape');
@@ -1142,9 +1251,7 @@ function createActions(doc, win, SEL, reader) {
     const vp = viewport();
     const picks = Array.isArray(on[0]) ? on : [on];
     if (picks.length === 2) {
-      const dim = tool(SEL.sketchTools.dimension);
-      if (!dim.classList.contains(SEL.activeToolClass)) press(dim);
-      await sleep(250);
+      await activate(SEL.sketchTools.dimension);
       await pressCanvas(vp, picks[0][0], picks[0][1]);
       const d = await dimension(vp, picks[1], place, withUnits(value));
       key('Escape');
@@ -1235,7 +1342,7 @@ function createActions(doc, win, SEL, reader) {
   return {
     // Building blocks for features without their own action (see skill/SKILL.md, "Any other feature")
     press, key, setField, waitFor, sleep, clearSelection,
-    tool, rowLabel, revealRow, openDialog, dialogParam, pickInto, setNumber, chooseOption, confirmDialog,
+    tool, activate, rowLabel, revealRow, openDialog, dialogParam, pickInto, setNumber, chooseOption, confirmDialog,
     createPartStudio, renameTab,
     newSketch, viewFor, constrain, sketchState, pointAt, locateOrigin, rectangle, circle, line, arc, spline, closeSketch,
     extrude: guarded(extrude), revolve: guarded(revolve), mirror: guarded(mirror), split: guarded(split),

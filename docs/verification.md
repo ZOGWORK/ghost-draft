@@ -41,26 +41,32 @@ driving the page with synthetic events from the injected script. Volumes come fr
 | `circle({ diameter })` | verified | Ø30 on Top extruded 15 mm: 10602.875 mm³ exact |
 | `circle({ ..., anchor: 'origin' })` | verified on Top and Front | Ø8 quarter hole at the plate corner: sketch fully defined; Ø6 on Front fully defined |
 | `constrain(name, picks)` | verified for Coincident, Horizontal, Vertical, Perpendicular, Equal, Tangent, Fix, Concentric, Parallel | Each tool applied (icons seen on the geometry). A contradictory Parallel made the sketch unsolvable; `constrain` reported `error: Sketch could not be solved.` and undid it, leaving the sketch solvable |
-| `constrain` for Midpoint, Normal, Pierce, Symmetric, Curvature | **unverified** | Listed in `SEL.constraints`, not run |
+| `constrain` Midpoint | verified (2026-12-09, Windows, narrow window) | A line's end moved onto a vertical line's midpoint; Midpoint icon shown. Opened through the tool search (not on the toolbar at that width) |
+| `constrain` Symmetric | verified | Two ends of a 20 mm line made symmetric about a vertical line: the vertical line moved to the 20 mm line's middle |
+| `constrain` Curvature | verified | Spline end and a line from it: the line swung to continue the spline, curvature icon shown. The first try picked a spline through-point and did nothing: pick the curve itself |
+| `constrain` Normal | verified | A line from the spline's peak turned to stand normal to the spline (from about 40° to vertical) |
+| `constrain` Pierce | **unverified** | Needs a 3D edge that crosses the sketch plane. Seen end-on in the sketch's own view the edge cannot be picked (the press gets its vertex; Onshape says "Some of the entities could not be used", which `constrain` now reports as `ok: false`) |
 | `sketchState()` | verified | `defined`, `underdefined` and `error: …` all read back live |
-| `line`, `arc`, `spline` | line verified; arc verified; spline **unverified** | Line 40 mm used as a revolve axis; arc r20 typed (measured 14.16 before); spline only seen drawn |
+| `line`, `arc`, `spline` | verified | Line 40 mm used as a revolve axis; arc r20 typed (measured 14.16 before); spline through 4 points, then used for Curvature and Normal |
 | `closeSketch()` | verified | Every sketch above |
 | `extrude({ operation: 'New' })` | verified | 12 x 18 x 5 → 1080 mm³ exact; part count checked |
 | `extrude({ operation: 'Remove', scope })` | verified | Quarter hole Ø8 x 5 in a 30 x 20 x 5 plate: 2937.168 mm³ exact. A second hole was cut after Onshape's "do not intersect" notice made `extrude` flip the direction by itself |
-| `extrude` Add / Intersect | **unverified** | |
+| `extrude` Add | verified | 20 x 11.667 sketch on a 5 mm part, Add 8 mm with scope: 1166.667 → 1866.667 mm³ exact, parts unchanged |
+| `extrude` Intersect | verified | Same sketch, Intersect 3 mm: 700.000 mm³ exact; the direction flipped by itself on Onshape's notice |
 | `revolve({ sketch, axisAt })` | verified | Sketch on Right revolved about a drawn line: new part, 25003 mm³ |
 | `fillet({ edgesAt, radius })` | verified | r2 on the top edge of the Ø30 cylinder: 10524.382 mm³ (10524.38 expected) |
 | `shell({ parts, thickness })` | verified | Hollow 2 mm of the 40 x 20 x 10 block: 4544.000 mm³ exact |
-| `shell({ faceAt })` | **unverified** | |
+| `shell({ faceAt })` | verified | Top face of a 20 x 11.667 x 2 part pressed, 1 mm: 292.667 mm³ (466.667 − 18 × 9.667 × 1) exact |
 | `split({ parts, plane })` | verified | Split by the Right plane: parts 2 → 3 |
 | `boolean({ parts })` union | verified | Parts 3 → 2 |
 | `boolean` subtract (via `feature`) | verified | `feature('Boolean', { operation: 'Subtract', Tools: 'Part 2', Targets: 'Part 8' }, { parts: 'fewer' })`: parts 9 → 8, target 2806.888 → 1986.147 mm³ (1986.1 expected: the overlap removed is π(15² − 4²)/4 × 5 mm) |
-| `boolean` intersect | **unverified** | |
+| `boolean` intersect (via `feature`) | verified | `feature('Boolean', { operation: 'Intersect', Tools: ['Part 9', 'Part 10'] }, { parts: 'fewer' })`: parts 10 → 9, 466.667 mm³ exact |
 | `describeDialog()` | verified | Plane dialog read as Entities (selection), Offset distance (number, 25 mm), Flip normal (checkbox) |
 | `feature(toolName, fields)` | verified | Plane 1 made from Top at 12 mm with Flip normal; Boolean subtract above |
 | `editFeature` / `fill` / `finishEdit` | verified | Plane 1 offset changed 12 → 20 mm; re-opening showed 20 mm, feature count unchanged |
-| `fill` for `list` (drop-down) fields | **unverified** | The option selector has not been seen live |
-| `draw`, `dimensionAt` | **unverified** | Built on the same presses as `rectangle`/`circle` |
+| `fill` for `list` (drop-down) fields | verified | `feature('Plane', { 'Plane type': 'Mid plane', Entities: ['Top', 'Plane 1'] })` made Plane 2. A drop-down's name is its `data-display-tooltip`, not a label element |
+| `draw`, `dimensionAt` | verified | `draw('Line', …)` and `draw('Point', …)`; `dimensionAt` on one line (15 → 20 mm) and between two lines (25.93 → 12 mm). Put the label 35 px or more from the geometry: 15 px missed |
+| `activate(name)` via tool search | verified | In a 1389 px wide window the toolbar stopped at Coincident; Midpoint, Symmetric, Curvature, Normal, Pierce and Plane opened through Onshape's "Search tools" box |
 | Count-based `settle` | verified | Plane 1 and Boolean 2 found at the end of a 39–40 feature tree |
 | `viewFor` with a focused input | verified | Filter box focused before `newSketch('Front')`: the view key did not type into it (value stayed empty) |
 | `closeSketch()` by name | verified | Sketch 16 found and reported by name |
@@ -72,6 +78,17 @@ driving the page with synthetic events from the injected script. Volumes come fr
 | `pointAt`, `locateOrigin` | verified (readout only) | Corners read as model coordinates; both screen axes gave 6.381 px/mm on Right |
 
 ### Modelling lessons
+
+- **The first dimension in a sketch scales the whole sketch** about its centre by value/measured. A
+  120 x 70 px rectangle dimensioned to 20 mm (measured 49.8) became 48 x 28 px around the same centre,
+  so the height pick, aimed at the old edge, missed. `rectangle` now aims at the scaled position first.
+- **Onshape sets a dialog's defaults just after it opens**: Extrude switches to Add when the sketch
+  touches a part. A choice pressed before that is overwritten, so `chooseOption` checks the option is
+  still active and presses again.
+- **Narrow windows fold tools out of the page.** They are not hidden, they are not there. `activate`
+  falls back to the "Search tools" box (Alt+C), whose results are `.tool` elements with a `.tool-label`.
+- **A long run can stall when Onshape is busy** (a 100 ms timer took 6.5 s after switching to an
+  isometric view). Start long runs in the page and read the result in a second call.
 
 - **Synthetic events drive Onshape**, but a press must be the full pointer/mouse sequence on the element
   itself. `.click()` alone does not open menus, and a press dispatched on an SVG `<use>` is ignored.

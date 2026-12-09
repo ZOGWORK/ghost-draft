@@ -261,3 +261,18 @@ describe('feature actions on failure (Loopy review)', () => {
     expect(gd.openDialog()).toBeFalsy();
   }, 60000);
 });
+
+describe('drop-down fields', () => {
+  it('are named by their data-display-tooltip and filled by pressing the choice row', async () => {
+    const { window, doc, gd } = setup('<div class="feature-dialog">Plane 1'
+      + '<div class="os-parameter-list-item"><osx-select data-display-tooltip="Plane type">'
+      + '<span class="os-select-toggle"><span class="os-select-match-text">Offset</span></span></osx-select></div>'
+      + '<ul><li class="os-select-choices-row">Offset</li><li class="os-select-choices-row">Mid plane</li></ul></div>');
+    window.setTimeout = (fn) => fn();
+    for (const li of doc.querySelectorAll('li')) {
+      li.addEventListener('click', () => { doc.querySelector('.os-select-match-text').textContent = li.textContent; });
+    }
+    expect(gd.describeDialog()).toEqual([{ label: 'Plane type', kind: 'list', value: 'Offset' }]);
+    expect(await gd.fill('Plane type', 'Mid plane')).toBe('Mid plane');
+  });
+});

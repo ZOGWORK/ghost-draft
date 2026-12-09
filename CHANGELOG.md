@@ -2,6 +2,16 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.4.0
+
+- Tools a narrow window folds off the toolbar open through Onshape's "Search tools" box (`activate`).
+- `rectangle` predicts how the first dimension scales the sketch, so the height and anchor picks land.
+- `chooseOption` checks the option stayed chosen (Onshape's own default could overwrite an early press).
+- `constrain` reports `ok: false` when Onshape refuses the picks ("could not be used").
+- Drop-down fields are found by their `data-display-tooltip` name in `describeDialog` and `fill`.
+- Verified live: spline, `draw`, `dimensionAt`, Midpoint, Symmetric, Curvature, Normal, extrude Add and
+  Intersect, boolean intersect, open shell, drop-down fields.
+
 ## 0.3.0
 
 - Any feature without its own action: `describeDialog()` reads an open dialog's fields, `feature(tool, fields)`

@@ -70,15 +70,15 @@ part count changed the way the operation should.
 | `newSketch(plane)` | `'Top'`, `'Front'` or `'Right'`. Clears the selection, opens the sketch, sets the named view. |
 | `rectangle({ width, height, at, size, anchor })` | Corner rectangle. `anchor: 'origin'` pins the bottom-left corner to the Origin. |
 | `circle({ diameter, at, radiusPx, anchor })` | Centre-point circle; leave `diameter` out to size it with a constraint. |
-| `line({ from, to, length })`, `arc({ from, to, through, radius })`, `spline({ points })` | Spline is not verified. |
+| `line({ from, to, length })`, `arc({ from, to, through, radius })`, `spline({ points })` | |
 | `constrain(name, picks)` | `name` from `SEL.constraints` (Coincident, Concentric, Parallel, Tangent, Horizontal, Vertical, Perpendicular, Equal, Midpoint, Normal, Pierce, Symmetric, Fix, Curvature). `picks`: viewport points `[dx, dy]` on the geometry, or row names such as `'Origin'`. Returns `{ ok, state }`; an unsolvable result is undone. |
 | `sketchState()` | `'defined'`, `'underdefined'` or `'error: …'` for the open sketch. |
 | `closeSketch()` | Confirms the sketch; `made[0]` is its name. |
 | `extrude({ sketch, depth, operation, scope, flip })` | `operation`: New, Add, Remove, Intersect. `scope`: part(s) a Remove/Add/Intersect acts on. Flips by itself when Onshape says the cut misses. |
 | `revolve({ sketch, axisAt })` | `axisAt`: viewport point on a sketch line to use as the axis. |
 | `fillet({ edgesAt, radius })` | `edgesAt`: viewport points on the edges. |
-| `shell({ parts, thickness })` | Hollows whole parts (`faceAt` for an open shell is not verified). |
-| `split({ parts, plane })`, `boolean({ parts, operation, targets })`, `mirror({ parts, plane })` | Union, split and mirror verified. Subtract is verified through `feature('Boolean', { operation: 'Subtract', Tools, Targets })`; intersect is not verified. |
+| `shell({ parts, thickness })`, `shell({ faceAt, thickness })` | Hollow whole parts, or remove the face under a viewport point (open shell). |
+| `split({ parts, plane })`, `boolean({ parts, operation, targets })`, `mirror({ parts, plane })` | Union, split and mirror verified. Subtract and intersect are verified through `feature('Boolean', { operation: 'Subtract' | 'Intersect', Tools, Targets })`. |
 | `renameFeature(from, to)` | |
 | `massProperties(part)` | `{ volume, area }` as Onshape shows them. `quantity('2937.16815 mm³')` gives the number. |
 
@@ -128,7 +128,10 @@ Onshape marks an underdefined sketch with an overlay on its row; Ghost Draft rea
   Always check `state`, and if it is still `underdefined`, tell the user instead of guessing.
 - Each plane's named view has its own zoom. Use a `pxPerMm` only on the plane it came from.
 - In long feature trees only rows near the visible part exist; `revealRow` scrolls to find them.
-- Not verified yet: spline, extrude Add/Intersect, boolean intersect, open shell, `list` (drop-down)
-  fields in `fill`, `draw` and `dimensionAt`, the
-  constraints Midpoint, Normal, Pierce, Symmetric and Curvature, and `createPartStudio`/`renameTab` as
-  functions.
+- Not verified yet: the Pierce constraint (pick the edge in a view where it is not seen end-on), and
+  `createPartStudio`/`renameTab` as functions.
+- `constrain` returns `ok: true` when the sketch is still solvable and Onshape did not refuse the picks.
+  It cannot see whether the constraint icon appeared: if the geometry did not move as expected, the pick
+  missed (a spline's through-point instead of the curve, for example).
+- Put a dimension's label at least 35 px from the geometry.
+- Tools a narrow window cannot fit are opened through Onshape's "Search tools" box automatically.
