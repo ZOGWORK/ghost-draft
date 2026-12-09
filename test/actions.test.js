@@ -224,3 +224,22 @@ describe('sketch names', () => {
     expect(SEL.sketchDialogPattern.exec('Sketch 12 Sketch plane Front plane')[1]).toBe('Sketch 12');
   });
 });
+
+describe('feature actions on failure (Loopy review)', () => {
+  it('cancel the dialog they opened when a field is missing, and report ok: false', async () => {
+    const { window, doc, gd } = setup();
+    window.setTimeout = (fn) => fn();
+    // Pressing Boolean opens a dialog that has no "Tools" field; its Cancel closes it
+    gd.findTool('Boolean').addEventListener('click', () => {
+      doc.body.insertAdjacentHTML('beforeend', '<div class="feature-dialog">Boolean 1'
+        + '<div class="os-parameter-list-item"><span class="os-param-label">Radius</span></div>'
+        + '<button class="ns-dialog-button-cancel"></button></div>');
+      doc.querySelector('.ns-dialog-button-cancel').addEventListener('click', () => doc.querySelector('.feature-dialog').remove());
+    });
+    const r = await gd.boolean({ parts: ['Part 1'] });
+    expect(r.ok).toBe(false);
+    expect(r.reason).toMatch(/Tools/);
+    expect(r.cancelled).toBe(true);
+    expect(gd.openDialog()).toBeFalsy();
+  });
+});

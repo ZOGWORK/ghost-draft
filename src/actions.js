@@ -1203,13 +1203,33 @@ function createActions(doc, win, SEL, reader) {
     return m ? Number(m[1]) : NaN;
   }
 
+  /**
+   * Wrap an action that opens a feature dialog: if a step throws (a field is missing, a pick does not
+   * land), cancel the dialog the action opened so no half-filled feature is left behind, and return
+   * { ok: false, reason } like feature() does. A dialog that was already open before the call (an open
+   * sketch) is left alone.
+   */
+  function guarded(action) {
+    return async (...args) => {
+      const prior = openDialog();
+      try {
+        return await action(...args);
+      } catch (e) {
+        const d = openDialog();
+        if (d && d !== prior) await cancelDialog();
+        return { ok: false, reason: e.message, cancelled: !!d && d !== prior };
+      }
+    };
+  }
+
   return {
     // Building blocks for features without their own action (see skill/SKILL.md, "Any other feature")
     press, key, setField, waitFor, sleep, clearSelection,
     tool, rowLabel, revealRow, openDialog, dialogParam, pickInto, setNumber, chooseOption, confirmDialog,
     createPartStudio, renameTab,
     newSketch, viewFor, constrain, sketchState, pointAt, locateOrigin, rectangle, circle, line, arc, spline, closeSketch,
-    extrude, revolve, mirror, split, boolean, fillet, shell, renameFeature,
+    extrude: guarded(extrude), revolve: guarded(revolve), mirror: guarded(mirror), split: guarded(split),
+    boolean: guarded(boolean), fillet: guarded(fillet), shell: guarded(shell), renameFeature,
     massProperties, quantity, dialogText, cancelDialog, notices, flipDirection,
     // Any feature or sketch tool
     describeDialog, fill, feature, editFeature, finishEdit, draw, dimensionAt,

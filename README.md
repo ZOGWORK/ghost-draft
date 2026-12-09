@@ -27,16 +27,17 @@ browser, and you can stop, undo or take over at any time.
 
 ## What it can do
 
-Every row below ran against real Onshape (build 1.224.1000707) and was checked by reading the result
-back. [docs/verification.md](docs/verification.md) has the full table with the numbers.
+Calls without a mark ran against real Onshape (build 1.224.1000707) and were checked by reading the
+result back. Calls marked *(unverified)* exist but have not been run live yet.
+[docs/verification.md](docs/verification.md) has the full table with the numbers.
 
 | Area | Calls |
 | --- | --- |
-| Sketches | `newSketch('Top' \| 'Front' \| 'Right')`, `rectangle`, `circle`, `line`, `arc`, typed dimensions, `closeSketch` |
-| Constraints | `constrain(name, picks)` for the sketch toolbar's constraint tools (Coincident, Horizontal, Vertical, Perpendicular, Parallel, Equal, Tangent, Concentric, Fix, …); `anchor: 'origin'` for fully defined sketches; `sketchState()` → `defined` / `underdefined` / `error` |
-| Features | `extrude` (New / Add / Remove with scope, auto direction flip), `revolve`, `fillet`, `shell`, `split`, `boolean`, `mirror`, `renameFeature` |
-| **Any other feature** | `describeDialog()` reads any open feature dialog; `feature(toolName, fields)` fills and confirms it; `editFeature` / `finishEdit` change an existing one |
-| **Any other sketch tool** | `draw(toolName, points)` and `dimensionAt(on, place, value)` |
+| Sketches | `newSketch('Top' \| 'Front' \| 'Right')`, `rectangle`, `circle`, `line`, `arc`, typed dimensions, `closeSketch`; `spline` *(unverified)* |
+| Constraints | `constrain(name, picks)` for the sketch toolbar's constraint tools (Coincident, Horizontal, Vertical, Perpendicular, Parallel, Equal, Tangent, Concentric, Fix; Midpoint, Normal, Pierce, Symmetric, Curvature *(unverified)*); `anchor: 'origin'` for fully defined sketches; `sketchState()` → `defined` / `underdefined` / `error` |
+| Features | `extrude` (New, Remove with scope, auto direction flip; Add / Intersect *(unverified)*), `revolve`, `fillet`, `shell` (hollow; open shell *(unverified)*), `split`, `boolean` (union, subtract; intersect *(unverified)*), `mirror`, `renameFeature` |
+| **Any other feature** | `describeDialog()` reads any open feature dialog; `feature(toolName, fields)` fills and confirms it (drop-down fields *(unverified)*); `editFeature` / `finishEdit` change an existing one |
+| **Any other sketch tool** | `draw(toolName, points)` and `dimensionAt(on, place, value)` *(both unverified)* |
 | Checking | `snapshot()`, `features()`, `parts()`, `massProperties(part)` (volume, surface area, mass) |
 
 Example of a feature without its own action, verified live:
