@@ -1,0 +1,134 @@
+---
+name: ghost-draft
+description: Model parts in Onshape through the user's signed-in browser tab, without the Onshape API. Inject Ghost Draft, sketch with typed dimensions and constraints, extrude, revolve, fillet, shell, split, boolean and mirror, and check every step by reading the feature list and the part's volume.
+---
+
+# Modelling in Onshape with Ghost Draft
+
+Ghost Draft drives Onshape's own page: it presses the toolbar, the feature list and the viewport, types
+values into Onshape's fields, and reads the feature list back. It makes no network requests.
+
+## Rules
+
+1. **No API.** Never call the Onshape REST API or Onshape's internal `/api/...` endpoints, not even with
+   `fetch` from the page. Drive the UI only.
+2. **Ask before changing a document for the first time.** Say which document and tab you will change.
+3. **Work in a tab named "Agent sandbox"** (or the tab the user names). Touch no other tab.
+4. **Delete nothing without asking.** That includes features, parts and tabs.
+5. **Trust the read-back, not the screen.** An action is done when its result says `ok: true` and the
+   part's volume from `massProperties` matches your arithmetic.
+
+## Setup
+
+1. Open the Onshape document in the browser tab you control and switch to the sandbox Part Studio.
+   If it does not exist yet (and the user agreed), `await GhostDraft.createPartStudio('Agent sandbox')`.
+2. Build the script: `npm run bundle` writes `dist/ghostdraft.inject.js`.
+3. Run the whole file in the page (for example with a "run JavaScript in the page" browser tool). It sets
+   `window.GhostDraft` and returns `"Ghost Draft 0.3.0 loaded"`.
+4. `GhostDraft.snapshot()` shows the tab, features, parts and whether every row was readable.
+
+Calls that take longer than your tool's time limit keep running in the page. Start long sequences as
+`(async () => { window.__run = await ... })()` and read `window.__run` in a later call.
+
+## A simple part, end to end
+
+```js
+const G = window.GhostDraft;
+const before = G.parts();
+
+// 1. Plate 30 x 20, its corner on the Origin, so the sketch is fully defined
+await G.newSketch('Top');
+const r = await G.rectangle({ width: 30, height: 20, at: [-250, 150], size: [150, 100], anchor: 'origin' });
+// r.ok, r.state === 'defined', r.pxPerMm (screen scale on this view)
+const s1 = await G.closeSketch();                         // s1.made: ['Sketch 1']
+const e1 = await G.extrude({ sketch: s1.made[0], depth: 5, operation: 'New' });
+const plate = G.parts().find((p) => !before.includes(p));
+
+// 2. Ø8 hole centred on the Origin (the plate's corner), cut 5 mm into the plate only
+await G.newSketch('Top');
+await G.circle({ diameter: 8, at: [-200, 100], radiusPx: 20, anchor: 'origin' });
+const s2 = await G.closeSketch();
+const cut = await G.extrude({ sketch: s2.made[0], depth: 5, operation: 'Remove', scope: plate });
+
+// 3. Check
+const m = await G.massProperties(plate);   // { volume: '2937.16815 mm³', area: ... }
+// expected: 30*20*5 - (π*4²/4)*5 = 2937.168
+```
+
+Positions such as `at: [-250, 150]` are CSS pixels from the viewport centre (x right, y down). They only
+need to be roughly right: sizes come from the typed dimensions. Pick an empty part of the view, away from
+existing parts, so a press lands on your own sketch.
+
+## Actions
+
+Every modelling action returns `{ ok, made, partsBefore, partsAfter, snapshot, ... }`. `ok` is true only
+when exactly one new feature with the expected name appeared, it has no error, the dialog closed, and the
+part count changed the way the operation should.
+
+| Call | Notes |
+| --- | --- |
+| `newSketch(plane)` | `'Top'`, `'Front'` or `'Right'`. Clears the selection, opens the sketch, sets the named view. |
+| `rectangle({ width, height, at, size, anchor })` | Corner rectangle. `anchor: 'origin'` pins the bottom-left corner to the Origin. |
+| `circle({ diameter, at, radiusPx, anchor })` | Centre-point circle; leave `diameter` out to size it with a constraint. |
+| `line({ from, to, length })`, `arc({ from, to, through, radius })`, `spline({ points })` | Spline is not verified. |
+| `constrain(name, picks)` | `name` from `SEL.constraints` (Coincident, Concentric, Parallel, Tangent, Horizontal, Vertical, Perpendicular, Equal, Midpoint, Normal, Pierce, Symmetric, Fix, Curvature). `picks`: viewport points `[dx, dy]` on the geometry, or row names such as `'Origin'`. Returns `{ ok, state }`; an unsolvable result is undone. |
+| `sketchState()` | `'defined'`, `'underdefined'` or `'error: …'` for the open sketch. |
+| `closeSketch()` | Confirms the sketch; `made[0]` is its name. |
+| `extrude({ sketch, depth, operation, scope, flip })` | `operation`: New, Add, Remove, Intersect. `scope`: part(s) a Remove/Add/Intersect acts on. Flips by itself when Onshape says the cut misses. |
+| `revolve({ sketch, axisAt })` | `axisAt`: viewport point on a sketch line to use as the axis. |
+| `fillet({ edgesAt, radius })` | `edgesAt`: viewport points on the edges. |
+| `shell({ parts, thickness })` | Hollows whole parts (`faceAt` for an open shell is not verified). |
+| `split({ parts, plane })`, `boolean({ parts, operation, targets })`, `mirror({ parts, plane })` | Union, split and mirror verified. Subtract is verified through `feature('Boolean', { operation: 'Subtract', Tools, Targets })`; intersect is not verified. |
+| `renameFeature(from, to)` | |
+| `massProperties(part)` | `{ volume, area }` as Onshape shows them. `quantity('2937.16815 mm³')` gives the number. |
+
+Building blocks for features without an action: `tool(name)`, `revealRow(name)`, `openDialog()`,
+`dialogParam(label)`, `pickInto(label, rows)`, `setNumber(label, value)`, `chooseOption(text)`,
+`confirmDialog()`, `cancelDialog()`, `notices()`, `pointAt(vp, x, y)`.
+
+## Any other feature or sketch tool
+
+Ghost Draft does not need an action per feature. For anything on the toolbar (Plane, Chamfer, Hole,
+Linear pattern, Loft, Sweep, Draft, Boolean subtract, …):
+
+1. Open the tool once and read its fields: `G.press(G.tool('Chamfer'))`, then `G.describeDialog()` returns
+   `[{ label, kind, value | options }]`, where `kind` is `selection`, `number`, `checkbox`, `choice` or `list`.
+   Close it with `G.cancelDialog()`.
+2. Run it with the labels you saw:
+   `await G.feature('Plane', { Entities: 'Top', 'Offset distance': 12, 'Flip normal': true }, { parts: 'same' })`.
+   - `selection` takes row names (`'Top'`, `'Part 2'`) and/or viewport points `{ at: [dx, dy] }`.
+   - A `choice` row with no label (for example Boolean's Union / Subtract / Intersect) can be given any
+     key; Ghost Draft finds the row by the option text.
+   - `options.parts`: `'more'`, `'fewer'` or `'same'` makes `ok` also check the part count.
+   - If Onshape keeps the dialog open (bad input), the result is `ok: false` with the dialog's fields, and
+     the dialog is cancelled.
+3. To change an existing feature: `await G.editFeature('Plane 1')` (returns its fields), `await G.fill(label, value)`
+   for each change, then `await G.finishEdit('Plane 1')`.
+
+Inside a sketch, `await G.draw('Line', [[x1, y1], [x2, y2]])` presses any sketch tool at viewport points,
+and `await G.dimensionAt([x, y], [px, py], 25)` (one entity) or `dimensionAt([[x1, y1], [x2, y2]], place, 25)`
+(between two) adds a typed dimension. Follow with `constrain` and `sketchState()` as usual.
+
+Always check volumes after a feature that changes solids (`massProperties`) against your own arithmetic,
+and re-read `parts()`: Onshape renumbers parts when one is consumed.
+
+## Fully defined sketches
+
+Onshape marks an underdefined sketch with an overlay on its row; Ghost Draft reads it as
+`state: 'underdefined'`. To finish fully defined:
+
+- give every size a typed dimension;
+- tie the geometry to the Origin (`anchor: 'origin'`, or `constrain('Coincident', [[x, y], 'Origin'])`);
+- add the constraints the design needs (`constrain('Horizontal', [[x, y]])`, `constrain('Equal', [a, b])`, …);
+- check `await G.sketchState()` is `'defined'` before `closeSketch()`.
+
+## Known limits (see docs/verification.md)
+
+- Anchoring to the Origin worked on Top and Front but did not take on the Right plane in a crowded view.
+  Always check `state`, and if it is still `underdefined`, tell the user instead of guessing.
+- Each plane's named view has its own zoom. Use a `pxPerMm` only on the plane it came from.
+- In long feature trees only rows near the visible part exist; `revealRow` scrolls to find them.
+- Not verified yet: spline, extrude Add/Intersect, boolean intersect, open shell, `list` (drop-down)
+  fields in `fill`, `draw` and `dimensionAt`, the
+  constraints Midpoint, Normal, Pierce, Symmetric and Curvature, and `createPartStudio`/`renameTab` as
+  functions.

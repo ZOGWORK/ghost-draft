@@ -29,9 +29,21 @@ var GD_SELECTORS = {
   defaultFolderName: 'Default geometry',
   rollbackBarClass: 'ns-rollbackbar-holder',
   selectedClassPattern: /(^|-)selected$/,
-  // Not yet seen live: any class containing "error" or "warning" on a row counts as a problem state.
-  errorClassPattern: /error|fail/i,
-  warningClassPattern: /warning/i,
+  selectedClass: 'selected',
+  // Each row's icon is an SVG <use>; its href names the feature type ("#svg-icon-extrude-button") and any
+  // state overlay ("#svg-icon-list-underdefined-overlay"). Seen 1.224.1000707.
+  rowIconUse: '.os-list-item-icon use',
+  featureTypePattern: /svg-icon-(.+?)-button$/,
+  overlayPattern: /^#?svg-icon-(?:list-)?(.+?)-overlay$/,
+  // A feature that failed to regenerate gets this row class, and its tooltip carries Onshape's message:
+  // "Mirror 1 did not regenerate properly: Select a mirror plane." (seen 1.224.1000707)
+  errorRowClass: 'ns-list-item-error',
+  // Not yet seen live; assumed by analogy with the error class.
+  warningRowClass: 'ns-list-item-warning',
+  // Overlay names that mean the feature failed or needs attention. "underdefined" (a sketch not fully
+  // constrained) is reported as a state but is not a problem.
+  errorStatePattern: /error|fail/i,
+  warningStatePattern: /warn|info/i,
   featuresTitle: '.features-title',
   filterBox: 'input.os-search-box-input',
 
@@ -41,6 +53,118 @@ var GD_SELECTORS = {
 
   // Attributes Onshape uses for tooltips, newest first
   tooltipAttrs: ['data-bs-original-title', 'data-original-title', 'aria-label', 'title'],
+
+  // Feature dialogs (seen 1.224.1000707): Sketch, Extrude, Mass properties all use these
+  featureDialog: '.feature-dialog',
+  dialogOk: '.ns-dialog-button-ok',
+  dialogCancel: '.ns-dialog-button-cancel',
+  // Number fields use .os-param-label; selection fields use label.os-param-query-list-label
+  dialogLabel: '.os-param-label, label.os-param-query-list-label, .os-param-checkbox-label',
+  dialogParamItem: '.os-parameter-list-item',
+  // Onshape's own automation hook: "Volume: 7999.99929 mm³" etc. on the mass properties fields
+  automationText: 'data-automation-tooltip-text',
+  numberField: 'input.os-param-number',
+  selectionList: '.os-param-selection-list',
+  selectionEntry: '.os-param-selection-list-entry',
+  selectionEntryDelete: '.os-param-selection-list-entry-delete',
+  // The selection field that will receive the next pick carries this class
+  selectionFocusClass: 'os-param-query-list-focus',
+  // The value box that opens over the canvas after placing a sketch dimension
+  canvasValueBox: 'input.os-canvas-text-edit',
+  viewport: 'canvas',
+
+  // Context menus (tab and feature rows): open with a right-button press, items need a full press
+  contextMenuItem: 'li.context-menu-item',
+  renameTabInput: 'input.rename-tab-input',
+  addTabButton: '.btn-add-element',
+
+  // Right-side panels
+  massPropertiesTooltip: 'Display mass and section properties',
+  massDialog: '.mass-property-dialog',
+  // Feature dialog extras (seen 1.224.1000707): the direction arrow beside the end type, and the info
+  // bubble Onshape shows while previewing, e.g. "Selected tools and targets do not intersect."
+  flipDirectionIcon: '#svg-icon-flip-direction',
+  noticeMessage: '.osx-bubble-message',
+  noIntersectPattern: /do not intersect/i,
+  // Bottom-right readout for the current selection: "Point:0.000mm19.060mm-24.919mm" for one point
+  selectionReadout: '.primary-measurements',
+
+  // Sketch tool names exactly as their tooltips say, without the shortcut
+  sketchTools: {
+    line: 'Line',
+    rectangle: 'Corner rectangle',
+    circle: 'Center point circle',
+    arc: '3 point arc',
+    spline: 'Spline',
+    dimension: 'Dimension',
+  },
+
+  // A toolbar tool that is switched on (Dimension, a constraint tool) carries this class
+  activeToolClass: 'is-active',
+  // Icon buttons inside dialogs (the direction arrow) are the nearest ancestor matching this
+  iconButton: '[class*="button"]',
+  // An open sketch's dialog text starts with its name: "Sketch 3 Sketch plane Top plane ×..."
+  sketchDialogPattern: /^(.*?)\s*Sketch plane/,
+
+  // Toolbar tools by tooltip name
+  tools: {
+    newSketch: 'Create new sketch',
+    undo: 'Undo',
+    extrude: 'Extrude',
+    revolve: 'Revolve',
+    mirror: 'Mirror',
+    split: 'Split',
+    boolean: 'Boolean',
+    fillet: 'Fillet',
+    shell: 'Shell',
+  },
+
+  // Field labels in feature dialogs, exactly as shown (seen 1.224.1000707)
+  labels: {
+    depth: 'Depth',
+    mergeScope: 'Merge scope',
+    revolveAxis: 'Revolve axis',
+    entitiesToMirror: 'Entities to mirror',
+    mirrorPlane: 'Mirror plane',
+    partsToSplit: [/^Parts.* to split$/],
+    splitTool: 'Entity to split with',
+    booleanTools: 'Tools',
+    booleanTargets: 'Targets',
+    radius: 'Radius',
+    hollow: 'Hollow',
+    partsToHollow: 'Parts to hollow',
+    shellThickness: 'Shell thickness',
+  },
+
+  // Field controls inside a dialog row (seen 1.224.1000707): a row of buttons (New / Add / Remove) is an
+  // .os-param-tabs holding .option items; a dropdown (Blind / Up to face) is an osx-select with a toggle
+  checkboxInput: 'input[type="checkbox"]',
+  paramTabs: '.os-param-tabs',
+  paramOption: '.option',
+  selectToggle: '.os-select-toggle',
+  selectValue: '.os-select-match-text',
+  // Not yet seen live: the items of an open osx-select dropdown
+  selectOption: '.os-select-choices-row, .osx-select-choices-row, .dropdown-item, [role="option"]',
+
+  // Context menu items on tabs and feature rows
+  menu: {
+    rename: 'Rename',
+    edit: 'Edit…',
+  },
+
+  // Sketch constraint tools, by their tooltip names (seen 1.224.1000707)
+  constraints: [
+    'Coincident', 'Concentric', 'Parallel', 'Tangent', 'Horizontal', 'Vertical', 'Perpendicular', 'Equal',
+    'Midpoint', 'Normal', 'Pierce', 'Symmetric', 'Fix', 'Curvature',
+  ],
+
+  // Named views: Shift+digit. Unlike "n" (normal to sketch), which flips to the far side when pressed while
+  // already looking straight at the plane, these give the same camera every time.
+  namedViews: {
+    Front: { key: '!', code: 'Digit1', keyCode: 49 },
+    Right: { key: '$', code: 'Digit4', keyCode: 52 },
+    Top: { key: '%', code: 'Digit5', keyCode: 53 },
+  },
 
   // Default geometry names
   planes: ['Top', 'Front', 'Right'],

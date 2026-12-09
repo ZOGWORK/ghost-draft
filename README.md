@@ -1,51 +1,115 @@
 # Ghost Draft
 
-**AI agents that model parts in Onshape by using the Onshape page itself: no API, no API keys, no pixel
+**Let an AI agent model parts in Onshape by using the Onshape page itself: no API, no API keys, no pixel
 guessing.**
 
-Ghost Draft is one small browser script plus a guide. An agent that can run JavaScript in your browser tab
-(for example Claude with the Claude in Chrome extension) injects the script into your open Onshape Part
-Studio, then asks it to do things like "new sketch on the Front plane", "rectangle 40 × 20 mm",
-"extrude 10 mm". The script presses the same toolbar buttons and types into the same dialog fields you would,
-then reads the feature tree back and only reports success once the new feature is really there.
+You tell your agent what to build ("a 30 × 20 × 5 mm plate with an 8 mm hole at one corner"). The agent
+injects Ghost Draft into your signed-in Onshape tab and calls it step by step. Ghost Draft presses the
+same toolbar buttons and types into the same dialog fields you would, then reads the feature tree and the
+part's volume back. A step counts as done only when the new feature is really there, without an error.
 
-## Why
+```
+you ── "plate with a hole" ──▶ agent (e.g. Claude with Claude in Chrome)
+                                 │  injects dist/ghostdraft.inject.js into your Onshape tab
+                                 ▼
+                     GhostDraft.newSketch('Top')            presses Onshape's own UI
+                     GhostDraft.rectangle({ width: 30, … })
+                     GhostDraft.extrude({ depth: 5, … })
+                     GhostDraft.feature('Chamfer', { … })   any other feature, by its dialog fields
+                                 │
+                                 ▼
+                     { ok: true, made: ['Extrude 1'], partsAfter: 1 }   read back from the page
+                     massProperties('Part 1') → { volume: '2937.16815 mm³' }
+```
 
-- **Onshape API allowances run out.** Education and free plans have a yearly API call budget. Once it is
-  spent, API-based CAD automation stops; the web page still works.
+There is no separate app or UI. Onshape's own page is the UI: you watch the model being built in your
+browser, and you can stop, undo or take over at any time.
+
+## What it can do
+
+Calls without a mark ran against real Onshape (build 1.224.1000707) and were checked by reading the
+result back. Calls marked *(unverified)* exist but have not been run live yet.
+[docs/verification.md](docs/verification.md) has the full table with the numbers.
+
+| Area | Calls |
+| --- | --- |
+| Sketches | `newSketch('Top' \| 'Front' \| 'Right')`, `rectangle`, `circle`, `line`, `arc`, typed dimensions, `closeSketch`; `spline` *(unverified)* |
+| Constraints | `constrain(name, picks)` for the sketch toolbar's constraint tools (Coincident, Horizontal, Vertical, Perpendicular, Parallel, Equal, Tangent, Concentric, Fix; Midpoint, Normal, Pierce, Symmetric, Curvature *(unverified)*); `anchor: 'origin'` for fully defined sketches; `sketchState()` → `defined` / `underdefined` / `error` |
+| Features | `extrude` (New, Remove with scope, auto direction flip; Add / Intersect *(unverified)*), `revolve`, `fillet`, `shell` (hollow; open shell *(unverified)*), `split`, `boolean` (union, subtract; intersect *(unverified)*), `mirror`, `renameFeature` |
+| **Any other feature** | `describeDialog()` reads any open feature dialog; `feature(toolName, fields)` fills and confirms it (drop-down fields *(unverified)*); `editFeature` / `finishEdit` change an existing one |
+| **Any other sketch tool** | `draw(toolName, points)` and `dimensionAt(on, place, value)` *(both unverified)* |
+| Checking | `snapshot()`, `features()`, `parts()`, `massProperties(part)` (volume, surface area, mass) |
+
+Example of a feature without its own action, verified live:
+
+```js
+await GhostDraft.feature('Plane', { Entities: 'Top', 'Offset distance': 12, 'Flip normal': true }, { parts: 'same' });
+// { ok: true, made: ['Plane 1'], set: { Entities: ['Top plane'], 'Offset distance': 'Offset distance: 12 mm', 'Flip normal': true } }
+
+await GhostDraft.feature('Boolean', { operation: 'Subtract', Tools: 'Part 2', Targets: 'Part 8' }, { parts: 'fewer' });
+// { ok: true, made: ['Boolean 2'], partsBefore: 9, partsAfter: 8 }   target volume 2806.89 → 1986.15 mm³ (1986.1 expected)
+```
+
+## Why it exists
+
+- **API allowances run out.** Education and free Onshape plans have a yearly API budget. Once it is spent,
+  API-based CAD automation stops. The web page keeps working.
 - **Click-the-pixel automation is fragile.** Tools that click fixed screen positions break with every window
-  size, zoom level and UI update. Ghost Draft finds every button, plane, feature and field by reading the page.
-- **"It said it worked" is not good enough.** Every action re-reads the feature tree and part list and
-  returns what it saw.
+  size, zoom level and UI update. Ghost Draft finds buttons, planes, features and fields by reading the page;
+  the only screen positions it uses are where to draw in the sketch.
+- **"It said it worked" is not good enough.** Every action re-reads the feature tree and part list, and the
+  guide tells the agent to check volumes against its own arithmetic.
 
-## Status
+## Quick start (with an agent)
 
-Early. The page reader and a first set of actions are being built and verified live one by one. The table in
-[docs/verification.md](docs/verification.md) is the source of truth for which actions have been run against
-real Onshape and which have not.
+1. Open your Onshape document in Chrome and make a Part Studio for the agent to work in. The guide calls it
+   "Agent sandbox".
+2. Give your agent browser access (for Claude: the Claude in Chrome extension) and point it at
+   [skill/SKILL.md](skill/SKILL.md).
+3. Ask for a part. The agent builds `dist/ghostdraft.inject.js` (`npm run bundle`), runs it in your tab,
+   and works through the calls in the guide, checking each result.
 
-## How it works
+To try it by hand: run `npm install && npm run bundle`, open your Part Studio, paste
+`dist/ghostdraft.inject.js` into the browser console, and call for example
+`await GhostDraft.newSketch('Top')`.
 
-```
-agent ──(inject dist/ghostdraft.inject.js)──▶ your signed-in Onshape tab
-      ──GhostDraft.sketchRectangle({...})──▶ clicks toolbar / types values in the page
-      ◀── { ok, features: [...], parts: [...] } ── reads the feature tree back
-```
+## Safety
 
-- It never calls `fetch`, the Onshape REST API or Onshape's internal endpoints.
+- No network requests of its own: no `fetch`, no Onshape REST API, no Onshape internal endpoints. A test
+  fails the build if the script contains a network call.
 - It never reads cookies, storage or credentials.
-- It only works in the tab you point it at, and the guide tells agents to work in a tab named
-  "Agent sandbox" until you say otherwise.
+- It only acts in the tab it was injected into. The guide tells agents to ask before changing a document
+  for the first time, to work in the sandbox tab, and to delete nothing without asking.
 
-## Using it with an agent
+## Limits
 
-Point your agent at [skill/SKILL.md](skill/SKILL.md). It explains how to inject the script, which actions
-exist, and how to check every result.
+- Where to draw is given in screen pixels from the viewport centre; sizes come from typed dimensions.
+  Keep the sketch area clear of existing parts so presses land on your own geometry.
+- Pinning a rectangle to the Origin was reliable on Top and Front but not on a crowded Right view.
+  Results report `state`, so an agent can tell.
+- Onshape renumbers parts when one is consumed (for example by a Boolean). Re-read `parts()` after such a step.
+- Drop-down fields in `feature()` use a selector not yet seen live. See
+  [docs/verification.md](docs/verification.md) for everything that is not verified yet.
+
+## Development
+
+```
+npm install
+npm run lint     # eslint, also bans network and storage APIs in src/
+npm test         # vitest + jsdom against a trimmed copy of the Onshape page
+npm run bundle   # writes dist/ghostdraft.inject.js
+```
+
+- `src/selectors.js`: every Onshape class name and UI string, in one place. When Onshape changes its
+  page, this is the file to fix.
+- `src/reader.js`: reads tabs, features, parts and tools.
+- `src/actions.js`: drives the UI and checks results.
+- `skill/SKILL.md`: the guide an agent follows.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). The most valuable contribution is a live
-verification report from your own Onshape account.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). The most useful contribution is a live
+verification report from your own Onshape account, especially for features not yet in the table.
 
 ## License
 

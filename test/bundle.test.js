@@ -13,4 +13,8 @@ it('the bundle loads in a page, exposes window.GhostDraft and makes no network c
   const result = dom.window.eval(code);
   expect(result).toMatch(/^Ghost Draft \d+\.\d+\.\d+ loaded$/);
   expect(dom.window.GhostDraft.snapshot().tab).toBe('Agent sandbox');
+  // Shortening the source must not lose code: every action is still there
+  for (const name of ['newSketch', 'rectangle', 'constrain', 'closeSketch', 'extrude', 'feature', 'describeDialog', 'fill', 'editFeature', 'massProperties']) {
+    expect(typeof dom.window.GhostDraft[name]).toBe('function');
+  }
 });

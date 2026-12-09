@@ -1,0 +1,1249 @@
+/*
+ * Ghost Draft modelling actions: drive the Onshape UI from inside the page, then check the result.
+ *
+ * Every action
+ *   - finds what it presses by reading the page (tooltip, row name, dialog label), never fixed positions;
+ *   - dispatches the full pointer/mouse sequence a real press makes (Onshape menus ignore a bare click());
+ *   - returns { ok, made, snapshot, ... } where `made` lists the feature rows that appeared and `ok` is true
+ *     only when exactly the expected new features are in the tree with no error flag.
+ *
+ * Sketch geometry is drawn at canvas positions given in CSS pixels from the viewport centre, so call
+ * newSketch() first (it sets the plane's named view); exact sizes come from typed dimensions, not from
+ * where the pointer landed.
+ */
+/* exported createActions */
+function createActions(doc, win, SEL, reader) {
+  'use strict';
+
+  const sleep = (ms) => new Promise((resolve) => win.setTimeout(resolve, ms));
+
+  async function waitFor(check, timeout = 8000, step = 150) {
+    const end = Date.now() + timeout;
+    for (;;) {
+      const v = check();
+      if (v) return v;
+      if (Date.now() > end) return null;
+      await sleep(step);
+    }
+  }
+
+  function visible(el) {
+    return !!(el && (el.offsetParent || el.getClientRects().length));
+  }
+
+  // ---------- input primitives ----------
+
+  function mouseEvent(type, init) {
+    const Ctor = type.startsWith('pointer') && win.PointerEvent ? win.PointerEvent : win.MouseEvent;
+    return new Ctor(type, init);
+  }
+
+  /** A full press (over, move, down, up, click) on an element, or at a point inside it. */
+  function press(el, opts = {}) {
+    if (!el) throw new Error('press: nothing to press');
+    const r = el.getBoundingClientRect();
+    const x = opts.x !== undefined ? opts.x : r.left + r.width / 2;
+    const y = opts.y !== undefined ? opts.y : r.top + r.height / 2;
+    // Dispatch on the element itself: the topmost node at that point is often an SVG <use> inside a
+    // toolbar button, and some tools (Boolean) ignore presses that start there.
+    const target = opts.target || el;
+    const base = {
+      bubbles: true, cancelable: true, composed: true, view: win, clientX: x, clientY: y,
+      button: opts.button || 0, pointerId: 1, pointerType: 'mouse', isPrimary: true,
+      shiftKey: !!opts.shift, ctrlKey: !!opts.ctrl,
+    };
+    const down = Object.assign({}, base, { buttons: opts.button === 2 ? 2 : 1 });
+    const up = Object.assign({}, base, { buttons: 0 });
+    for (const t of ['pointerover', 'mouseover', 'pointermove', 'mousemove', 'pointerdown', 'mousedown']) {
+      target.dispatchEvent(mouseEvent(t, down));
+    }
+    for (const t of ['pointerup', 'mouseup']) target.dispatchEvent(mouseEvent(t, up));
+    if (opts.button === 2) target.dispatchEvent(mouseEvent('contextmenu', up));
+    else target.dispatchEvent(mouseEvent('click', up));
+    return target;
+  }
+
+  function key(k, mods = {}) {
+    const target = doc.activeElement || doc.body;
+    const codes = { Escape: 27, Enter: 13, Tab: 9 };
+    const keyCode = codes[k] || k.toUpperCase().charCodeAt(0);
+    const code = k.length === 1 ? (/\d/.test(k) ? 'Digit' + k : 'Key' + k.toUpperCase()) : k;
+    for (const t of ['keydown', 'keypress', 'keyup']) {
+      target.dispatchEvent(
+        new win.KeyboardEvent(t, Object.assign({ key: k, code, keyCode, which: keyCode, bubbles: true, cancelable: true }, mods)),
+      );
+    }
+  }
+
+  /** Type a value into an Angular-bound input and commit it with Enter. */
+  async function setField(input, value) {
+    input.focus();
+    const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set;
+    setter.call(input, value);
+    input.dispatchEvent(new win.Event('input', { bubbles: true }));
+    input.dispatchEvent(new win.Event('change', { bubbles: true }));
+    for (const t of ['keydown', 'keypress', 'keyup']) {
+      input.dispatchEvent(new win.KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    }
+    await sleep(600);
+  }
+
+  // ---------- finding things ----------
+
+  function tool(name) {
+    const el = Array.from(doc.querySelectorAll(SEL.toolbarTool.split(' ').pop()))
+      .filter(visible)
+      .find((t) => reader.toolName(reader.tooltip(t)) === name);
+    if (!el) throw new Error('No toolbar tool named "' + name + '" is showing');
+    return el;
+  }
+
+  function byTooltip(text) {
+    return Array.from(doc.querySelectorAll('[' + SEL.tooltipAttrs.slice(0, 3).join('],[') + ']')).find(
+      (e) => reader.tooltip(e) === text,
+    );
+  }
+
+  function rowLabel(name) {
+    const all = Array.from(doc.querySelectorAll(SEL.listItem));
+    const row = all.find((el) => reader.text(el.querySelector(SEL.listItemName)) === name);
+    if (!row) throw new Error('No row named "' + name + '" in the feature or part list (long lists: filter first)');
+    return row.querySelector(SEL.listItemLabel) || row;
+  }
+
+  /** The scrolling box around the feature and part list, or null when it all fits. */
+  function listScroller() {
+    let el = doc.querySelector(SEL.listItem);
+    while (el && el !== doc.body) {
+      const style = win.getComputedStyle(el);
+      if (el.scrollHeight > el.clientHeight + 5 && /(auto|scroll)/.test(style.overflowY)) return el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  /**
+   * rowLabel for a row that may be scrolled out of the page: the list is virtualized, so only rows near
+   * the visible part exist. Steps the list from the top until the row appears.
+   */
+  async function revealRow(name) {
+    try {
+      return rowLabel(name);
+    } catch (missing) {
+      const box = listScroller();
+      if (!box) throw missing;
+      for (let top = 0; top <= box.scrollHeight; top += Math.max(100, box.clientHeight * 0.8)) {
+        box.scrollTop = top;
+        box.dispatchEvent(new win.Event('scroll'));
+        await sleep(300);
+        try {
+          return rowLabel(name);
+        } catch {
+          // not rendered at this scroll position yet
+        }
+      }
+      throw missing;
+    }
+  }
+
+  function openDialog() {
+    return Array.from(doc.querySelectorAll(SEL.featureDialog)).find(
+      (d) => visible(d) && !d.matches(SEL.massDialog),
+    );
+  }
+
+  function dialogText() {
+    const d = openDialog();
+    return d ? reader.text(d) : null;
+  }
+
+  /**
+   * The element holding a dialog parameter, found by its label. `label` is the exact text, a RegExp, or
+   * a list of either (Onshape words some labels differently by context, e.g. "Parts, surfaces, or curves
+   * to split").
+   */
+  function dialogParam(label) {
+    const d = openDialog();
+    if (!d) throw new Error('No feature dialog is open');
+    const wanted = [].concat(label);
+    const l = Array.from(d.querySelectorAll(SEL.dialogLabel)).find((e) =>
+      wanted.some((w) => (w instanceof RegExp ? w.test(reader.text(e)) : reader.text(e) === w)),
+    );
+    if (!l) throw new Error('No field labelled ' + wanted.join(' / ') + ' in the open dialog');
+    return l.closest(SEL.dialogParamItem) || l.parentElement;
+  }
+
+  function viewport() {
+    const c = Array.from(doc.querySelectorAll(SEL.viewport)).filter(visible).sort(
+      (a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight,
+    )[0];
+    if (!c) throw new Error('No 3D viewport found');
+    const r = c.getBoundingClientRect();
+    return { el: c, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+  }
+
+  function move(vp, x, y) {
+    const init = { bubbles: true, cancelable: true, view: win, clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+    vp.el.dispatchEvent(mouseEvent('pointermove', init));
+    vp.el.dispatchEvent(mouseEvent('mousemove', init));
+  }
+
+  /** Press the viewport at a point given in px from its centre, moving the pointer there first. */
+  async function pressCanvas(vp, dx, dy) {
+    const x = vp.cx + dx;
+    const y = vp.cy + dy;
+    move(vp, x, y);
+    await sleep(120);
+    press(vp.el, { x, y, target: vp.el });
+    await sleep(250);
+  }
+
+  // ---------- result checking ----------
+
+  /**
+   * Deselect everything. Onshape selections accumulate (pressing a part adds it to the selection), and the
+   * Escape key does not clear them while focus is elsewhere, so selected rows are pressed again to toggle
+   * them off until none is left.
+   */
+  async function clearSelection() {
+    for (let i = 0; i < 3; i++) {
+      const selected = Array.from(doc.querySelectorAll(SEL.listItem + '.' + SEL.selectedClass));
+      if (!selected.length) break;
+      for (const r of selected) {
+        press(r.querySelector(SEL.listItemLabel) || r);
+        await sleep(200);
+      }
+    }
+    // Rows scrolled out of the page and faces or edges picked in the viewport are not in the list: the
+    // selection readout shows them. Escape, sent with nothing focused, clears a Part Studio selection.
+    const readout = () => reader.text(doc.querySelector(SEL.selectionReadout));
+    for (let i = 0; i < 2 && readout(); i++) {
+      if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.blur) doc.activeElement.blur();
+      key('Escape');
+      await sleep(400);
+    }
+    return !doc.querySelector(SEL.listItem + '.' + SEL.selectedClass) && !readout();
+  }
+
+  /** Scroll the feature list to its end, where Onshape adds new features, and let it render. */
+  async function scrollListToEnd() {
+    const box = listScroller();
+    if (!box) return;
+    box.scrollTop = box.scrollHeight;
+    box.dispatchEvent(new win.Event('scroll'));
+    await sleep(400);
+  }
+
+  /**
+   * What to compare a result against: the "Features (n)" count, which covers every row, plus the user
+   * feature names rendered now (only used when the count cannot be read).
+   */
+  function mark() {
+    return { count: reader.featureCount(), names: reader.userFeatures().map((f) => f.name) };
+  }
+
+  /**
+   * Wait for the new feature, then judge the result. The list is virtualized, so rows rendered before and
+   * after an action are not comparable: the feature count must rise by exactly one, and the new feature
+   * is the last user row once the list is scrolled to its end. `expectParts(before, after)` optionally
+   * checks the part count, because a feature can regenerate without error and still do nothing useful.
+   */
+  async function settle(before, expectPrefix, extra = {}, expectParts = null, partsBefore = null) {
+    let fresh;
+    let added;
+    if (before.count !== null && before.count !== undefined) {
+      const grown = await waitFor(() => {
+        const n = reader.featureCount();
+        return n !== null && n > before.count ? n : null;
+      }, 10000);
+      added = grown ? grown - before.count : 0;
+      await sleep(400);
+      await scrollListToEnd();
+      const user = reader.userFeatures();
+      fresh = added ? user.slice(-added) : [];
+    } else {
+      await waitFor(() => reader.userFeatures().some((f) => !before.names.includes(f.name)), 10000);
+      await sleep(400);
+      fresh = reader.userFeatures().filter((f) => !before.names.includes(f.name));
+      added = fresh.length;
+    }
+    const bad = fresh.filter((f) => f.error || f.warning);
+    const named = fresh.filter((f) => !expectPrefix || f.name.indexOf(expectPrefix) === 0);
+    const partsAfter = reader.partCount();
+    const partsOk = !expectParts || expectParts(partsBefore, partsAfter);
+    const ok = added === 1 && fresh.length === 1 && named.length === 1 && !bad.length && !openDialog() && partsOk;
+    return Object.assign(
+      {
+        ok,
+        made: fresh.map((f) => f.name + (f.error ? ' [error: ' + f.message + ']' : f.warning ? ' [warning: ' + f.message + ']' : '')),
+        partsBefore,
+        partsAfter,
+        snapshot: reader.snapshot(),
+      },
+      extra,
+    );
+  }
+
+  async function confirmDialog() {
+    const d = openDialog();
+    if (!d) throw new Error('No feature dialog to confirm');
+    press(d.querySelector(SEL.dialogOk));
+    await waitFor(() => !openDialog(), 8000);
+  }
+
+  async function cancelDialog() {
+    const d = openDialog();
+    if (d) press(d.querySelector(SEL.dialogCancel));
+    await waitFor(() => !openDialog(), 5000);
+  }
+
+  // ---------- tabs ----------
+
+  /** Insert a new Part Studio tab and rename it. Asks nothing: the agent must have the user's OK first. */
+  async function createPartStudio(name) {
+    if (reader.findTab(name)) return { ok: false, reason: 'A tab named "' + name + '" already exists' };
+    const before = reader.tabs().map((t) => t.name);
+    press(doc.querySelector(SEL.addTabButton));
+    const item = await waitFor(() =>
+      Array.from(doc.querySelectorAll(SEL.menuItem)).find((e) => visible(e) && reader.text(e) === SEL.createPartStudioText),
+    );
+    if (!item) return { ok: false, reason: 'The Insert new tab menu did not show "Create Part Studio"' };
+    press(item);
+    const created = await waitFor(() => reader.tabs().find((t) => t.active && !before.includes(t.name)), 15000);
+    if (!created) return { ok: false, reason: 'No new active tab appeared' };
+    const renamed = await renameTab(created.name, name);
+    return Object.assign(renamed, { created: created.name });
+  }
+
+  async function renameTab(from, to) {
+    const tab = reader.findTab(from);
+    if (!tab) return { ok: false, reason: 'No tab named "' + from + '"' };
+    press(tab.querySelector(SEL.tabName), { button: 2 });
+    const item = await waitFor(() =>
+      Array.from(doc.querySelectorAll(SEL.contextMenuItem)).find((e) => visible(e) && reader.text(e) === SEL.menu.rename),
+    );
+    if (!item) return { ok: false, reason: 'The tab menu had no Rename item' };
+    press(item.firstElementChild || item);
+    const input = await waitFor(() => {
+      const i = doc.querySelector(SEL.renameTabInput);
+      return visible(i) ? i : null;
+    });
+    if (!input) return { ok: false, reason: 'The tab name box did not open' };
+    await setField(input, to);
+    const done = await waitFor(() => reader.findTab(to));
+    return { ok: !!done, tabs: reader.tabs() };
+  }
+
+  // ---------- sketches ----------
+
+  /** Start a sketch on a plane picked by name from the feature list (Top, Front, Right or any plane). */
+  async function newSketch(plane) {
+    await clearSelection();
+    press(await revealRow(plane));
+    await sleep(300);
+    press(tool(SEL.tools.newSketch));
+    const d = await waitFor(() => openDialog());
+    const txt = d ? reader.text(d) : '';
+    const onPlane = new RegExp('Sketch plane\\s*' + plane.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(txt);
+    if (!onPlane) await cancelDialog();
+    else viewFor(plane);
+    await sleep(900);
+    return { ok: onPlane, dialog: txt };
+  }
+
+  /**
+   * Look straight at a default plane through its named view (Top, Front, Right), so canvas offsets map to
+   * sketch directions and two sketches on the same plane share one camera. Other planes fall back to "n",
+   * which must then be pressed only once: pressed again it flips to the far side of the plane.
+   */
+  function viewFor(plane) {
+    const v = SEL.namedViews[plane];
+    if (!v) {
+      key('n');
+      return;
+    }
+    // Sent to a focused field the key would be typed into it; blur first so Onshape takes it as a shortcut.
+    if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.blur) doc.activeElement.blur();
+    for (const t of ['keydown', 'keyup']) {
+      doc.body.dispatchEvent(
+        new win.KeyboardEvent(t, { key: v.key, code: v.code, keyCode: v.keyCode, which: v.keyCode, shiftKey: true, bubbles: true, cancelable: true }),
+      );
+    }
+  }
+
+  async function dimension(vp, at, place, value) {
+    const dim = tool(SEL.sketchTools.dimension);
+    if (!dim.classList.contains(SEL.activeToolClass)) press(dim);
+    await sleep(250);
+    await pressCanvas(vp, at[0], at[1]);
+    await pressCanvas(vp, place[0], place[1]);
+    const box = await waitFor(() => {
+      const b = doc.querySelector(SEL.canvasValueBox);
+      return visible(b) ? b : null;
+    }, 3000);
+    if (!box) {
+      key('Escape');
+      await sleep(200);
+      return { ok: false, value, reason: 'No value box opened: the press missed the geometry' };
+    }
+    const measured = box.value;
+    await setField(box, value);
+    const closed = !visible(doc.querySelector(SEL.canvasValueBox));
+    return { ok: closed, value, measured };
+  }
+
+  /** Screen scale of the current view, from a drawn length in px and Onshape's measured value in mm. */
+  function pxPerMm(px, measured) {
+    const mm = parseFloat(measured);
+    return mm > 0 ? px / mm : null;
+  }
+
+  /** The open sketch's row state: 'error: <message>', 'underdefined', or 'defined'. */
+  /** Name of the open sketch: the dialog starts with it ("Base profile Sketch plane Top plane ..."). */
+  function openSketchName() {
+    const d = openDialog();
+    const m = d && SEL.sketchDialogPattern.exec(reader.text(d));
+    return m ? m[1] : null;
+  }
+
+  async function sketchState() {
+    const name = openSketchName();
+    if (!name) return null;
+    const find = () => reader.features().find((x) => x.name === name);
+    if (!find()) {
+      try {
+        await revealRow(name);
+      } catch {
+        return null;
+      }
+    }
+    const f = find();
+    if (!f) return null;
+    if (f.error) return 'error: ' + f.message;
+    return f.states.includes('underdefined') ? 'underdefined' : 'defined';
+  }
+
+  /**
+   * Apply a sketch constraint tool (SEL.constraints) to picks, in the order the tool expects. A pick is a
+   * viewport point [dx, dy] in px from the centre (on the curve or point to constrain) or a row name from
+   * the feature list, such as 'Origin' or 'Front'.
+   *
+   * ok is false when the sketch can no longer be solved afterwards; the constraint is then undone. Onshape
+   * accepts a constraint that is redundant but consistent without complaint, so ok does not prove the
+   * constraint was new: check state ('defined' once nothing can move).
+   */
+  async function constrain(name, picks) {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    if (!SEL.constraints.includes(name)) return { ok: false, reason: 'Unknown constraint "' + name + '"' };
+    const vp = viewport();
+    const t = tool(name);
+    if (!t.classList.contains(SEL.activeToolClass)) press(t);
+    await sleep(300);
+    // Canvas picks first, then rows: pressing in the viewport scrolls the (virtualized) feature list back
+    // to the sketch, which takes a row revealed earlier out of the page again.
+    for (const p of picks) if (typeof p !== 'string') await pressCanvas(vp, p[0], p[1]);
+    for (const p of picks) {
+      if (typeof p === 'string') {
+        press(await revealRow(p));
+        await sleep(400);
+      }
+    }
+    await sleep(500);
+    key('Escape');
+    await sleep(300);
+    const state = await sketchState();
+    if (state && state.indexOf('error') === 0) {
+      // An over-constrained sketch cannot be solved; undo this constraint so the sketch stays usable.
+      press(tool(SEL.tools.undo));
+      await sleep(900);
+      return { ok: false, constraint: name, state, undone: true, stateAfterUndo: await sketchState() };
+    }
+    return { ok: !!state, constraint: name, state };
+  }
+
+  function withUnits(v) {
+    return typeof v === 'number' ? v + ' mm' : String(v);
+  }
+
+  /**
+   * Model coordinates [x, y, z] in mm of the sketch point under a viewport press, read from Onshape's
+   * selection readout ("Point: 0.000mm 19.060mm -24.919mm"). Presses the point again afterwards to
+   * deselect it, since selections in a sketch accumulate. null when the press did not select exactly one
+   * point.
+   */
+  async function pointAt(vp, x, y) {
+    await pressCanvas(vp, x, y);
+    const readout = () => reader.text(doc.querySelector(SEL.selectionReadout));
+    const text = await waitFor(() => (/^Point:/.test(readout()) ? readout() : null), 2500);
+    await pressCanvas(vp, x, y);
+    await sleep(300);
+    if (!text) return null;
+    const nums = (text.match(/-?[\d.]+(?=\s*mm)/g) || []).map(Number);
+    return nums.length === 3 ? nums : null;
+  }
+
+  /**
+   * Where the Origin is on screen, from two drawn points: their model coordinates give a signed px-per-mm
+   * for each screen axis (whatever the plane), and from those the Origin's position. null if a read fails.
+   */
+  async function locateOrigin(vp, p, q) {
+    const a = await pointAt(vp, p[0], p[1]);
+    const b = a && (await pointAt(vp, q[0], q[1]));
+    if (!a || !b) return null;
+    // On a default plane one coordinate is the same for every point; the other two map to the screen axes.
+    const moved = [0, 1, 2].filter((i) => Math.abs(b[i] - a[i]) > 1e-6);
+    if (moved.length !== 2) return null;
+    // Top shows X across and Y up, Front X and Z, Right Y and Z: the lower axis runs across the screen.
+    const [hx, vy] = moved;
+    const sx = (q[0] - p[0]) / (b[hx] - a[hx]);
+    const sy = (q[1] - p[1]) / (b[vy] - a[vy]);
+    return { x: p[0] - a[hx] * sx, y: p[1] - a[vy] * sy, sx, sy, pxPerMm: Math.abs(sx) };
+  }
+
+  /**
+   * Corner rectangle with typed width and height.
+   * at: bottom-left corner in px from the viewport centre (x right, y down). size: on-screen size before
+   * the dimensions set it. Draw it near the final size (size = [width, height] times pxPerMm from an
+   * earlier action on the same view) so the edges barely move when the values are typed.
+   * anchor: 'origin' then makes the bottom-left corner coincident with the Origin; with the two
+   * dimensions that leaves the sketch fully defined (state 'defined', checked into ok).
+   */
+  async function rectangle({ width, height, at = [-300, 150], size = [180, 90], anchor }) {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    const vp = viewport();
+    const [ax, ay] = at;
+    press(tool(SEL.sketchTools.rectangle));
+    await sleep(300);
+    await pressCanvas(vp, ax, ay);
+    for (let i = 1; i <= 6; i++) move(vp, vp.cx + ax + (i * size[0]) / 6, vp.cy + ay - (i * size[1]) / 6);
+    await pressCanvas(vp, ax + size[0], ay - size[1]);
+    key('Escape');
+    await sleep(300);
+    const dims = [];
+    // Press the edges a third of the way along, not at their midpoints: a midpoint can sit exactly on a
+    // plane's edge-on line through the origin, and the Dimension tool then grabs the plane instead.
+    const wx = ax + size[0] / 3;
+    const hy = ay - size[1] / 3;
+    let w = null;
+    let scale = null;
+    if (width !== undefined) {
+      w = await dimension(vp, [wx, ay], [wx, ay + 60], withUnits(width));
+      if (w.ok) scale = pxPerMm(size[0], w.measured);
+      dims.push(w);
+    }
+    // Setting the width moved the left edge, the right edge, or both by half; it is not known which.
+    const shift = w && w.ok && scale && typeof width === 'number' ? (parseFloat(w.measured) - width) * scale : 0;
+    const tries = shift ? [0, shift, -shift, shift / 2, -shift / 2] : [0];
+    if (height !== undefined) {
+      let h = null;
+      for (const dx of tries) {
+        h = await dimension(vp, [ax + dx, hy], [ax + dx - 70, hy], withUnits(height));
+        if (h.ok) break;
+      }
+      dims.push(h);
+    }
+    key('Escape');
+    await sleep(300);
+    let anchored = null;
+    if (anchor === 'origin') {
+      for (const dx of tries) {
+        // Only press Coincident where there is a point: a press on an edge would pin the edge instead.
+        if (!(await pointAt(vp, ax + dx, ay))) continue;
+        anchored = await constrain('Coincident', [[ax + dx, ay], SEL.origin]);
+        if (anchored.ok && anchored.state === 'defined') break;
+      }
+    }
+    const state = await sketchState();
+    return {
+      ok: dims.every((d) => d && d.ok) && (!anchored || anchored.ok) && (anchor !== 'origin' || state === 'defined'),
+      dimensions: dims,
+      anchored,
+      state,
+      pxPerMm: scale,
+    };
+  }
+
+  /**
+   * Centre-point circle. at: centre in px from the viewport centre. diameter: typed value (leave it out to
+   * size the circle by a constraint such as Equal or Tangent instead). anchor: 'origin' makes the centre
+   * coincident with the Origin (applied last).
+   */
+  async function circle({ diameter, at = [0, 0], radiusPx = 60, anchor }) {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    const vp = viewport();
+    const [x, y] = at;
+    press(tool(SEL.sketchTools.circle));
+    await sleep(300);
+    await pressCanvas(vp, x, y);
+    for (let i = 1; i <= 5; i++) move(vp, vp.cx + x + (i * radiusPx) / 5, vp.cy + y);
+    await pressCanvas(vp, x + radiusPx, y);
+    key('Escape');
+    await sleep(300);
+    const dims = [];
+    if (diameter !== undefined) {
+      // Press the edge at 45 degrees and drop the label a fixed 40 px further out: a label placed close to
+      // a small circle lands back on it and the value box never opens.
+      const k = radiusPx * Math.SQRT1_2;
+      const out = (radiusPx + 40) * Math.SQRT1_2;
+      dims.push(await dimension(vp, [x + k, y - k], [x + out, y - out], withUnits(diameter)));
+    }
+    key('Escape');
+    await sleep(300);
+    const anchored = anchor === 'origin' ? await constrain('Coincident', [[x, y], SEL.origin]) : null;
+    // The view does not move while sketching, so this scale lets a later viewport pick (an edge for a
+    // fillet, say) be computed from the typed sizes instead of guessed from a screenshot.
+    const scale = dims[0] && dims[0].ok ? pxPerMm(2 * radiusPx, dims[0].measured) : null;
+    return {
+      ok: dims.every((d) => d.ok) && (!anchored || anchored.ok),
+      dimensions: dims,
+      anchored,
+      state: await sketchState(),
+      pxPerMm: scale,
+    };
+  }
+
+  /** Line between two canvas points, with an optional typed length. */
+  async function line({ from, to, length }) {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    const vp = viewport();
+    press(tool(SEL.sketchTools.line));
+    await sleep(300);
+    await pressCanvas(vp, from[0], from[1]);
+    for (let i = 1; i <= 5; i++) move(vp, vp.cx + from[0] + ((to[0] - from[0]) * i) / 5, vp.cy + from[1] + ((to[1] - from[1]) * i) / 5);
+    await pressCanvas(vp, to[0], to[1]);
+    key('Escape');
+    await sleep(300);
+    if (length === undefined) return { ok: true, dimensions: [] };
+    const mx = (from[0] + to[0]) / 2;
+    const my = (from[1] + to[1]) / 2;
+    const len = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
+    const nx = -(to[1] - from[1]) / len;
+    const ny = (to[0] - from[0]) / len;
+    const d = await dimension(vp, [mx, my], [mx + 50 * nx, my + 50 * ny], withUnits(length));
+    key('Escape');
+    await sleep(300);
+    return { ok: d.ok, dimensions: [d] };
+  }
+
+  /** 3-point arc: start, end, then a point the arc passes through. Optional typed radius. */
+  async function arc({ from, to, through, radius }) {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    const vp = viewport();
+    press(tool(SEL.sketchTools.arc));
+    await sleep(300);
+    await pressCanvas(vp, from[0], from[1]);
+    await pressCanvas(vp, to[0], to[1]);
+    await pressCanvas(vp, through[0], through[1]);
+    key('Escape');
+    await sleep(300);
+    if (radius === undefined) return { ok: true, dimensions: [] };
+    const d = await dimension(vp, through, [through[0] * 1.3, through[1] * 1.3], withUnits(radius));
+    key('Escape');
+    return { ok: d.ok, dimensions: [d] };
+  }
+
+  /** Spline through canvas points; finished with Escape. */
+  async function spline({ points }) {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    const vp = viewport();
+    press(tool(SEL.sketchTools.spline));
+    await sleep(300);
+    for (const p of points) await pressCanvas(vp, p[0], p[1]);
+    key('Escape');
+    await sleep(300);
+    key('Escape');
+    return { ok: true };
+  }
+
+  /**
+   * Accept the open sketch and check its row: it must be there without an error. Works for a sketch
+   * opened by newSketch and for an existing sketch opened for editing.
+   */
+  async function closeSketch() {
+    const name = openSketchName();
+    if (!name) return { ok: false, reason: 'No sketch is open' };
+    await confirmDialog();
+    await sleep(400);
+    let row = null;
+    try {
+      await revealRow(name);
+      row = reader.features().find((f) => f.name === name) || null;
+    } catch {
+      row = null;
+    }
+    const ok = !!row && !row.error && !openDialog();
+    return {
+      ok,
+      made: row ? [name + (row.error ? ' [error: ' + row.message + ']' : '')] : [],
+      state: row ? (row.states.includes('underdefined') ? 'underdefined' : 'defined') : null,
+      snapshot: reader.snapshot(),
+    };
+  }
+
+  // ---------- features ----------
+
+  async function chooseOption(text) {
+    const d = openDialog();
+    const el = Array.from(d.querySelectorAll('*')).find(
+      (e) => visible(e) && e.childElementCount === 0 && reader.text(e) === text,
+    );
+    if (!el) throw new Error('No option "' + text + '" in the open dialog');
+    press(el);
+    await sleep(300);
+  }
+
+  function entries(param) {
+    return Array.from(param.querySelectorAll(SEL.selectionEntry)).map((e) => reader.text(e).replace(/\s*×$/, ''));
+  }
+
+  /**
+   * Put feature-list or part-list rows into a dialog's selection field, and only those rows.
+   * - The field is pressed until Onshape marks it as the one receiving picks.
+   * - Rows already in the field are not pressed again (pressing a picked row removes it).
+   * - Entries Onshape pre-filled from the current selection but that were not asked for are removed.
+   * Planes show up as "<name> plane". Throws when a pick does not land.
+   */
+  async function pickInto(label, rows) {
+    const want = [].concat(rows);
+    const param = dialogParam(label);
+    const list = param.querySelector(SEL.selectionList) || param;
+    const focused = () => !!param.querySelector('.' + SEL.selectionFocusClass) || param.classList.contains(SEL.selectionFocusClass);
+    for (let i = 0; i < 3 && !focused(); i++) {
+      press(list);
+      await sleep(300);
+    }
+    const isWanted = (entry) => want.some((r) => entry === r || entry === r + ' plane');
+    for (const e of Array.from(param.querySelectorAll(SEL.selectionEntry))) {
+      if (!isWanted(reader.text(e).replace(/\s*×$/, ''))) {
+        press(e.querySelector(SEL.selectionEntryDelete) || e);
+        await sleep(300);
+      }
+    }
+    for (const r of want) {
+      const has = () => entries(param).some((e) => e === r || e === r + ' plane');
+      if (has()) continue;
+      press(await revealRow(r));
+      if (!(await waitFor(has, 3000))) throw new Error('Picking "' + r + '" into ' + [].concat(label).join(' / ') + ' did not land');
+    }
+    return entries(param);
+  }
+
+  async function setNumber(label, value) {
+    const input = dialogParam(label).querySelector(SEL.numberField);
+    if (!input) throw new Error('Field "' + label + '" has no number box');
+    await setField(input, withUnits(value));
+    // Onshape's read-back of the committed value, e.g. "Radius: 2 mm"
+    return input.getAttribute(SEL.automationText) || input.value;
+  }
+
+  /** Onshape's preview notices that are showing now, as text. */
+  function notices(since) {
+    return Array.from(doc.querySelectorAll(SEL.noticeMessage))
+      .filter(visible)
+      .filter((e) => !since || since.get(e) !== reader.text(e))
+      .map((e) => reader.text(e));
+  }
+
+  /** The bubbles showing now, to tell later ones apart: Onshape leaves a bubble up until it is dismissed. */
+  function noticeMark() {
+    return new Map(Array.from(doc.querySelectorAll(SEL.noticeMessage)).filter(visible).map((e) => [e, reader.text(e)]));
+  }
+
+  /** Press the open dialog's direction arrow (the one beside the end type). */
+  async function flipDirection() {
+    const d = openDialog();
+    const use = d && Array.from(d.querySelectorAll('use')).find(
+      (u) => (u.getAttribute('href') || u.getAttribute('xlink:href')) === SEL.flipDirectionIcon,
+    );
+    if (!use) throw new Error('No direction arrow in the open dialog');
+    press(use.parentElement.closest(SEL.iconButton) || use.parentElement);
+    await sleep(1200);
+  }
+
+  /**
+   * Extrude a sketch by name. operation: New, Add, Remove or Intersect. scope: parts the Add/Remove/Intersect
+   * acts on (Onshape: "Merge scope"); a Remove without one fails with "No merge scope selected."
+   * flip: true to extrude the other way. For Remove and Intersect, when Onshape's preview says the tools
+   * and targets do not intersect, the direction is flipped once by itself (a sketch on a plane under a
+   * part cuts away from it by default); ok stays false if the notice is still there.
+   */
+  async function extrude({ sketch, depth, operation, scope, flip }) {
+    await clearSelection();
+    const before = mark();
+    const partsBefore = reader.partCount();
+    const seen = noticeMark();
+    press(await revealRow(sketch));
+    await sleep(300);
+    press(tool(SEL.tools.extrude));
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Extrude dialog did not open' };
+    if (operation) await chooseOption(operation);
+    const set = await setNumber(SEL.labels.depth, depth);
+    const scopePicked = scope ? await pickInto(SEL.labels.mergeScope, scope) : [];
+    let flipped = false;
+    if (flip) {
+      await flipDirection();
+      flipped = true;
+    }
+    await sleep(1200);
+    const misses = () => notices(seen).some((n) => SEL.noIntersectPattern.test(n));
+    if (!flip && (operation === 'Remove' || operation === 'Intersect') && misses()) {
+      await flipDirection();
+      flipped = true;
+    }
+    const notice = notices(seen);
+    const missed = misses();
+    await confirmDialog();
+    // "New" must add a part. With no operation given Onshape picks one itself (Add when the extrude
+    // touches an existing part), so the part count is not checked then.
+    const result = await settle(
+      before, 'Extrude', { depth: set, scopePicked, flipped, notice },
+      operation === 'New' ? (b, a) => a > b : null, partsBefore,
+    );
+    if (missed) result.ok = false;
+    return result;
+  }
+
+  /**
+   * Revolve a sketch a full turn about an axis picked in the viewport (px from centre), for example a
+   * construction line drawn in the same sketch. Onshape's default revolve type is a full turn.
+   */
+  async function revolve({ sketch, axisAt }) {
+    await clearSelection();
+    const before = mark();
+    press(await revealRow(sketch));
+    await sleep(300);
+    press(tool(SEL.tools.revolve));
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Revolve dialog did not open' };
+    const axis = dialogParam(SEL.labels.revolveAxis);
+    press(axis.querySelector(SEL.selectionList) || axis);
+    await sleep(300);
+    await pressCanvas(viewport(), axisAt[0], axisAt[1]);
+    const axisPicked = entries(axis);
+    await confirmDialog();
+    return settle(before, 'Revolve', { axisPicked });
+  }
+
+  /** Mirror parts about a plane, both picked from the lists by name. */
+  async function mirror({ parts, plane }) {
+    await clearSelection();
+    const before = mark();
+    const partsBefore = reader.partCount();
+    press(tool(SEL.tools.mirror));
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Mirror dialog did not open' };
+    const picked = await pickInto(SEL.labels.entitiesToMirror, parts);
+    const planePicked = await pickInto(SEL.labels.mirrorPlane, plane);
+    await confirmDialog();
+    return settle(before, 'Mirror', { picked, planePicked }, (b, a) => a > b, partsBefore);
+  }
+
+  /** Split parts with a plane, both picked from the lists by name. */
+  async function split({ parts, plane }) {
+    await clearSelection();
+    const before = mark();
+    const partsBefore = reader.partCount();
+    press(tool(SEL.tools.split));
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Split dialog did not open' };
+    const picked = await pickInto(SEL.labels.partsToSplit, parts);
+    const toolPicked = await pickInto(SEL.labels.splitTool, plane);
+    await confirmDialog();
+    return settle(before, 'Split', { picked, toolPicked }, (b, a) => a > b, partsBefore);
+  }
+
+  /** Boolean the named parts. operation: Union, Subtract or Intersect. */
+  async function boolean({ parts, operation = 'Union', targets }) {
+    await clearSelection();
+    const before = mark();
+    const partsBefore = reader.partCount();
+    press(tool(SEL.tools.boolean));
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Boolean dialog did not open' };
+    if (operation !== 'Union') await chooseOption(operation);
+    const picked = await pickInto(SEL.labels.booleanTools, parts);
+    const targetPicked = targets ? await pickInto(SEL.labels.booleanTargets, targets) : [];
+    await confirmDialog();
+    return settle(
+      before, 'Boolean', { picked, targetPicked },
+      operation === 'Union' ? (b, a) => a < b : null, partsBefore,
+    );
+  }
+
+  /** Fillet edges picked in the viewport (px from centre) with a typed radius. */
+  async function fillet({ edgesAt, radius }) {
+    await clearSelection();
+    const before = mark();
+    press(tool(SEL.tools.fillet));
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Fillet dialog did not open' };
+    const vp = viewport();
+    for (const p of edgesAt) await pressCanvas(vp, p[0], p[1]);
+    const set = await setNumber(SEL.labels.radius, radius);
+    await confirmDialog();
+    return settle(before, 'Fillet', { radius: set });
+  }
+
+  /**
+   * Shell. With `parts` it uses Onshape's Hollow mode (parts picked from the part list, no viewport pick);
+   * with `faceAt` it removes the face under that viewport point (px from centre).
+   */
+  async function shell({ parts, faceAt, thickness }) {
+    await clearSelection();
+    const before = mark();
+    press(tool(SEL.tools.shell));
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Shell dialog did not open' };
+    let picked = [];
+    if (parts) {
+      press(dialogParam(SEL.labels.hollow).querySelector('input') || dialogParam(SEL.labels.hollow));
+      await waitFor(() => {
+        try {
+          return dialogParam(SEL.labels.partsToHollow);
+        } catch {
+          return null;
+        }
+      }, 3000);
+      picked = await pickInto(SEL.labels.partsToHollow, parts);
+    } else {
+      const vp = viewport();
+      await pressCanvas(vp, faceAt[0], faceAt[1]);
+    }
+    const set = await setNumber(SEL.labels.shellThickness, thickness);
+    await confirmDialog();
+    return settle(before, 'Shell', { picked, thickness: set });
+  }
+
+  /** Rename a feature through its row's context menu. */
+  async function renameFeature(from, to) {
+    const label = await revealRow(from);
+    const row = label.closest(SEL.listItem);
+    press(label, { button: 2 });
+    const item = await waitFor(() =>
+      Array.from(doc.querySelectorAll(SEL.contextMenuItem)).find((e) => visible(e) && reader.text(e).indexOf(SEL.menu.rename) === 0),
+    );
+    if (!item) return { ok: false, reason: 'The feature menu had no Rename item' };
+    press(item.firstElementChild || item);
+    // The name box opens in the row; a focused input elsewhere (the filter box, say) is not it.
+    const input = await waitFor(() => {
+      const inRow = row && Array.from(row.querySelectorAll('input')).find(visible);
+      if (inRow) return inRow;
+      const a = doc.activeElement;
+      return a && a.tagName === 'INPUT' && visible(a) && !a.matches(SEL.filterBox) && !openDialog() ? a : null;
+    });
+    if (!input) return { ok: false, reason: 'No name box opened' };
+    await setField(input, to);
+    const done = await waitFor(() => reader.features().find((f) => f.name === to));
+    return { ok: !!done && !reader.features().some((f) => f.name === from), snapshot: reader.snapshot() };
+  }
+
+  // ---------- any feature ----------
+
+  /** What kind of field a dialog row is, from the controls it holds. */
+  function fieldKind(item) {
+    if (item.querySelector(SEL.selectionList)) return 'selection';
+    if (item.querySelector(SEL.numberField)) return 'number';
+    if (item.querySelector(SEL.checkboxInput)) return 'checkbox';
+    if (item.querySelector(SEL.paramTabs)) return 'choice';
+    if (item.querySelector(SEL.selectToggle)) return 'list';
+    return 'other';
+  }
+
+  /**
+   * The fields of the open feature dialog, top to bottom, as { label, kind, value, options }. kind is
+   * 'selection' (picks), 'number', 'checkbox', 'choice' (a row of buttons such as New / Add / Remove),
+   * 'list' (a dropdown such as Blind / Up to face) or 'other'. Use it to learn any feature's fields before
+   * filling them with feature() or fill().
+   */
+  function describeDialog() {
+    const d = openDialog();
+    if (!d) return null;
+    return Array.from(d.querySelectorAll(SEL.dialogParamItem))
+      .filter(visible)
+      .map((item) => {
+        const kind = fieldKind(item);
+        const labelEl = item.querySelector(SEL.dialogLabel);
+        const field = { label: labelEl ? reader.text(labelEl) : '', kind };
+        if (kind === 'selection') field.value = entries(item);
+        if (kind === 'number') {
+          const input = item.querySelector(SEL.numberField);
+          field.value = input.getAttribute(SEL.automationText) || input.value;
+        }
+        if (kind === 'checkbox') field.value = !!item.querySelector(SEL.checkboxInput).checked;
+        if (kind === 'choice') field.options = Array.from(item.querySelectorAll(SEL.paramOption)).map((o) => reader.text(o));
+        if (kind === 'list') field.value = reader.text(item.querySelector(SEL.selectValue));
+        return field;
+      })
+      .filter((f) => f.label || f.kind === 'choice');
+  }
+
+  /** The dialog row for a label, or for a choice row that offers `option`. */
+  function fieldFor(label, value) {
+    try {
+      return dialogParam(label);
+    } catch (missing) {
+      // Choice rows (New / Add / Remove) have no label: find the row that offers the value instead.
+      const d = openDialog();
+      const item = d && Array.from(d.querySelectorAll(SEL.paramTabs)).find((t) =>
+        Array.from(t.querySelectorAll(SEL.paramOption)).some((o) => reader.text(o) === value),
+      );
+      if (item) return item.closest(SEL.dialogParamItem) || item;
+      throw missing;
+    }
+  }
+
+  /**
+   * Set one field of the open dialog by its label. value by kind:
+   * number: 5 (mm) or '30 deg' or '2 in'; checkbox: true / false; choice and list: the option's text;
+   * selection: a row name ('Part 1', 'Top', 'Sketch 2'), a viewport point { at: [dx, dy] }, or an array of
+   * these. A choice row without a label (New / Add / Remove) can be set with label 'operation' or any text.
+   */
+  async function fill(label, value) {
+    const item = fieldFor(label, value);
+    const kind = fieldKind(item);
+    if (kind === 'number') return setNumber(label, value);
+    if (kind === 'checkbox') {
+      const box = item.querySelector(SEL.checkboxInput);
+      if (!!box.checked !== !!value) {
+        press(box);
+        await sleep(500);
+      }
+      return !!item.querySelector(SEL.checkboxInput).checked;
+    }
+    if (kind === 'choice') {
+      const option = Array.from(item.querySelectorAll(SEL.paramOption)).find((o) => reader.text(o) === value);
+      if (!option) throw new Error('No option "' + value + '" in ' + label);
+      press(option);
+      await sleep(500);
+      return value;
+    }
+    if (kind === 'list') {
+      press(item.querySelector(SEL.selectToggle));
+      const option = await waitFor(() =>
+        Array.from(doc.querySelectorAll(SEL.selectOption)).find((o) => visible(o) && reader.text(o) === value),
+      3000);
+      if (!option) throw new Error('No choice "' + value + '" in the ' + label + ' list');
+      press(option);
+      await sleep(600);
+      return reader.text(item.querySelector(SEL.selectValue));
+    }
+    if (kind === 'selection') {
+      const wanted = [].concat(value);
+      const rows = wanted.filter((v) => typeof v === 'string');
+      // A string has its own .at() method, so test for an object with an `at` array, not for `.at`
+      const points = wanted.filter((v) => v && typeof v === 'object' && Array.isArray(v.at));
+      let picked = rows.length ? await pickInto(label, rows) : entries(item);
+      if (points.length) {
+        const list = item.querySelector(SEL.selectionList) || item;
+        if (!item.querySelector('.' + SEL.selectionFocusClass)) {
+          press(list);
+          await sleep(300);
+        }
+        const vp = viewport();
+        for (const p of points) await pressCanvas(vp, p.at[0], p.at[1]);
+        await sleep(400);
+        picked = entries(item);
+      }
+      return picked;
+    }
+    throw new Error('Field "' + label + '" is not one Ghost Draft can fill (kind ' + kind + ')');
+  }
+
+  const partChecks = {
+    more: (b, a) => a > b,
+    fewer: (b, a) => a < b,
+    same: (b, a) => a === b,
+  };
+
+  /**
+   * Run any Part Studio feature by its toolbar name: press the tool, fill the fields in the order given,
+   * confirm, and check that exactly one new feature appeared without an error. Read the fields first with
+   * describeDialog() if you do not know them.
+   *   await feature('Chamfer', { 'Entities to chamfer': { at: [120, -40] }, Distance: 1 })
+   *   await feature('Plane', { 'Entities': 'Top', 'Offset distance': 10 }, { parts: 'same' })
+   * options.parts: 'more', 'fewer' or 'same' to check the part count too. options.prefix: the expected
+   * feature name start (defaults to the tool name's first word).
+   */
+  async function feature(toolName, fields = {}, options = {}) {
+    await clearSelection();
+    const before = mark();
+    const partsBefore = reader.partCount();
+    const seen = noticeMark();
+    press(tool(toolName));
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: toolName + ' dialog did not open' };
+    await sleep(300);
+    const set = {};
+    for (const [label, value] of Object.entries(fields)) {
+      try {
+        set[label] = await fill(label, value);
+      } catch (e) {
+        await cancelDialog();
+        return { ok: false, reason: e.message, set };
+      }
+    }
+    await sleep(800);
+    const notice = notices(seen);
+    await confirmDialog();
+    if (openDialog()) {
+      const dialog = describeDialog();
+      await cancelDialog();
+      return { ok: false, reason: 'Onshape did not accept the feature (dialog still open)', set, dialog, notice };
+    }
+    const prefix = options.prefix !== undefined ? options.prefix : toolName.split(' ')[0];
+    return settle(before, prefix, { set, notice }, partChecks[options.parts] || null, partsBefore);
+  }
+
+  /** Open an existing feature's dialog for editing (right press on its row, then Edit). */
+  async function editFeature(name) {
+    await clearSelection();
+    press(await revealRow(name), { button: 2 });
+    const item = await waitFor(() =>
+      Array.from(doc.querySelectorAll(SEL.contextMenuItem)).find((e) => visible(e) && reader.text(e) === SEL.menu.edit),
+    );
+    if (!item) return { ok: false, reason: 'The feature menu had no Edit item' };
+    press(item.firstElementChild || item);
+    const d = await waitFor(() => openDialog(), 5000);
+    return { ok: !!d, fields: d ? describeDialog() : null };
+  }
+
+  /**
+   * Confirm an edited feature and read its row back: ok when it regenerates without an error.
+   * Edit a sketch with editFeature + the sketch actions + closeSketch instead.
+   */
+  async function finishEdit(name) {
+    const seen = noticeMark();
+    await confirmDialog();
+    await sleep(800);
+    await revealRow(name);
+    const row = reader.features().find((f) => f.name === name);
+    return {
+      ok: !!row && !row.error && !openDialog(),
+      row: row ? name + (row.error ? ' [error: ' + row.message + ']' : '') : null,
+      notice: notices(seen),
+      snapshot: reader.snapshot(),
+    };
+  }
+
+  /**
+   * Use any sketch tool by its tooltip name with viewport presses, e.g. draw('Center point arc', [[0, 0],
+   * [40, 0], [0, -40]]) or draw('Slot', ...). Size the result afterwards with dimensionAt().
+   */
+  async function draw(toolName, points) {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    const vp = viewport();
+    press(tool(toolName));
+    await sleep(300);
+    for (const p of points) await pressCanvas(vp, p[0], p[1]);
+    key('Escape');
+    await sleep(300);
+    return { ok: true, state: await sketchState() };
+  }
+
+  /**
+   * Dimension sketch geometry: press `on` (one point on a curve, or two for a distance between them), drop
+   * the label at `place`, and type `value` (5 = 5 mm; '30 deg' for an angle).
+   */
+  async function dimensionAt(on, place, value) {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    const vp = viewport();
+    const picks = Array.isArray(on[0]) ? on : [on];
+    if (picks.length === 2) {
+      const dim = tool(SEL.sketchTools.dimension);
+      if (!dim.classList.contains(SEL.activeToolClass)) press(dim);
+      await sleep(250);
+      await pressCanvas(vp, picks[0][0], picks[0][1]);
+      const d = await dimension(vp, picks[1], place, withUnits(value));
+      key('Escape');
+      return Object.assign(d, { state: await sketchState() });
+    }
+    const d = await dimension(vp, picks[0], place, withUnits(value));
+    key('Escape');
+    return Object.assign(d, { state: await sketchState() });
+  }
+
+  // ---------- measuring ----------
+
+  /**
+   * Volume, surface area and mass of a part, read from Onshape's Mass and section properties panel through
+   * its data-automation-tooltip-text attributes ("Volume: 7999.99929 mm³"). The panel is closed first and
+   * after, and the part is only pressed when it is not already selected (pressing a selected part removes
+   * it from the measured set).
+   */
+  async function massProperties(part) {
+    // The first read right after a feature regenerates can come back empty, so try twice.
+    const first = await readMassProperties(part);
+    return first.ok ? first : readMassProperties(part);
+  }
+
+  async function readMassProperties(part) {
+    const dlg = () => doc.querySelector(SEL.massDialog);
+    const shown = () => visible(dlg());
+    const close = async () => {
+      if (!shown()) return;
+      press(dlg().querySelector(SEL.dialogCancel));
+      await waitFor(() => !shown(), 3000);
+    };
+    await close();
+    // Only this part may be selected: other selected parts would be measured together with it
+    await clearSelection();
+    press(await revealRow(part));
+    await sleep(300);
+    press(byTooltip(SEL.massPropertiesTooltip));
+    await waitFor(shown, 5000);
+    const read = await waitFor(() => {
+      if (!shown()) return null;
+      const out = {};
+      for (const e of dlg().querySelectorAll('[' + SEL.automationText + ']')) {
+        const m = /^(Volume|Surface area|Mass):\s*(.*\S)\s*$/.exec(e.getAttribute(SEL.automationText));
+        if (m) out[m[1] === 'Surface area' ? 'area' : m[1].toLowerCase()] = m[2];
+      }
+      return out.volume ? out : null;
+    }, 10000);
+    await close();
+    return read ? Object.assign({ ok: true, part }, read) : { ok: false, part, reason: 'No volume shown' };
+  }
+
+  /** Parse "7999.999 mm³" into a number in the unit shown. */
+  function quantity(s) {
+    const m = /(-?[\d.]+)/.exec(String(s).replace(/,/g, ''));
+    return m ? Number(m[1]) : NaN;
+  }
+
+  /**
+   * Wrap an action that opens a feature dialog: if a step throws (a field is missing, a pick does not
+   * land), or Onshape keeps the dialog open after OK, cancel the dialog the action opened so no
+   * half-filled feature is left behind, and return { ok: false, reason } like feature() does. A dialog that was already open before the call (an open
+   * sketch) is left alone.
+   */
+  function guarded(action) {
+    return async (...args) => {
+      const prior = openDialog();
+      try {
+        const result = await action(...args);
+        // Onshape rejected the feature (for example a Remove with no merge scope): OK left the dialog open
+        const left = openDialog();
+        if (left && left !== prior) {
+          const dialog = describeDialog();
+          await cancelDialog();
+          return Object.assign(result || {}, {
+            ok: false, reason: 'Onshape did not accept the feature (dialog still open)', dialog, cancelled: true,
+          });
+        }
+        return result;
+      } catch (e) {
+        const d = openDialog();
+        if (d && d !== prior) await cancelDialog();
+        return { ok: false, reason: e.message, cancelled: !!d && d !== prior };
+      }
+    };
+  }
+
+  return {
+    // Building blocks for features without their own action (see skill/SKILL.md, "Any other feature")
+    press, key, setField, waitFor, sleep, clearSelection,
+    tool, rowLabel, revealRow, openDialog, dialogParam, pickInto, setNumber, chooseOption, confirmDialog,
+    createPartStudio, renameTab,
+    newSketch, viewFor, constrain, sketchState, pointAt, locateOrigin, rectangle, circle, line, arc, spline, closeSketch,
+    extrude: guarded(extrude), revolve: guarded(revolve), mirror: guarded(mirror), split: guarded(split),
+    boolean: guarded(boolean), fillet: guarded(fillet), shell: guarded(shell), renameFeature,
+    massProperties, quantity, dialogText, cancelDialog, notices, flipDirection,
+    // Any feature or sketch tool
+    describeDialog, fill, feature, editFeature, finishEdit, draw, dimensionAt,
+  };
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = createActions;
