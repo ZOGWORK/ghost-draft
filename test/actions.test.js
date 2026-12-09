@@ -276,3 +276,17 @@ describe('drop-down fields', () => {
     expect(await gd.fill('Plane type', 'Mid plane')).toBe('Mid plane');
   });
 });
+
+describe('constraint icons (Loopy review)', () => {
+  it('a failed restore does not replace the drawing step\'s own error', async () => {
+    const { window, doc, gd } = setup('<div class="feature-dialog">Sketch 3 Sketch plane Top plane'
+      + '<div class="os-parameter-list-item"><label><input type="checkbox" checked>'
+      + '<span class="os-param-checkbox-label">Show constraints</span></label></div></div>');
+    window.setTimeout = (fn) => fn();
+    // Unchecking re-renders the row without its label, so restoring cannot find it
+    doc.querySelector('input[type="checkbox"]').addEventListener('click', () => {
+      doc.querySelector('.os-param-checkbox-label').remove();
+    });
+    await expect(gd.rectangle({ width: 10, height: 5 })).rejects.toThrow(/No 3D viewport/);
+  });
+});

@@ -665,7 +665,6 @@ function createActions(doc, win, SEL, reader) {
     };
   }
 
-  /** Line between two canvas points, with an optional typed length. */
   /**
    * Run fn with the sketch's constraint icons hidden. Onshape draws an icon at each edge's middle, and on
    * a small shape (a rectangle shrunk by its first dimension) the icons cover the edges and catch the
@@ -682,16 +681,26 @@ function createActions(doc, win, SEL, reader) {
     } catch {
       hidden = false;
     }
+    let result;
     try {
-      return await fn();
+      result = await fn();
     } finally {
-      if (hidden) await fill(SEL.labels.showConstraints, true);
+      // Restoring must not replace the drawing's own result (or its error): the shape is already drawn.
+      if (hidden) {
+        try {
+          await fill(SEL.labels.showConstraints, true);
+        } catch (e) {
+          if (result && typeof result === 'object') result.iconsLeftHidden = e.message;
+        }
+      }
     }
+    return result;
   }
 
   const rectangle = (options) => iconsHidden(() => drawRectangle(options));
   const circle = (options) => iconsHidden(() => drawCircle(options));
 
+  /** Line between two canvas points, with an optional typed length. */
   async function line({ from, to, length }) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     const vp = viewport();
