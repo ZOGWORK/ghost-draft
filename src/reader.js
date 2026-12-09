@@ -56,7 +56,11 @@ function createReader(doc, SEL) {
 
   /** Feature rows and part rows, split at the "Parts (n)" heading. */
   function rows() {
-    const all = Array.from(doc.querySelectorAll(SEL.listItem));
+    const all = Array.from(doc.querySelectorAll(SEL.listItem)).filter(
+      (el) =>
+        !el.classList.contains(SEL.rollbackBarClass) &&
+        text(el.querySelector(SEL.listItemName)) !== SEL.defaultFolderName,
+    );
     const h = all.findIndex((el) => el.classList.contains(SEL.partsHeadingClass));
     return {
       features: h === -1 ? all : all.slice(0, h),
@@ -71,8 +75,8 @@ function createReader(doc, SEL) {
     return {
       name: text(el.querySelector(SEL.listItemName)),
       kind: el.classList.contains(SEL.defaultFeatureClass) ? 'default' : 'user',
-      hidden: el.classList.contains(SEL.hiddenClass) || /\(Hidden\)/i.test(tip),
-      suppressed: /\(Suppressed\)/i.test(tip) || hasClassMatching(el, /suppress/i),
+      hidden: el.classList.contains(SEL.hiddenClass) || SEL.hiddenTooltipPattern.test(tip),
+      suppressed: SEL.suppressedTooltipPattern.test(tip) || hasClassMatching(el, SEL.suppressedClassPattern),
       error: hasClassMatching(el, SEL.errorClassPattern),
       warning: hasClassMatching(el, SEL.warningClassPattern),
       selected: classes(el).some((c) => SEL.selectedClassPattern.test(c)),
@@ -107,7 +111,7 @@ function createReader(doc, SEL) {
     return h ? countFrom(text(h.querySelector(SEL.listItemName))) : null;
   }
 
-  /** The count Onshape prints in "Features (n)". */
+  /** The count Onshape prints in "Features (n)": default geometry (Origin, Top, Front, Right) plus user features. */
   function featureCount() {
     return countFrom(text(doc.querySelector(SEL.featuresTitle)));
   }
@@ -134,8 +138,9 @@ function createReader(doc, SEL) {
    * Everything an agent needs to compare before and after an action.
    *
    * Onshape only renders the feature rows that are on screen, so in a long Part Studio `features` holds
-   * fewer names than `featureCount`. `complete` says whether every feature was read; when it is false,
-   * look a feature up by name through the feature list's filter box instead.
+   * fewer rows than `featureCount`. `complete` says whether every feature was read; it is false when
+   * rows are missing or the count cannot be read at all. When it is false, look a feature up by name
+   * through the feature list's filter box instead.
    */
   function snapshot() {
     const f = features();
@@ -144,7 +149,7 @@ function createReader(doc, SEL) {
     return {
       tab: activeTab(),
       featureCount: count,
-      complete: count === null || user.length >= count,
+      complete: count !== null && f.length >= count,
       features: user.map((x) => {
         const flags = ['error', 'warning', 'suppressed'].filter((k) => x[k]);
         return flags.length ? x.name + ' [' + flags.join(', ') + ']' : x.name;

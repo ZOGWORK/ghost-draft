@@ -33,7 +33,7 @@ describe('features', () => {
     ]);
     expect(gd.parts()).toEqual(['Part 1']);
     expect(gd.partCount()).toBe(1);
-    expect(gd.featureCount()).toBe(3);
+    expect(gd.featureCount()).toBe(7);
   });
 
   it('tells default geometry from user features', () => {
@@ -60,10 +60,30 @@ describe('features', () => {
 
 describe('long feature lists', () => {
   it('flags a snapshot as incomplete when Onshape has not rendered every row', () => {
-    const doc = new JSDOM(html.replace('Features (3)', 'Features (161)')).window.document;
+    const doc = new JSDOM(html.replace('Features (7)', 'Features (161)')).window.document;
     const s = createReader(doc, SEL).snapshot();
     expect(s.featureCount).toBe(161);
     expect(s.complete).toBe(false);
+  });
+
+  it('is not complete when the feature count cannot be read', () => {
+    const doc = new JSDOM(html.replace('features-title', 'renamed-title')).window.document;
+    const s = createReader(doc, SEL).snapshot();
+    expect(s.featureCount).toBeNull();
+    expect(s.complete).toBe(false);
+  });
+});
+
+describe('selectors file', () => {
+  it('drives hidden and suppressed detection (AGENTS.md rule 17)', () => {
+    const custom = { ...SEL, hiddenTooltipPattern: /\(Verborgen\)/, hiddenClass: 'none' };
+    const doc = new JSDOM(html.replace('Sketch 1 (Hidden)', 'Sketch 1 (Verborgen)')).window.document;
+    const sketch = createReader(doc, custom).features().find((f) => f.name === 'Sketch 1');
+    expect(sketch.hidden).toBe(true);
+    const suppressed = createReader(
+      new JSDOM(html.replace('"Extrude 1"', '"Extrude 1 (Suppressed)"')).window.document, SEL,
+    ).features().find((f) => f.name === 'Extrude 1');
+    expect(suppressed.suppressed).toBe(true);
   });
 });
 
@@ -81,7 +101,7 @@ describe('snapshot', () => {
   it('summarises user features with problem flags', () => {
     expect(gd.snapshot()).toEqual({
       tab: 'Agent sandbox',
-      featureCount: 3,
+      featureCount: 7,
       complete: true,
       features: ['Sketch 1', 'Extrude 1', 'Fillet 1 [error]'],
       partCount: 1,

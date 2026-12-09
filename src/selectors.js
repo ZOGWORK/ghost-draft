@@ -22,6 +22,12 @@ var GD_SELECTORS = {
   defaultFeatureClass: 'ns-default-feature', // Origin, Top, Front, Right
   userFeatureClass: 'ns-user-feature',
   hiddenClass: 'ns-list-item-hidden',
+  hiddenTooltipPattern: /\(Hidden\)/i,
+  suppressedTooltipPattern: /\(Suppressed\)/i,
+  suppressedClassPattern: /suppress/i,
+  // Rows that are not features: the "Default geometry" folder and the rollback bar (seen 1.224.1000707)
+  defaultFolderName: 'Default geometry',
+  rollbackBarClass: 'ns-rollbackbar-holder',
   selectedClassPattern: /(^|-)selected$/,
   // Not yet seen live: any class containing "error" or "warning" on a row counts as a problem state.
   errorClassPattern: /error|fail/i,
