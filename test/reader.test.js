@@ -109,3 +109,41 @@ describe('snapshot', () => {
     });
   });
 });
+
+describe('row kinds (Loopy review)', () => {
+  function withRow(edit) {
+    const doc = new JSDOM(html).window.document;
+    const reader = createReader(doc, SEL);
+    const row = reader.findFeature('Extrude 1');
+    const copy = row.cloneNode(true);
+    edit(copy);
+    row.after(copy);
+    return reader;
+  }
+
+  it('keeps a user feature that happens to be called Default geometry', () => {
+    const reader = withRow((r) => {
+      r.querySelector(SEL.listItemName).textContent = SEL.defaultFolderName;
+    });
+    expect(reader.userFeatures().map((f) => f.name)).toContain(SEL.defaultFolderName);
+    expect(reader.findFeature(SEL.defaultFolderName)).not.toBeNull();
+  });
+
+  it('does not count a row without the user-feature class as a modelling feature', () => {
+    const reader = withRow((r) => {
+      r.classList.remove(SEL.userFeatureClass);
+      r.querySelector(SEL.listItemName).textContent = 'My folder';
+    });
+    expect(reader.features().find((f) => f.name === 'My folder').kind).toBe('other');
+    expect(reader.userFeatures().map((f) => f.name)).not.toContain('My folder');
+    expect(reader.snapshot().features).not.toContain('My folder');
+  });
+
+  it('says whether a missing findFeature result can be trusted', () => {
+    expect(gd.featuresComplete()).toBe(true);
+    const doc = new JSDOM(html.replace('Features (7)', 'Features (161)')).window.document;
+    const reader = createReader(doc, SEL);
+    expect(reader.findFeature('Extrude 99')).toBeNull();
+    expect(reader.featuresComplete()).toBe(false);
+  });
+});

@@ -59,7 +59,8 @@ function createReader(doc, SEL) {
     const all = Array.from(doc.querySelectorAll(SEL.listItem)).filter(
       (el) =>
         !el.classList.contains(SEL.rollbackBarClass) &&
-        text(el.querySelector(SEL.listItemName)) !== SEL.defaultFolderName,
+        // Only Onshape's own folder: a user feature or part may also be called "Default geometry".
+        !(el.classList.contains(SEL.defaultFeatureClass) && text(el.querySelector(SEL.listItemName)) === SEL.defaultFolderName),
     );
     const h = all.findIndex((el) => el.classList.contains(SEL.partsHeadingClass));
     return {
@@ -74,7 +75,10 @@ function createReader(doc, SEL) {
     const tip = tooltip(label);
     return {
       name: text(el.querySelector(SEL.listItemName)),
-      kind: el.classList.contains(SEL.defaultFeatureClass) ? 'default' : 'user',
+      // 'other' covers rows that are neither (feature-list folders): they are not modelling features.
+      kind: el.classList.contains(SEL.defaultFeatureClass)
+        ? 'default'
+        : el.classList.contains(SEL.userFeatureClass) ? 'user' : 'other',
       hidden: el.classList.contains(SEL.hiddenClass) || SEL.hiddenTooltipPattern.test(tip),
       suppressed: SEL.suppressedTooltipPattern.test(tip) || hasClassMatching(el, SEL.suppressedClassPattern),
       error: hasClassMatching(el, SEL.errorClassPattern),
@@ -92,8 +96,18 @@ function createReader(doc, SEL) {
     return features().filter((f) => f.kind === 'user');
   }
 
+  /**
+   * The row of a feature by name, or null. The list is virtualized: null only means "not rendered now"
+   * unless featuresComplete() is true, so do not conclude from null that a feature does not exist.
+   */
   function findFeature(name) {
     return rows().features.find((el) => text(el.querySelector(SEL.listItemName)) === name) || null;
+  }
+
+  /** True when every feature row is in the page (Onshape renders only those near the visible part). */
+  function featuresComplete() {
+    const count = featureCount();
+    return count !== null && features().length >= count;
   }
 
   function parts() {
@@ -149,7 +163,7 @@ function createReader(doc, SEL) {
     return {
       tab: activeTab(),
       featureCount: count,
-      complete: count !== null && f.length >= count,
+      complete: featuresComplete(),
       features: user.map((x) => {
         const flags = ['error', 'warning', 'suppressed'].filter((k) => x[k]);
         return flags.length ? x.name + ' [' + flags.join(', ') + ']' : x.name;
@@ -169,6 +183,7 @@ function createReader(doc, SEL) {
     features,
     userFeatures,
     findFeature,
+    featuresComplete,
     parts,
     partCount,
     featureCount,
