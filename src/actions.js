@@ -1205,15 +1205,25 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * Wrap an action that opens a feature dialog: if a step throws (a field is missing, a pick does not
-   * land), cancel the dialog the action opened so no half-filled feature is left behind, and return
-   * { ok: false, reason } like feature() does. A dialog that was already open before the call (an open
+   * land), or Onshape keeps the dialog open after OK, cancel the dialog the action opened so no
+   * half-filled feature is left behind, and return { ok: false, reason } like feature() does. A dialog that was already open before the call (an open
    * sketch) is left alone.
    */
   function guarded(action) {
     return async (...args) => {
       const prior = openDialog();
       try {
-        return await action(...args);
+        const result = await action(...args);
+        // Onshape rejected the feature (for example a Remove with no merge scope): OK left the dialog open
+        const left = openDialog();
+        if (left && left !== prior) {
+          const dialog = describeDialog();
+          await cancelDialog();
+          return Object.assign(result || {}, {
+            ok: false, reason: 'Onshape did not accept the feature (dialog still open)', dialog, cancelled: true,
+          });
+        }
+        return result;
       } catch (e) {
         const d = openDialog();
         if (d && d !== prior) await cancelDialog();

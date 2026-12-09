@@ -242,4 +242,22 @@ describe('feature actions on failure (Loopy review)', () => {
     expect(r.cancelled).toBe(true);
     expect(gd.openDialog()).toBeFalsy();
   });
+
+  it('cancel the dialog when Onshape keeps it open after OK', async () => {
+    const { window, doc, gd } = setup();
+    window.setTimeout = (fn) => fn();
+    // OK does nothing (a rejected feature); Cancel closes the dialog
+    gd.findTool('Boolean').addEventListener('click', () => {
+      doc.body.insertAdjacentHTML('beforeend', '<div class="feature-dialog">Boolean 1'
+        + '<div class="os-parameter-list-item"><label class="os-param-query-list-label">Tools</label>'
+        + '<div class="os-param-selection-list"><div class="os-param-selection-list-entry">Part 1</div></div></div>'
+        + '<button class="ns-dialog-button-ok"></button><button class="ns-dialog-button-cancel"></button></div>');
+      doc.querySelector('.ns-dialog-button-cancel').addEventListener('click', () => doc.querySelector('.feature-dialog').remove());
+    });
+    const r = await gd.boolean({ parts: ['Part 1'] });
+    expect(r.ok).toBe(false);
+    expect(r.reason).toMatch(/did not accept/);
+    expect(r.cancelled).toBe(true);
+    expect(gd.openDialog()).toBeFalsy();
+  }, 60000);
 });
