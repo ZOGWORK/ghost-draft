@@ -795,7 +795,8 @@ function createActions(doc, win, SEL, reader) {
     const chosen = () => {
       const el = find();
       const option = el && el.closest(SEL.paramOption);
-      return !option || option.classList.contains(SEL.activeOptionClass);
+      // Only an option seen active counts: a re-rendered dialog or an unknown control is not proof.
+      return !!option && option.classList.contains(SEL.activeOptionClass);
     };
     for (let i = 0; i < 3; i++) {
       const el = find();

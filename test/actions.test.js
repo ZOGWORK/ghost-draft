@@ -290,3 +290,20 @@ describe('constraint icons (Loopy review)', () => {
     await expect(gd.rectangle({ width: 10, height: 5 })).rejects.toThrow(/No 3D viewport/);
   });
 });
+
+describe('chooseOption (Loopy review)', () => {
+  it('fails when the choice is never seen active', async () => {
+    const { window, gd } = setup('<div class="feature-dialog">Extrude 1<div class="os-param-tabs">'
+      + '<div class="option os-active">Add</div><div class="option">New</div></div></div>');
+    window.setTimeout = (fn) => fn();
+    await expect(gd.chooseOption('New')).rejects.toThrow(/did not stay chosen/);
+  });
+  it('succeeds once the option is active', async () => {
+    const { window, doc, gd } = setup('<div class="feature-dialog">Extrude 1<div class="os-param-tabs">'
+      + '<div class="option os-active">Add</div><div class="option">New</div></div></div>');
+    window.setTimeout = (fn) => fn();
+    const [add, nw] = doc.querySelectorAll('.option');
+    nw.addEventListener('click', () => { add.classList.remove('os-active'); nw.classList.add('os-active'); });
+    expect(await gd.chooseOption('New')).toBe('New');
+  });
+});
