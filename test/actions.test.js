@@ -261,3 +261,49 @@ describe('feature actions on failure (Loopy review)', () => {
     expect(gd.openDialog()).toBeFalsy();
   }, 60000);
 });
+
+describe('drop-down fields', () => {
+  it('are named by their data-display-tooltip and filled by pressing the choice row', async () => {
+    const { window, doc, gd } = setup('<div class="feature-dialog">Plane 1'
+      + '<div class="os-parameter-list-item"><osx-select data-display-tooltip="Plane type">'
+      + '<span class="os-select-toggle"><span class="os-select-match-text">Offset</span></span></osx-select></div>'
+      + '<ul><li class="os-select-choices-row">Offset</li><li class="os-select-choices-row">Mid plane</li></ul></div>');
+    window.setTimeout = (fn) => fn();
+    for (const li of doc.querySelectorAll('li')) {
+      li.addEventListener('click', () => { doc.querySelector('.os-select-match-text').textContent = li.textContent; });
+    }
+    expect(gd.describeDialog()).toEqual([{ label: 'Plane type', kind: 'list', value: 'Offset' }]);
+    expect(await gd.fill('Plane type', 'Mid plane')).toBe('Mid plane');
+  });
+});
+
+describe('constraint icons (Loopy review)', () => {
+  it('a failed restore does not replace the drawing step\'s own error', async () => {
+    const { window, doc, gd } = setup('<div class="feature-dialog">Sketch 3 Sketch plane Top plane'
+      + '<div class="os-parameter-list-item"><label><input type="checkbox" checked>'
+      + '<span class="os-param-checkbox-label">Show constraints</span></label></div></div>');
+    window.setTimeout = (fn) => fn();
+    // Unchecking re-renders the row without its label, so restoring cannot find it
+    doc.querySelector('input[type="checkbox"]').addEventListener('click', () => {
+      doc.querySelector('.os-param-checkbox-label').remove();
+    });
+    await expect(gd.rectangle({ width: 10, height: 5 })).rejects.toThrow(/No 3D viewport/);
+  });
+});
+
+describe('chooseOption (Loopy review)', () => {
+  it('fails when the choice is never seen active', async () => {
+    const { window, gd } = setup('<div class="feature-dialog">Extrude 1<div class="os-param-tabs">'
+      + '<div class="option os-active">Add</div><div class="option">New</div></div></div>');
+    window.setTimeout = (fn) => fn();
+    await expect(gd.chooseOption('New')).rejects.toThrow(/did not stay chosen/);
+  });
+  it('succeeds once the option is active', async () => {
+    const { window, doc, gd } = setup('<div class="feature-dialog">Extrude 1<div class="os-param-tabs">'
+      + '<div class="option os-active">Add</div><div class="option">New</div></div></div>');
+    window.setTimeout = (fn) => fn();
+    const [add, nw] = doc.querySelectorAll('.option');
+    nw.addEventListener('click', () => { add.classList.remove('os-active'); nw.classList.add('os-active'); });
+    expect(await gd.chooseOption('New')).toBe('New');
+  });
+});

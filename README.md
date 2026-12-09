@@ -33,11 +33,11 @@ result back. Calls marked *(unverified)* exist but have not been run live yet.
 
 | Area | Calls |
 | --- | --- |
-| Sketches | `newSketch('Top' \| 'Front' \| 'Right')`, `rectangle`, `circle`, `line`, `arc`, typed dimensions, `closeSketch`; `spline` *(unverified)* |
-| Constraints | `constrain(name, picks)` for the sketch toolbar's constraint tools (Coincident, Horizontal, Vertical, Perpendicular, Parallel, Equal, Tangent, Concentric, Fix; Midpoint, Normal, Pierce, Symmetric, Curvature *(unverified)*); `anchor: 'origin'` for fully defined sketches; `sketchState()` → `defined` / `underdefined` / `error` |
-| Features | `extrude` (New, Remove with scope, auto direction flip; Add / Intersect *(unverified)*), `revolve`, `fillet`, `shell` (hollow; open shell *(unverified)*), `split`, `boolean` (union, subtract; intersect *(unverified)*), `mirror`, `renameFeature` |
-| **Any other feature** | `describeDialog()` reads any open feature dialog; `feature(toolName, fields)` fills and confirms it (drop-down fields *(unverified)*); `editFeature` / `finishEdit` change an existing one |
-| **Any other sketch tool** | `draw(toolName, points)` and `dimensionAt(on, place, value)` *(both unverified)* |
+| Sketches | `newSketch('Top' \| 'Front' \| 'Right')`, `rectangle`, `circle`, `line`, `arc`, typed dimensions, `spline`, `closeSketch` |
+| Constraints | `constrain(name, picks)` for the sketch toolbar's constraint tools (Coincident, Horizontal, Vertical, Perpendicular, Parallel, Equal, Tangent, Concentric, Fix, Midpoint, Normal, Symmetric, Curvature; Pierce *(unverified)*); `anchor: 'origin'` for fully defined sketches; `sketchState()` → `defined` / `underdefined` / `error` |
+| Features | `extrude` (New, Add, Remove, Intersect with scope, auto direction flip), `revolve`, `fillet`, `shell` (hollow or open), `split`, `boolean` (union, subtract, intersect), `mirror`, `renameFeature` |
+| **Any other feature** | `describeDialog()` reads any open feature dialog; `feature(toolName, fields)` fills and confirms it, drop-downs included; `editFeature` / `finishEdit` change an existing one |
+| **Any other sketch tool** | `draw(toolName, points)` and `dimensionAt(on, place, value)`; tools a narrow window hides open through Onshape's tool search |
 | Checking | `snapshot()`, `features()`, `parts()`, `massProperties(part)` (volume, surface area, mass) |
 
 Example of a feature without its own action, verified live:
@@ -88,8 +88,7 @@ To try it by hand: run `npm install && npm run bundle`, open your Part Studio, p
 - Pinning a rectangle to the Origin was reliable on Top and Front but not on a crowded Right view.
   Results report `state`, so an agent can tell.
 - Onshape renumbers parts when one is consumed (for example by a Boolean). Re-read `parts()` after such a step.
-- Drop-down fields in `feature()` use a selector not yet seen live. See
-  [docs/verification.md](docs/verification.md) for everything that is not verified yet.
+- The Pierce constraint is not verified yet. See [docs/verification.md](docs/verification.md).
 
 ## Development
 

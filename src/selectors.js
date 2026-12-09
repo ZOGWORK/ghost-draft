@@ -86,6 +86,7 @@ var GD_SELECTORS = {
   flipDirectionIcon: '#svg-icon-flip-direction',
   noticeMessage: '.osx-bubble-message',
   noIntersectPattern: /do not intersect/i,
+  unusableEntitiesPattern: /could not be used/i,
   // Bottom-right readout for the current selection: "Point:0.000mm19.060mm-24.919mm" for one point
   selectionReadout: '.primary-measurements',
 
@@ -101,6 +102,11 @@ var GD_SELECTORS = {
 
   // A toolbar tool that is switched on (Dimension, a constraint tool) carries this class
   activeToolClass: 'is-active',
+  // Onshape's "Search tools" box (Alt+C): opens any tool by name, including ones a narrow window hides
+  toolSearchTrigger: '.command-search-trigger',
+  toolSearchInput: 'input.os-search-box-input',
+  toolSearchPlaceholder: 'Search tools',
+  toolLabel: '.tool-label',
   // Icon buttons inside dialogs (the direction arrow) are the nearest ancestor matching this
   iconButton: '[class*="button"]',
   // An open sketch's dialog text starts with its name: "Sketch 3 Sketch plane Top plane ×..."
@@ -134,6 +140,7 @@ var GD_SELECTORS = {
     hollow: 'Hollow',
     partsToHollow: 'Parts to hollow',
     shellThickness: 'Shell thickness',
+    showConstraints: 'Show constraints',
   },
 
   // Field controls inside a dialog row (seen 1.224.1000707): a row of buttons (New / Add / Remove) is an
@@ -141,8 +148,10 @@ var GD_SELECTORS = {
   checkboxInput: 'input[type="checkbox"]',
   paramTabs: '.os-param-tabs',
   paramOption: '.option',
+  activeOptionClass: 'os-active',
   selectToggle: '.os-select-toggle',
   selectValue: '.os-select-match-text',
+  listLabelAttr: 'data-display-tooltip',
   // Not yet seen live: the items of an open osx-select dropdown
   selectOption: '.os-select-choices-row, .osx-select-choices-row, .dropdown-item, [role="option"]',
 
