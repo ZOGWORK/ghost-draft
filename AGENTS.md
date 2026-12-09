@@ -13,8 +13,8 @@ reports success.
    `ZOGWORK/ghost-draft`. Never push to `main` directly.
 2. **Loopy review to 5/5, then merge.** Trigger with a `@loopyreviews-bot review` comment, fix every
    finding, reply on and resolve each thread, push, and re-trigger. When the latest Loopy review is on the
-   PR's **current head commit**, scores **5/5** with **0 open findings**, and **every CI check passes**,
-   merge the PR yourself (merge commit) without asking a maintainer to verify it first. Merge stacked PRs
+   PR's **current head commit**, scores **5/5** with **0 open findings**, **every CI check passes**, and
+   (for a PR that adds or changes an action) the live evidence rules 6 and 7 ask for is in the PR, merge the PR yourself (merge commit) without asking a maintainer to verify it first. Merge stacked PRs
    bottom first and retarget the next one to `main`. Never merge with a failing or pending check.
 3. **Lint and tests before pushing.** `npm run lint` and `npm test`. A bug fix comes with a test that fails
    on `main` and passes on the branch.
