@@ -1,6 +1,7 @@
 # CLAUDE.md
 
-Read and follow [AGENTS.md](AGENTS.md): every change via PR, Greptile to 5/5, live evidence for any action
+Read and follow [AGENTS.md](AGENTS.md): every change via PR, Loopy to 5/5 and green CI then merge
+without asking, live evidence for any action
 that changes the model. To model a part in Onshape, follow [skill/SKILL.md](skill/SKILL.md).
 
 Commits are authored by the repo's own git user. No AI co-author trailers and no "Generated with" lines in

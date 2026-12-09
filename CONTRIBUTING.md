@@ -36,7 +36,8 @@ or screenshot from a document you do not own or have permission to share.
 - Branch from `main`, keep the PR to one concern, fill in the template.
 - `npm run lint && npm test` must pass.
 - Add a `CHANGELOG.md` entry for anything that changes `src/` or `skill/`.
-- A maintainer triggers a Greptile review; we merge at 5/5 with every thread resolved.
+- Loopy (`@loopyreviews-bot review`) reviews every PR; it is merged once Loopy scores 5/5 with no open
+  findings and CI passes.
 
 ## Code of conduct
 
