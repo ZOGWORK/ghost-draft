@@ -78,7 +78,7 @@ part count changed the way the operation should.
 | `revolve({ sketch, axisAt })` | `axisAt`: viewport point on a sketch line to use as the axis. |
 | `fillet({ edgesAt, radius })` | `edgesAt`: viewport points on the edges. |
 | `shell({ parts, thickness })` | Hollows whole parts (`faceAt` for an open shell is not verified). |
-| `split({ parts, plane })`, `boolean({ parts, operation, targets })`, `mirror({ parts, plane })` | Union, split and mirror verified; subtract and intersect are not. |
+| `split({ parts, plane })`, `boolean({ parts, operation, targets })`, `mirror({ parts, plane })` | Union, split and mirror verified. Subtract is verified through `feature('Boolean', { operation: 'Subtract', Tools, Targets })`; intersect is not verified. |
 | `renameFeature(from, to)` | |
 | `massProperties(part)` | `{ volume, area }` as Onshape shows them. `quantity('2937.16815 mm³')` gives the number. |
 
