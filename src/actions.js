@@ -1240,7 +1240,8 @@ function createActions(doc, win, SEL, reader) {
     const placed = [];
     const skipped = [];
     let k = 0;
-    for (const which of [0, 1]) {
+    // Stop at the first moment the sketch is defined: anything placed after that is redundant.
+    placing: for (const which of [0, 1]) {
       const done = new Set();
       for (const [i, uv] of plan.vertices.entries()) {
         const g = root(groups[which], i);
@@ -1268,7 +1269,7 @@ function createActions(doc, win, SEL, reader) {
           continue;
         }
         placed.push(Object.assign({ vertex: i, axis: which }, d));
-        if (state === 'defined') break;
+        if (state === 'defined') break placing;
       }
     }
     const vertices = [];
