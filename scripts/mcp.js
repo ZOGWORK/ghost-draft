@@ -47,6 +47,7 @@ register('preview_plan', 'Validate origin-anchored solids in mm. Returns input f
 const pair = z.tuple([z.number(), z.number()]);
 const view = z.strictObject({
   viewport: z.tuple([size, size]).describe('Canvas width and height in CSS pixels'),
+  marginPx: z.number().nonnegative().optional().describe('Reserved CSS pixels along each viewport edge for targets'),
   references: z.array(z.strictObject({ mm: pair, px: pair })).min(3).max(32),
 });
 register('project_picks', 'Convert plane-local mm (Y up) to viewport-center CSS pixels (Y down) using two reference pairs and at least one independent check. Calculation only.',

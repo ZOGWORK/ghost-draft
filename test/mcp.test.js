@@ -34,6 +34,13 @@ it('discovers planning tools over stdio, previews a cylinder and rejects an impo
       ], targets: [[5, 5]],
     } });
     expect(mapped.structuredContent.picks).toEqual([[60, -30]]);
+    const clipped = await client.callTool({ name: 'project_picks', arguments: {
+      viewport: [600, 400], marginPx: 20, references: [
+        { mm: [0, 0], px: [10, 20] }, { mm: [10, 0], px: [110, 20] }, { mm: [0, 10], px: [10, -80] },
+      ], targets: [[28, 0]],
+    } });
+    expect(clipped.isError).toBe(true);
+    expect(clipped.content[0].text).toContain('reserved margin');
     const cylinder = { name: 'Axle', kind: 'cylinder', diameter: 10, depth: 25, plane: 'Front', at: [-100, 80] };
     const preview = (item) => client.callTool({ name: 'preview_plan', arguments: { items: [item] } });
     const good = await preview(cylinder);

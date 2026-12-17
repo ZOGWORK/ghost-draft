@@ -54,3 +54,13 @@ it.each([
 ])('rejects unusable references or targets %j', (patch) => {
   expect(() => project({ ...input, ...patch })).toThrow();
 });
+
+it('applies the reserved viewport margin to picks while allowing edge references', () => {
+  const targets = [[32, 0]];
+  expect(project({ ...input, targets, marginPx: 4 }).picks).toEqual([[295, 12]]);
+  expect(() => project({ ...input, targets, marginPx: 5 })).toThrow(/margin/);
+  expect(project({ ...input, marginPx: 135 }).picks[0]).toEqual([-15, -8]);
+  for (const marginPx of [-1, NaN, Infinity, null]) {
+    expect(() => project({ ...input, marginPx })).toThrow(/margin/);
+  }
+});

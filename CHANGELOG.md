@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.17.1
+
+- Catch rotated semicircles that cross a viewport boundary between visible picks. Report minimum edge clearance for both projected profiles and support optional reserved margins in CSS pixels.
+
 ## 0.17.0
 
 - Add the read-only review_sphere MCP tool to check cumulative measurements, flag missing or misplaced grooves and return the first unresolved stage.

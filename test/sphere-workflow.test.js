@@ -43,6 +43,49 @@ it('checks the far side of a groove even when every requested pick is visible', 
   expect(() => plan({ ...shape, tangentView })).toThrow(/Outer groove/);
 });
 
+function rotatedView(degrees, center, viewport = [600, 400]) {
+  const angle = degrees * Math.PI / 180;
+  const c = 4 * Math.cos(angle);
+  const s = 4 * Math.sin(angle);
+  const references = [[0, 0], [-15, 0], [0, 10]].map(([x, y]) => ({
+    mm: [x, y], px: [center[0] + c * x + s * y, center[1] + s * x - c * y],
+  }));
+  return { viewport, references };
+}
+
+it.each([45, 135, 225, 315])('rejects clipped arcs between visible picks at %i degrees', (angle) => {
+  const frontView = rotatedView(angle, [0, angle < 180 ? 110 : -110]);
+  expect(() => plan({ ...shape, frontView })).toThrow(/Semicircle/);
+});
+
+it('keeps a visible semicircle even when the unused half of its circle is clipped', () => {
+  const frontView = rotatedView(0, [-230, 0]);
+  expect(plan({ ...shape, frontView }).projections.front.clearancePx).toBeCloseTo(70);
+});
+
+it('matches independently sampled clearance for translated views across a full rotation', () => {
+  for (let angle = 0; angle < 360; angle += 13) {
+    const frontView = rotatedView(angle, [170, -55]);
+    const { clearancePx } = plan({ ...shape, frontView }).projections.front;
+    let minimum = Infinity;
+    for (let j = -900; j <= 900; j++) {
+      const t = (angle + j / 10) * Math.PI / 180;
+      minimum = Math.min(minimum, 300 - Math.abs(170 + 100 * Math.cos(t)),
+        200 - Math.abs(-55 + 100 * Math.sin(t)));
+    }
+    expect(clearancePx).toBeCloseTo(minimum, 6);
+  }
+});
+
+it('enforces reserved edge space for both curves even between click targets', () => {
+  const frontView = { ...rotatedView(45, [0, 95]), marginPx: 6 };
+  const tangentView = { ...rotatedView(45, [0, 60], [300, 180]), marginPx: 7 };
+  expect(() => plan({ ...shape, frontView })).toThrow(/Semicircle/);
+  expect(() => plan({ ...shape, tangentView })).toThrow(/Outer groove/);
+  const result = plan({ ...shape, tangentView: { ...tangentView, marginPx: 5 } });
+  expect(result.projections.tangent.clearancePx).toBeCloseTo(6);
+});
+
 it('does not return a partial workflow for an invalid pattern', () => {
   expect(() => plan({ ...shape, depth: 0.01 })).toThrow(/surface/);
 });

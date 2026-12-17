@@ -34,6 +34,8 @@ Use this object as the arguments for plan_sphere. All dimensions are millimeters
 Optional frontView and tangentView each take a viewport and independent references
 as described in [calibration](calibration.md). Supply only the views measured in the
 current document. The projections object remains empty when no views are supplied.
+Set marginPx on either view to reserve edge space. Check clearancePx for the
+projected semicircle and outer groove before using picks.
 Only preview_plan creates input for runPlan. This sphere workflow requires separate
 browser actions, owner approval and live checks.
 

@@ -18,6 +18,9 @@ No action changes verification status based on this test.
 
 ## Page reader
 
+Viewport margin and curved profile checks in 0.17.1 are **unverified** live.
+Synthetic tests compare projected bounds against samples across a full rotation.
+
 Tab guards in 0.16.2 are **unverified** live. Offline tests replace a same-named
 tab during circle drawing, sketch confirmation and extrusion. They check that the
 runner stops without sending another input or cancelling the replacement dialog.

@@ -35,3 +35,16 @@ of its tangent plane. The local origin must be the center of the pocket. Do not 
 planar mapping to a curved surface or an oblique view. Recalibrate after any camera, layout,
 zoom, sketch or plane change. Check for obstructing dialogs before using picks. Geometry
 still needs typed dimensions, constraints, naming and verification after drawing.
+
+## Reserve space around the edge
+
+Supply an optional nonnegative marginPx on project_picks or either plan_sphere
+view. For example, marginPx of 12 requires every target to be more than 12 CSS
+pixels from each edge. References can be inside the margin if still on screen.
+The default is zero. For individual point projections only the points are checked.
+
+For plan_sphere, clearancePx on each projection gives the minimum distance from
+the whole projected profile to the nearest viewport edge before subtracting
+the margin. The front view checks arc extrema between picks even at an angle.
+The tangent view checks the entire outer groove. These checks assume a uniform
+scale and a normal view. They cannot detect floating dialogs or camera drift.

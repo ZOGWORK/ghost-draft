@@ -3,7 +3,8 @@
 // Fit only the first two references. Keep the remaining points independent for validation.
 function projectPicks(input) {
   'use strict';
-  const { viewport, references, targets } = input;
+  const { viewport, references, targets, marginPx = 0 } = input;
+  if (!Number.isFinite(marginPx) || marginPx < 0) throw new Error('Invalid viewport margin');
   const pair = (p) => Array.isArray(p) && p.length === 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
   if (!pair(viewport) || viewport.some((v) => v <= 0)) throw new Error('Invalid viewport size');
   const inside = (p) => pair(p) && Math.abs(p[0]) < viewport[0] / 2 && Math.abs(p[1]) < viewport[1] / 2;
@@ -50,7 +51,9 @@ function projectPicks(input) {
   for (const target of targets) {
     if (!pair(target)) throw new Error('Invalid target at index ' + picks.length);
     const pick = project(target);
-    if (!inside(pick)) throw new Error('Target outside viewport at index ' + picks.length);
+    if (!inside(pick) || pick.some((v, i) => viewport[i] / 2 - Math.abs(v) <= marginPx)) {
+      throw new Error('Target outside viewport or inside reserved margin at index ' + picks.length);
+    }
     picks.push(pick);
   }
   return { pxPerMm, maxErrorPx, picks };
