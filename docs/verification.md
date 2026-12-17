@@ -18,6 +18,10 @@ No action changes verification status based on this test.
 
 ## Page reader
 
+Tab guards in 0.16.2 are **unverified** live. Offline tests replace a same-named
+tab during circle drawing, sketch confirmation and extrusion. They check that the
+runner stops without sending another input or cancelling the replacement dialog.
+
 The 0.16.1 readTree and plan checkpoint changes are **unverified** live. The offline
 runner reads fresh rows after each feature creation, rename and mass measurement.
 

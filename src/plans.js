@@ -112,9 +112,17 @@ function createPlans(api, SEL) {
     let part;
     let last;
 
+    let originalTab;
+    function sameTab() {
+      const tabs = api.tabs();
+      return originalTab && api.findTab(tab) === originalTab &&
+        tabs.filter((t) => t.active).length === 1 && tabs.some((t) => t.active && t.name === tab) &&
+        tabs.filter((t) => t.name === tab).length === 1;
+    }
+
     function guard() {
       check(!stopping, 'Stop requested');
-      check(api.activeTab() === tab && api.tabs().filter((t) => t.name === tab).length === 1, 'Wrong or ambiguous tab');
+      check(sameTab(), 'Wrong or ambiguous tab');
     }
 
     function tree() {
@@ -170,6 +178,7 @@ function createPlans(api, SEL) {
     }
 
     try {
+      originalTab = api.findTab(tab);
       guard();
       check(!api.openDialog(), 'Close the existing dialog first');
       before = api.snapshot();
@@ -221,7 +230,7 @@ function createPlans(api, SEL) {
       let after = null;
       let readError;
       try {
-        if (api.activeTab() === tab) after = api.snapshot();
+        if (!(last && last.tabLost) && sameTab()) after = api.snapshot();
       } catch (read) {
         readError = read.message;
       }

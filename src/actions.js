@@ -15,7 +15,32 @@
 function createActions(doc, win, SEL, reader) {
   'use strict';
 
-  const sleep = (ms) => new Promise((resolve) => win.setTimeout(resolve, ms));
+  // Pin the original DOM node so even a same-name replacement fails closed.
+  // A lost tab stays lost through error handlers, including dialog cleanup.
+  const tabFailure = 'Active tab changed, missing or ambiguous. Inspect the original tab before retrying.';
+  let pinned = null;
+  function checkTab(full = false) {
+    if (!pinned) return;
+    const { node, name } = pinned;
+    if (!pinned.lost && node && name && node.isConnected && node.classList.contains(SEL.tabActiveClass) &&
+        reader.text(node.querySelector(SEL.tabName)) === name) {
+      if (!full) return;
+      const tabs = reader.tabs();
+      if (tabs.filter((t) => t.active).length === 1 && tabs.filter((t) => t.name === name).length === 1) return;
+    }
+    pinned.lost = true;
+    throw new Error(tabFailure);
+  }
+
+  function dispatch(target, event) {
+    checkTab();
+    target.dispatchEvent(event);
+  }
+
+  async function sleep(ms) {
+    await new Promise((resolve) => win.setTimeout(resolve, ms));
+    checkTab(true);
+  }
 
   async function waitFor(check, timeout = 8000, step = 150) {
     const end = Date.now() + timeout;
@@ -55,11 +80,11 @@ function createActions(doc, win, SEL, reader) {
     const down = Object.assign({}, base, { buttons: opts.button === 2 ? 2 : 1 });
     const up = Object.assign({}, base, { buttons: 0 });
     for (const t of ['pointerover', 'mouseover', 'pointermove', 'mousemove', 'pointerdown', 'mousedown']) {
-      target.dispatchEvent(mouseEvent(t, down));
+      dispatch(target, mouseEvent(t, down));
     }
-    for (const t of ['pointerup', 'mouseup']) target.dispatchEvent(mouseEvent(t, up));
-    if (opts.button === 2) target.dispatchEvent(mouseEvent('contextmenu', up));
-    else target.dispatchEvent(mouseEvent('click', up));
+    for (const t of ['pointerup', 'mouseup']) dispatch(target, mouseEvent(t, up));
+    if (opts.button === 2) dispatch(target, mouseEvent('contextmenu', up));
+    else dispatch(target, mouseEvent('click', up));
     return target;
   }
 
@@ -69,7 +94,7 @@ function createActions(doc, win, SEL, reader) {
     const keyCode = codes[k] || k.toUpperCase().charCodeAt(0);
     const code = k.length === 1 ? (/\d/.test(k) ? 'Digit' + k : 'Key' + k.toUpperCase()) : k;
     for (const t of ['keydown', 'keypress', 'keyup']) {
-      target.dispatchEvent(
+      dispatch(target,
         new win.KeyboardEvent(t, Object.assign({ key: k, code, keyCode, which: keyCode, bubbles: true, cancelable: true }, mods)),
       );
     }
@@ -77,13 +102,15 @@ function createActions(doc, win, SEL, reader) {
 
   /** Type a value into an Angular-bound input and commit it with Enter. */
   async function setField(input, value) {
+    checkTab();
     input.focus();
     const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set;
+    checkTab();
     setter.call(input, value);
-    input.dispatchEvent(new win.Event('input', { bubbles: true }));
-    input.dispatchEvent(new win.Event('change', { bubbles: true }));
+    dispatch(input, new win.Event('input', { bubbles: true }));
+    dispatch(input, new win.Event('change', { bubbles: true }));
     for (const t of ['keydown', 'keypress', 'keyup']) {
-      input.dispatchEvent(new win.KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      dispatch(input, new win.KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
     }
     await sleep(600);
   }
@@ -117,6 +144,7 @@ function createActions(doc, win, SEL, reader) {
     }
     const trigger = doc.querySelector(SEL.toolSearchTrigger);
     if (!trigger) throw new Error('No toolbar tool named "' + name + '" is showing, and there is no tool search');
+    checkTab();
     if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.blur) doc.activeElement.blur();
     press(trigger);
     const input = await waitFor(() =>
@@ -125,9 +153,11 @@ function createActions(doc, win, SEL, reader) {
       ), 3000);
     if (!input) throw new Error('The tool search box did not open');
     const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set;
+    checkTab();
     input.focus();
+    checkTab();
     setter.call(input, name);
-    input.dispatchEvent(new win.Event('input', { bubbles: true }));
+    dispatch(input, new win.Event('input', { bubbles: true }));
     const hit = await waitFor(() =>
       Array.from(doc.querySelectorAll(SEL.toolbarTool.split(' ').pop())).find(
         (t) => visible(t) && reader.text(t.querySelector(SEL.toolLabel)) === name,
@@ -183,8 +213,9 @@ function createActions(doc, win, SEL, reader) {
       const box = listScroller();
       if (!box) throw missing;
       for (let top = 0; top <= box.scrollHeight; top += Math.max(100, box.clientHeight * 0.8)) {
+        checkTab();
         box.scrollTop = top;
-        box.dispatchEvent(new win.Event('scroll'));
+        dispatch(box, new win.Event('scroll'));
         await sleep(300);
         try {
           return rowLabel(name);
@@ -257,8 +288,8 @@ function createActions(doc, win, SEL, reader) {
 
   function move(vp, x, y) {
     const init = { bubbles: true, cancelable: true, view: win, clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', isPrimary: true };
-    vp.el.dispatchEvent(mouseEvent('pointermove', init));
-    vp.el.dispatchEvent(mouseEvent('mousemove', init));
+    dispatch(vp.el, mouseEvent('pointermove', init));
+    dispatch(vp.el, mouseEvent('mousemove', init));
   }
 
   /** Press the viewport at a point given in px from its centre, moving the pointer there first. */
@@ -292,6 +323,7 @@ function createActions(doc, win, SEL, reader) {
     // selection readout shows them. Escape, sent with nothing focused, clears a Part Studio selection.
     const readout = () => reader.text(doc.querySelector(SEL.selectionReadout));
     for (let i = 0; i < 2 && readout(); i++) {
+      checkTab();
       if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.blur) doc.activeElement.blur();
       key('Escape');
       await sleep(400);
@@ -307,8 +339,9 @@ function createActions(doc, win, SEL, reader) {
   async function scrollListToEnd() {
     const box = listScroller();
     if (!box) return;
+    checkTab();
     box.scrollTop = box.scrollHeight;
-    box.dispatchEvent(new win.Event('scroll'));
+    dispatch(box, new win.Event('scroll'));
     await sleep(400);
   }
 
@@ -447,9 +480,10 @@ function createActions(doc, win, SEL, reader) {
       return;
     }
     // Sent to a focused field the key would be typed into it; blur first so Onshape takes it as a shortcut.
+    checkTab();
     if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.blur) doc.activeElement.blur();
     for (const t of ['keydown', 'keyup']) {
-      doc.body.dispatchEvent(
+      dispatch(doc.body,
         new win.KeyboardEvent(t, { key: v.key, code: v.code, keyCode: v.keyCode, which: v.keyCode, shiftKey: true, bubbles: true, cancelable: true }),
       );
     }
@@ -1248,6 +1282,7 @@ function createActions(doc, win, SEL, reader) {
 
   // Preserve the first failure even if the page cannot be read or Cancel stops working.
   async function failedDialog(reason, extra = {}) {
+    checkTab(true);
     const result = { ...extra, ok: false, reason, cancelled: false };
     const dialog = openDialog();
     if (!dialog) return result;
@@ -1602,18 +1637,38 @@ function createActions(doc, win, SEL, reader) {
   }
 
   function standalone(action, guardDialog = false) {
-    const run = guardDialog ? guarded(action) : action;
+    return reserve(action, guardDialog ? guarded(action) : action, false);
+  }
+
+  function inDialog(action) {
+    return reserve(action, action, true);
+  }
+
+  function reserve(action, run, allowDialog) {
     return async (...args) => {
       if (activeAction) {
         return { ok: false, reason: 'Action already running: ' + activeAction, busy: true };
       }
-      if (openDialog()) {
+      if (!allowDialog && openDialog()) {
         return { ok: false, reason: 'A feature dialog is already open', dialogBlocked: true, cancelled: false };
       }
       activeAction = action.name;
       try {
-        return await run(...args);
+        if (action !== createPartStudio && action !== renameTab) {
+          const name = reader.activeTab();
+          pinned = { name, node: name && reader.findTab(name) };
+          checkTab(true);
+        }
+        const result = await run(...args);
+        checkTab(true);
+        return result;
+      } catch (error) {
+        if (pinned && pinned.lost) {
+          return { ok: false, tabLost: true, cancelled: false, reason: tabFailure };
+        }
+        throw error;
       } finally {
+        pinned = null;
         activeAction = null;
       }
     };
@@ -1649,15 +1704,16 @@ function createActions(doc, win, SEL, reader) {
     press, key, setField, waitFor, sleep, clearSelection,
     tool, activate, rowLabel, revealRow, openDialog, dialogParam, pickInto, setNumber, chooseOption, confirmDialog,
     actionInProgress, createPartStudio: standalone(createPartStudio), renameTab: standalone(renameTab),
-    newSketch: standalone(newSketch), viewFor, constrain, sketchState, pointAt, locateOrigin,
-    rectangle, circle, line, arc, spline, closeSketch,
+    newSketch: standalone(newSketch), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
+    rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
+    arc: inDialog(arc), spline: inDialog(spline), closeSketch: inDialog(closeSketch),
     extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
     split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true),
     shell: standalone(shell, true), renameFeature: standalone(renameFeature),
     massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, notices, flipDirection,
     // Any feature or sketch tool
     describeDialog, inspectDialog, fill, feature: standalone(feature), editFeature: standalone(editFeature),
-    finishEdit, draw, dimensionAt,
+    finishEdit: inDialog(finishEdit), draw: inDialog(draw), dimensionAt: inDialog(dimensionAt),
   };
 }
 

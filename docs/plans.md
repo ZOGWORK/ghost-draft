@@ -67,3 +67,16 @@ Each call reads the current DOM. A plan refreshes this view after edits, renames
 measurement, then checks previously completed features for new warnings or errors.
 The synthetic cylinder test dropped from 77 full list scans to 35. This measures DOM
 queries only. Live regeneration and rendering time remain unmeasured.
+
+## Recovering after a tab change
+
+Keep the approved Part Studio active for the whole run. The plan remembers its tab
+element. The modelling actions it uses check the active tab before input and recheck
+uniqueness after timed waits. A tab redraw that replaces the element can stop a run
+even if the label stays the same. Tab creation, tab renaming and low-level helpers
+used outside these actions do not have this protection.
+
+If `last.tabLost` is true or the report says the tab was wrong or ambiguous,
+the runner omits the final snapshot. An input may already have reached Onshape.
+Return to the approved tab, inspect its open dialog and compare a fresh snapshot
+with the report before deciding what remains. Do not replay the plan blindly.

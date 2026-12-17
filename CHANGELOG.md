@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.16.2
+
+- Stop modelling input if the original tab changes or disappears. Avoid cancelling a replacement dialog or recording a snapshot from the wrong tab.
+
 ## 0.16.1
 
 - Read the tree once per plan checkpoint, index rows by name and check for missing rows after renaming and measurement.

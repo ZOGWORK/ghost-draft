@@ -8,6 +8,7 @@ const tube = { kind: 'tube', name: 'Hub', plane: 'Front', at: [-170, 80], diamet
 const plan = { items: [block] };
 
 function setup() {
+  const tabNode = {};
   const rows = [];
   const parts = [];
   const make = (name) => {
@@ -16,7 +17,8 @@ function setup() {
   };
   const draw = () => ({ ok: true, state: 'defined' });
   const api = {
-    activeTab: () => 'Agent sandbox', tabs: () => [{ name: 'Agent sandbox' }],
+    activeTab: () => 'Agent sandbox', findTab: () => tabNode,
+    tabs: () => [{ name: api.activeTab(), active: true }],
     openDialog: () => null, snapshot: () => ({ parts: parts.slice() }),
     features: () => rows.slice(), featuresComplete: () => true,
     parts: () => parts.slice(), partCount: () => parts.length,
@@ -112,6 +114,16 @@ it.each([
   if (key === 'parts') api.partCount = () => 1;
   expect((await api.runPlan(plan)).ok).toBe(false);
   expect(api.newSketch).not.toHaveBeenCalled();
+});
+
+it('does not trust a same-named tab substituted between actions', async () => {
+  const api = setup();
+  api.sketchState = () => {
+    api.findTab = () => ({});
+    return 'defined';
+  };
+  expect(await api.runPlan(plan)).toMatchObject({ ok: false, after: null, reason: 'Wrong or ambiguous tab' });
+  expect(api.closeSketch).not.toHaveBeenCalled();
 });
 
 it('does not commit an underdefined sketch or advance on a tab change', async () => {

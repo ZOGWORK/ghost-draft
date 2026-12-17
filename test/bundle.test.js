@@ -61,6 +61,62 @@ it('runs a cylinder through the injected bundle, DOM events and independent tree
   }
 });
 
+it.each(['missing', 'duplicate name', 'multiple active'])('blocks %s tabs before any modelling input', async (fault) => {
+  const { window, api } = cylinderPage(code);
+  try {
+    const doc = window.document;
+    const tab = api.findTab('Agent sandbox');
+    if (fault === 'missing') tab.remove();
+    if (fault === 'duplicate name') {
+      const copy = tab.cloneNode(true);
+      copy.classList.remove('active');
+      tab.after(copy);
+    }
+    if (fault === 'multiple active') api.findTab('Main Assembly').classList.add('active');
+    const events = [];
+    for (const type of ['pointerdown', 'keydown', 'click']) doc.addEventListener(type, () => events.push(type));
+    expect(await api.newSketch('Top')).toMatchObject({ ok: false, tabLost: true, cancelled: false });
+    expect(events).toEqual([]);
+    expect(api.actionInProgress()).toBeNull();
+  } finally {
+    window.close();
+  }
+});
+
+it.each(['extrude', 'circle', 'closeSketch'])('stops during %s without sending input or Cancel to a replacement tab', async (action) => {
+  const { window, api, log } = cylinderPage(code);
+  try {
+    const doc = window.document;
+    const tab = api.findTab('Agent sandbox');
+    const timer = window.setTimeout;
+    let changed = false;
+    const events = [];
+    for (const type of ['pointerdown', 'keydown', 'click', 'input', 'change', 'mousemove']) {
+      doc.addEventListener(type, () => { if (changed) events.push(type); });
+    }
+    function change() {
+      changed = true;
+      tab.replaceWith(tab.cloneNode(true));
+    }
+    window.setTimeout = (fn, ms) => {
+      if (!changed && action !== 'closeSketch' && api.actionInProgress() === action && api.openDialog()) change();
+      timer(fn, ms);
+    };
+    doc.addEventListener('pointerdown', () => {
+      if (action === 'closeSketch' && api.actionInProgress() === action && !changed) change();
+    });
+    const result = await api.runPlan(plan);
+    expect(changed).toBe(true);
+    expect(result).toMatchObject({ ok: false, after: null, failed: { action }, last: { tabLost: true, cancelled: false } });
+    expect(events).toEqual([]);
+    expect(api.openDialog()).toBeTruthy();
+    expect(log.confirms).toEqual(action === 'extrude' ? ['Sketch 2'] : []);
+    expect(api.actionInProgress()).toBeNull();
+  } finally {
+    window.close();
+  }
+});
+
 it.each([
   [{ anchor: false }, [], 'circle'],
   [{ depthReset: true }, ['Sketch 2'], 'extrude'],
