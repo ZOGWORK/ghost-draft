@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.9.0
+
+- Project plane coordinates into viewport offsets with independent reference checks in the bundle and MCP.
+
 ## 0.8.0
 
 - Recover in-page plan reports by run ID and reject duplicate submissions during the current injection.

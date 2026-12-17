@@ -69,8 +69,9 @@ to the script. Replace the example checkout path with yours.
 
 - `preview_plan` validates a [build plan](docs/plans.md) and returns the plan and expected checks.
 - `sphere_pattern` returns the geometry described below. It cannot be passed to runPlan.
+- `project_picks` calculates [calibrated viewport picks](docs/calibration.md) from known planar points.
 
-Both tools run locally without a browser. For execution, a separate browser tool must already
+All three tools run locally without a browser. For execution, a separate browser tool must already
 support running the bundle in the owner's approved tab. Inspect the preview, get permission,
 then pass the returned plan object to `GhostDraft.runPlan` there. Review the trace and
 measurements before planning any follow-up. Never submit the same plan again on a timeout.

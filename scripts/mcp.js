@@ -6,6 +6,7 @@ const { name, version } = require('../package.json');
 const SEL = require('../src/selectors');
 const { previewPlan } = require('../src/plans')({}, SEL);
 const spherePattern = require('../src/pattern');
+const projectPicks = require('../src/project');
 
 const server = new McpServer({ name, version });
 const size = z.number().positive();
@@ -42,6 +43,14 @@ register('preview_plan', 'Validate origin-anchored solids in mm. Returns input f
     if (!result.ok) throw new Error(result.reason);
     return { plan: { tab: result.tab, items: input.items }, checks: result.steps };
   });
+
+const pair = z.tuple([z.number(), z.number()]);
+register('project_picks', 'Convert plane-local mm (Y up) to viewport-center CSS pixels (Y down) using two reference pairs and at least one independent check. Calculation only.',
+  z.strictObject({
+    viewport: z.tuple([size, size]).describe('Canvas width and height in CSS pixels'),
+    references: z.array(z.strictObject({ mm: pair, px: pair })).min(3).max(32),
+    targets: z.array(pair).min(1).max(1024),
+  }), projectPicks);
 
 register('sphere_pattern', 'Calculate a sphere with flat-bottom star and ring pockets around its equator. Sizes in mm. Planning only.',
   z.strictObject({

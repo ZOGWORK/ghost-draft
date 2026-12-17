@@ -3,14 +3,20 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { resolve } from 'node:path';
 
-it('discovers both tools over stdio, previews a cylinder and rejects an impossible bore', async () => {
+it('discovers planning tools over stdio, previews a cylinder and rejects an impossible bore', async () => {
   const client = new Client({ name: 'test', version: '1.0.0' });
   try {
     await client.connect(new StdioClientTransport({
       command: process.execPath, args: [resolve('scripts/mcp.js')], env: {},
     }));
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['preview_plan', 'sphere_pattern']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['preview_plan', 'project_picks', 'sphere_pattern']);
+    const mapped = await client.callTool({ name: 'project_picks', arguments: {
+      viewport: [600, 400], references: [
+        { mm: [0, 0], px: [10, 20] }, { mm: [10, 0], px: [110, 20] }, { mm: [0, 10], px: [10, -80] },
+      ], targets: [[5, 5]],
+    } });
+    expect(mapped.structuredContent.picks).toEqual([[60, -30]]);
     const cylinder = { name: 'Axle', kind: 'cylinder', diameter: 10, depth: 25, plane: 'Front', at: [-100, 80] };
     const preview = (item) => client.callTool({ name: 'preview_plan', arguments: { items: [item] } });
     const good = await preview(cylinder);
