@@ -547,3 +547,36 @@ describe('read-only dialog diagnostics', () => {
     expect(gd.openDialog()).toBeTruthy();
   });
 });
+
+describe('standalone action ownership', () => {
+  it.each([
+    ['newSketch', 'Top'], ['extrude', { sketch: 'Sketch 1', depth: 5 }], ['revolve', {}],
+    ['mirror', {}], ['split', {}], ['boolean', {}], ['fillet', {}], ['shell', {}],
+    ['feature', 'Extrude'], ['editFeature', 'Sketch 1'], ['renameFeature', 'Sketch 1', 'Test'],
+    ['createPartStudio', 'Test'], ['renameTab', 'Agent sandbox', 'Test'], ['massProperties', 'Part 1'],
+  ])('leaves a pre-existing sketch untouched before %s', async (action, ...args) => {
+    const { doc, gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane' +
+      '<button class="ns-dialog-button-cancel"></button></div>');
+    const prior = gd.openDialog();
+    const input = vi.fn();
+    for (const event of ['pointerdown', 'keydown', 'click', 'contextmenu']) doc.addEventListener(event, input);
+    const result = await gd[action](...args);
+    expect(result).toMatchObject({ ok: false, dialogBlocked: true, cancelled: false });
+    expect(input).not.toHaveBeenCalled();
+    expect(gd.openDialog()).toBe(prior);
+    expect(gd.actionInProgress()).toBeNull();
+    expect(await gd.sketchState()).toBe('underdefined');
+  });
+
+  it('releases the lock on a thrown exception and never queues an overlapping request', async () => {
+    const { gd } = setup();
+    const first = gd.renameFeature('Absent row', 'Test');
+    expect(gd.actionInProgress()).toBe('renameFeature');
+    const second = gd.massProperties('Part 1');
+    await expect(first).rejects.toThrow(/No row/);
+    expect(await second).toMatchObject({ ok: false, busy: true });
+    expect(gd.actionInProgress()).toBeNull();
+    const later = await gd.createPartStudio('Agent sandbox');
+    expect(later.reason).toMatch(/already exists/);
+  });
+});

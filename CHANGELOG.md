@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.12.1
+
+- Protect open feature dialogs and refuse overlapping standalone actions or bundle replacement while one is running.
+
 ## 0.12.0
 
 - Inspect dialog choices and duplicate labels without clicking. Keep pre-cancel diagnostics and report failed cleanup.

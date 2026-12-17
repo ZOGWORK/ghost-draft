@@ -1509,6 +1509,31 @@ function createActions(doc, win, SEL, reader) {
     return m ? Number(m[1]) : NaN;
   }
 
+  // Starting a tool can clear an unfinished sketch or operate on the wrong dialog.
+  // Reserve the UI before the first await. Never queue a stale request for later.
+  let activeAction = null;
+  function actionInProgress() {
+    return activeAction;
+  }
+
+  function standalone(action, guardDialog = false) {
+    const run = guardDialog ? guarded(action) : action;
+    return async (...args) => {
+      if (activeAction) {
+        return { ok: false, reason: 'Action already running: ' + activeAction, busy: true };
+      }
+      if (openDialog()) {
+        return { ok: false, reason: 'A feature dialog is already open', dialogBlocked: true, cancelled: false };
+      }
+      activeAction = action.name;
+      try {
+        return await run(...args);
+      } finally {
+        activeAction = null;
+      }
+    };
+  }
+
   /**
    * Wrap an action that opens a feature dialog: if a step throws (a field is missing, a pick does not
    * land), or Onshape keeps the dialog open after OK, cancel the dialog the action opened so no
@@ -1538,13 +1563,16 @@ function createActions(doc, win, SEL, reader) {
     // Building blocks for features without their own action (see skill/SKILL.md, "Any other feature")
     press, key, setField, waitFor, sleep, clearSelection,
     tool, activate, rowLabel, revealRow, openDialog, dialogParam, pickInto, setNumber, chooseOption, confirmDialog,
-    createPartStudio, renameTab,
-    newSketch, viewFor, constrain, sketchState, pointAt, locateOrigin, rectangle, circle, line, arc, spline, closeSketch,
-    extrude: guarded(extrude), revolve: guarded(revolve), mirror: guarded(mirror), split: guarded(split),
-    boolean: guarded(boolean), fillet: guarded(fillet), shell: guarded(shell), renameFeature,
-    massProperties, quantity, dialogText, cancelDialog, notices, flipDirection,
+    actionInProgress, createPartStudio: standalone(createPartStudio), renameTab: standalone(renameTab),
+    newSketch: standalone(newSketch), viewFor, constrain, sketchState, pointAt, locateOrigin,
+    rectangle, circle, line, arc, spline, closeSketch,
+    extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
+    split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true),
+    shell: standalone(shell, true), renameFeature: standalone(renameFeature),
+    massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, notices, flipDirection,
     // Any feature or sketch tool
-    describeDialog, inspectDialog, fill, feature, editFeature, finishEdit, draw, dimensionAt,
+    describeDialog, inspectDialog, fill, feature: standalone(feature), editFeature: standalone(editFeature),
+    finishEdit, draw, dimensionAt,
   };
 }
 

@@ -42,6 +42,9 @@ No action changes verification status based on this test.
 
 ## Modelling actions
 
+The 0.12.1 standalone action lock and pre-existing dialog checks are **unverified** live.
+Synthetic tests check that no input is sent when a sketch or feature dialog is already open.
+
 The 0.12.0 inspectDialog reader and failure cleanup in guarded features and feature() are **unverified** live.
 Offline tests cover active options, duplicate labels and missing or ineffective Cancel controls.
 

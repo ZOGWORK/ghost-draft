@@ -19,7 +19,7 @@ it('the bundle loads in a page, exposes window.GhostDraft and makes no network c
   expect(result).toMatch(/^Ghost Draft \d+\.\d+\.\d+ loaded$/);
   expect(dom.window.GhostDraft.snapshot().tab).toBe('Agent sandbox');
   // Shortening the source must not lose code: every action is still there
-  for (const name of ['projectPicks', 'spherePattern', 'sphereProfile', 'previewPlan', 'runPlan', 'planStatus', 'planReport', 'stopPlan', 'newSketch', 'rectangle', 'constrain', 'closeSketch', 'extrude', 'feature', 'describeDialog', 'inspectDialog', 'fill', 'editFeature', 'massProperties']) {
+  for (const name of ['projectPicks', 'spherePattern', 'sphereProfile', 'previewPlan', 'runPlan', 'planStatus', 'planReport', 'stopPlan', 'newSketch', 'rectangle', 'constrain', 'closeSketch', 'extrude', 'feature', 'describeDialog', 'inspectDialog', 'actionInProgress', 'fill', 'editFeature', 'massProperties']) {
     expect(typeof dom.window.GhostDraft[name]).toBe('function');
   }
 });
@@ -228,6 +228,27 @@ it('refuses a scoped Remove if the scope changes after picking', async () => {
     expect(result.reason).toContain('merge scope changed');
     expect(log.confirms).toEqual([]);
     expect(api.openDialog()).toBeFalsy();
+  } finally {
+    window.close();
+  }
+});
+
+it('prevents reinjection and a second dispatch during an independent action', async () => {
+  const { window, api, log } = cylinderPage(code);
+  try {
+    const first = api.newSketch('Top');
+    expect(api.actionInProgress()).toBe('newSketch');
+    expect(() => window.eval(code)).toThrow(/action is running/);
+    expect(window.GhostDraft).toBe(api);
+    const overlap = await api.extrude({ sketch: 'Sketch 1', depth: 5 });
+    expect(overlap.busy).toBe(true);
+    expect((await first).ok).toBe(true);
+    expect(api.actionInProgress()).toBeNull();
+    expect((await api.feature('Extrude')).dialogBlocked).toBe(true);
+    expect(log.extruded).toBeUndefined();
+    expect(log.confirms).toEqual([]);
+    expect(log.errors).toEqual([]);
+    expect(await api.sketchState()).toBe('underdefined');
   } finally {
     window.close();
   }

@@ -114,6 +114,15 @@ and `await G.dimensionAt([x, y], [px, py], 25)` (one entity) or `dimensionAt([[x
 Always check volumes after a feature that changes solids (`massProperties`) against your own arithmetic,
 and re-read `parts()`: Onshape renumbers parts when one is consumed.
 
+## Avoid interrupting an open sketch
+
+Before starting another feature, check `G.actionInProgress()` and `G.inspectDialog()`.
+A standalone feature, sketch opener, edit opener, rename, tab action or mass measurement
+returns `busy: true` if another such action is in flight. It returns `dialogBlocked: true`
+if a feature dialog was already open. Neither case queues the request. Inspect current
+state before continuing. Never automatically close a user's dialog. Low-level presses
+and in-sketch operations remain available for the active workflow. Avoid concurrent use.
+
 ## Diagnose a rejected feature
 
 Call `G.inspectDialog()` while a feature dialog is open. It reads fields, visible choice

@@ -26,6 +26,7 @@ const out = `// Ghost Draft ${pkg.version} (GPL-3.0) https://github.com/ZOGWORK/
 (function () {
 ${body}
   if (window.GhostDraft && window.GhostDraft.planStatus && window.GhostDraft.planStatus().running) throw new Error('A plan is running');
+  if (window.GhostDraft && window.GhostDraft.actionInProgress && window.GhostDraft.actionInProgress()) throw new Error('An action is running');
   var api = createReader(document, GD_SELECTORS);
   if (typeof createActions === 'function') Object.assign(api, createActions(document, window, GD_SELECTORS, api));
   Object.assign(api, createPlans(api, GD_SELECTORS));
