@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.17.2
+
+- Count rendered feature rows in one pass, stop at the parts heading for completeness checks and scan suppression flags without building descendant lists.
+
 ## 0.17.1
 
 - Catch rotated semicircles that cross a viewport boundary between visible picks. Report minimum edge clearance for both projected profiles and support optional reserved margins in CSS pixels.

@@ -18,6 +18,9 @@ No action changes verification status based on this test.
 
 ## Page reader
 
+The 0.17.2 tree scanner is **unverified** live. Offline coverage includes nested
+SVG classes, row moves across the parts heading and exact DOM class tokens.
+
 Viewport margin and curved profile checks in 0.17.1 are **unverified** live.
 Synthetic tests compare projected bounds against samples across a full rotation.
 

@@ -209,3 +209,38 @@ it('rejects a sparse tree before scanning rows and sees later renders', () => {
   title.textContent = 'Features (7)';
   expect(reader.featuresComplete()).toBe(true);
 });
+
+it('checks nested SVG and root suppression tokens without leaking across rows', () => {
+  const doc = new JSDOM(html).window.document;
+  const reader = createReader(doc, { ...SEL, suppressedClassPattern: /^suppressed$/ });
+  const first = reader.findFeature('Extrude 1');
+  const adjacent = reader.findFeature('Sketch 1');
+  const extrude = () => reader.features().find((row) => row.name === 'Extrude 1');
+  adjacent.classList.add('suppressed');
+  expect(extrude().suppressed).toBe(false);
+  const use = first.querySelector('svg use');
+  use.setAttribute('class', 'icon\tsuppressed\nstate');
+  expect(extrude().suppressed).toBe(true);
+  use.setAttribute('class', 'icon\u00a0suppressed');
+  expect(extrude().suppressed).toBe(false);
+  first.classList.add('suppressed');
+  expect(extrude().suppressed).toBe(true);
+});
+
+it('counts only exact feature tokens before the parts heading across DOM changes', () => {
+  const doc = new JSDOM(html).window.document;
+  const reader = createReader(doc, SEL);
+  const row = reader.findFeature('Extrude 1');
+  const heading = doc.querySelector('.' + SEL.partsHeadingClass);
+  const original = row.getAttribute('class');
+  row.setAttribute('class', original.replace(SEL.userFeatureClass, SEL.userFeatureClass + '-other'));
+  expect(reader.featuresComplete()).toBe(false);
+  row.setAttribute('class', original.split(' ').join('\f\t'));
+  expect(reader.featuresComplete()).toBe(true);
+  heading.after(row);
+  expect(reader.featuresComplete()).toBe(false);
+  expect(reader.readTree().complete).toBe(false);
+  expect(reader.parts()).toContain('Extrude 1');
+  heading.before(row);
+  expect(reader.readTree().complete).toBe(true);
+});
