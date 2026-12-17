@@ -64,6 +64,12 @@ var GD_SELECTORS = {
   // Onshape's own automation hook: "Volume: 7999.99929 mm³" etc. on the mass properties fields
   automationText: 'data-automation-tooltip-text',
   numberField: 'input.os-param-number',
+  quantityPattern: /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(mm|cm|m|in|ft|deg|rad|\u00b0)?$/,
+  unitFactors: {
+    mm: ['length', 1], cm: ['length', 10], m: ['length', 1000], in: ['length', 25.4], ft: ['length', 304.8],
+    deg: ['angle', 1], '\u00b0': ['angle', 1], rad: ['angle', 180 / Math.PI],
+    '': ['unitless', 1],
+  },
   selectionList: '.os-param-selection-list',
   selectionEntry: '.os-param-selection-list-entry',
   selectionEntryDelete: '.os-param-selection-list-entry-delete',

@@ -399,3 +399,68 @@ describe('generic dialog read-back', () => {
     expect(gd.openDialog()).toBeFalsy();
   });
 });
+
+describe('numeric dialog read-back', () => {
+  it.each([
+    [25.4, 'Radius: 1 in'], ['2 ft', '609.6 mm'], ['.5 m', '50 cm'],
+    ['180 deg', Math.PI + ' rad'], ['-45 deg', '-45\u00b0'], ['8', '8.0'],
+    ['#thickness / 2', 'Radius: #thickness / 2'],
+  ])('accepts %s when the committed value is %s', async (requested, actual) => {
+    const { doc, window, gd } = setup(dialogHtml);
+    window.setTimeout = (fn) => fn();
+    doc.querySelector(SEL.numberField).setAttribute(SEL.automationText, actual);
+    expect(await gd.setNumber('Radius', requested)).toBe(actual);
+  });
+
+  it.each([
+    [2, 'Radius: 3 mm'], [2, '2 deg'], ['2', '2 mm'], [0, '0.00001 mm'],
+    [2, 'Other: 2 mm'], [1, '1 mm extra'], ['#width', '#height'],
+  ])('refuses %s when the page shows %s', async (requested, actual) => {
+    const { doc, window, gd } = setup(dialogHtml);
+    window.setTimeout = (fn) => fn();
+    doc.querySelector(SEL.numberField).setAttribute(SEL.automationText, actual);
+    await expect(gd.fill('Radius', requested)).rejects.toThrow(/did not retain/);
+  });
+
+  it('rejects nonfinite and missing inputs before typing', async () => {
+    const { doc, gd } = setup(dialogHtml);
+    for (const value of [Infinity, NaN, null, undefined, '', '1e999 mm', '1e-999 mm', 'Infinity mm', 'NaN']) {
+      await expect(gd.setNumber('Radius', value)).rejects.toThrow();
+    }
+    expect(doc.querySelector(SEL.numberField).value).toBe('0.2 in');
+  });
+
+  it('reads a replacement input instead of the detached original', async () => {
+    const { doc, window, gd } = setup(dialogHtml);
+    window.setTimeout = (fn) => fn();
+    const input = doc.querySelector(SEL.numberField);
+    input.addEventListener('change', () => {
+      const copy = input.cloneNode();
+      copy.value = '12 mm';
+      input.replaceWith(copy);
+    });
+    await expect(gd.setNumber('Radius', 2)).rejects.toThrow(/saw 12 mm/);
+  });
+
+  it.each(['Extrude', 'Fillet'])('cancels %s if the size changes during preview', async (tool) => {
+    const { doc, window, gd } = setup();
+    const ok = vi.fn();
+    const extrude = tool === 'Extrude';
+    gd.findTool(tool).addEventListener('click', () => {
+      doc.body.insertAdjacentHTML('beforeend', extrude ? dialogHtml.replace('Radius', 'Depth') : dialogHtml);
+      const dialog = gd.openDialog();
+      dialog.insertAdjacentHTML('beforeend', '<button class="ns-dialog-button-ok"></button><button class="ns-dialog-button-cancel"></button>');
+      dialog.querySelector(SEL.dialogOk).addEventListener('click', ok);
+      dialog.querySelector(SEL.dialogCancel).addEventListener('click', () => dialog.remove());
+    });
+    window.setTimeout = (fn, ms) => {
+      if (ms === (extrude ? 1200 : 800)) doc.querySelector(SEL.numberField).value = '42 mm';
+      fn();
+    };
+    const result = extrude ? await gd.extrude({ sketch: 'Sketch 1', depth: 2 }) : await gd.feature(tool, { Radius: 2 });
+    expect(result.ok).toBe(false);
+    expect(result.reason).toMatch(/saw 42 mm/);
+    expect(ok).not.toHaveBeenCalled();
+    expect(gd.openDialog()).toBeFalsy();
+  });
+});

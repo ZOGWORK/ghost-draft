@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.9.1
+
+- Check committed numeric dialog values with units and recheck extrusion depth and generic numbers before OK.
+
 ## 0.9.0
 
 - Project plane coordinates into viewport offsets with independent reference checks in the bundle and MCP.

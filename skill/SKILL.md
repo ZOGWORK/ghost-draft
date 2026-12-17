@@ -114,6 +114,17 @@ and `await G.dimensionAt([x, y], [px, py], 25)` (one entity) or `dimensionAt([[x
 Always check volumes after a feature that changes solids (`massProperties`) against your own arithmetic,
 and re-read `parts()`: Onshape renumbers parts when one is consumed.
 
+## Numeric dialog checks
+
+Pass lengths as numbers in mm or explicit strings. Use strings for angles and counts.
+For example, use `'30 deg'` for an angle and `'8'` for a pattern count.
+Ghost Draft compares mm, cm, m, in and ft as lengths, deg, degrees with the degree sign
+and rad as angles, and bare numeric strings as unitless values. It reads the current field
+after entry, then checks generic numbers and extrusion depth again before confirmation.
+Relative tolerance is one part per billion. Rounded displays can cause a conservative stop.
+Expressions must remain textually identical after trimming. They are never evaluated by
+Ghost Draft. These checks do not cover sketch canvas dimension boxes. Unverified live.
+
 ## Fully defined sketches
 
 Onshape marks an underdefined sketch with an overlay on its row; Ghost Draft reads it as

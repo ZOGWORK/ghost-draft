@@ -871,12 +871,45 @@ function createActions(doc, win, SEL, reader) {
     return picked;
   }
 
+  function scalar(text) {
+    const match = SEL.quantityPattern.exec(text.trim());
+    if (!match) return null;
+    const [kind, scale] = SEL.unitFactors[match[2] || ''];
+    const amount = Number(match[1]) * scale;
+    if (!Number.isFinite(amount) || (amount === 0 && /[1-9]/.test(match[1].split(/[eE]/)[0]))) {
+      throw new Error('Dimension outside numeric range');
+    }
+    return { kind, amount };
+  }
+
+  function checkNumber(label, value) {
+    // Read the current field. Changing the operation or scope can replace the original input.
+    const input = dialogParam(label).querySelector(SEL.numberField);
+    if (!input) throw new Error('Missing number field: ' + label);
+    const raw = input.getAttribute(SEL.automationText) || input.value;
+    const expected = withUnits(value).trim();
+    const prefix = label + ':';
+    const actual = raw.trim().startsWith(prefix) ? raw.trim().slice(prefix.length).trim() : raw.trim();
+    const a = scalar(expected);
+    const b = scalar(actual);
+    // Expressions are never evaluated. Only an unchanged literal can pass in that case.
+    const same = a && b ? a.kind === b.kind &&
+      Math.abs(a.amount - b.amount) <= Math.abs(a.amount) * 1e-9 : expected === actual;
+    if (!same) throw new Error('Field "' + label + '" did not retain ' + expected + ' (saw ' + raw + ')');
+    return raw;
+  }
+
   async function setNumber(label, value) {
+    if (!(Number.isFinite(value) || (typeof value === 'string' && value.trim()))) {
+      throw new Error('Expected a dimension for ' + label);
+    }
+    if (/^[+-]?(?:NaN|Infinity)\b/i.test(withUnits(value).trim())) throw new Error('Non-finite dimension');
+    scalar(withUnits(value));
     const input = dialogParam(label).querySelector(SEL.numberField);
     if (!input) throw new Error('Field "' + label + '" has no number box');
     await setField(input, withUnits(value));
     // Onshape's read-back of the committed value, e.g. "Radius: 2 mm"
-    return input.getAttribute(SEL.automationText) || input.value;
+    return checkNumber(label, value);
   }
 
   /** Onshape's preview notices that are showing now, as text. */
@@ -921,7 +954,7 @@ function createActions(doc, win, SEL, reader) {
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Extrude dialog did not open' };
     await sleep(500);
     if (operation) await chooseOption(operation);
-    const set = await setNumber(SEL.labels.depth, depth);
+    await setNumber(SEL.labels.depth, depth);
     const scopePicked = scope ? await pickInto(SEL.labels.mergeScope, scope) : [];
     let flipped = false;
     if (flip) {
@@ -936,6 +969,7 @@ function createActions(doc, win, SEL, reader) {
     }
     const notice = notices(seen);
     const missed = misses();
+    const set = checkNumber(SEL.labels.depth, depth);
     await confirmDialog();
     // "New" must add a part. With no operation given Onshape picks one itself (Add when the extrude
     // touches an existing part), so the part count is not checked then.
@@ -1137,6 +1171,7 @@ function createActions(doc, win, SEL, reader) {
     const item = fieldFor(label, value);
     let actual;
     if (fieldKind(item) !== kind) throw new Error('Field changed type: ' + label);
+    if (kind === 'number') return checkNumber(label, value);
     if (kind === 'checkbox') actual = item.querySelector(SEL.checkboxInput).checked;
     if (kind === 'list') actual = reader.text(item.querySelector(SEL.selectValue));
     if (kind === 'choice') {
@@ -1235,7 +1270,7 @@ function createActions(doc, win, SEL, reader) {
       for (const [label, value] of Object.entries(fields)) {
         const kind = fieldKind(fieldFor(label, value));
         set[label] = await fill(label, value);
-        if (['choice', 'checkbox', 'list'].includes(kind)) checks.push({ label, value, kind });
+        if (['choice', 'checkbox', 'list', 'number'].includes(kind)) checks.push({ label, value, kind });
       }
       await sleep(800);
       for (const { label, value, kind } of checks) checkControl(label, value, kind);

@@ -29,6 +29,9 @@ matched what was asked (AGENTS.md rule 6). Unit tests do not count.
 
 ## Modelling actions
 
+The 0.9.1 numeric checks in setNumber, fill, feature, extrude, fillet and shell are **unverified** live.
+Test converted units and rebuilt inputs before relying on them for an unattended build.
+
 The 0.8.0 in-memory report and duplicate-run guard are **unverified** live.
 
 The 0.7.3 control read-back changes in fill and feature are **unverified** live.
