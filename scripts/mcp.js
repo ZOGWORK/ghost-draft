@@ -1,0 +1,56 @@
+// Local planning tools. Browser interaction belongs to the user's separate browser tool.
+const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
+const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
+const { z } = require('zod');
+const { name, version } = require('../package.json');
+const SEL = require('../src/selectors');
+const { previewPlan } = require('../src/plans')({}, SEL);
+const spherePattern = require('../src/pattern');
+
+const server = new McpServer({ name, version });
+const size = z.number().positive();
+const common = {
+  name: z.string().min(1).max(120),
+  plane: z.enum(SEL.planes),
+  at: z.tuple([z.number(), z.number()]).describe('CSS pixel offsets from the viewport center, positive down'),
+  depth: size,
+};
+const item = z.discriminatedUnion('kind', [
+  z.strictObject({ ...common, kind: z.literal('block'), width: size, height: size }),
+  z.strictObject({ ...common, kind: z.literal('cylinder'), diameter: size }),
+  z.strictObject({ ...common, kind: z.literal('tube'), diameter: size, bore: size }),
+]);
+
+function register(tool, description, inputSchema, calculate) {
+  server.registerTool(tool, {
+    description, inputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, (input) => {
+    try {
+      const result = calculate(input);
+      return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+    } catch (e) {
+      return { isError: true, content: [{ type: 'text', text: e.message }] };
+    }
+  });
+}
+
+register('preview_plan', 'Validate origin-anchored solids in mm. Returns input for GhostDraft.runPlan and volume checks. Does not edit Onshape.',
+  z.strictObject({ tab: z.string().min(1).max(200).optional(), items: z.array(item).min(1).max(50) }),
+  (input) => {
+    const result = previewPlan(input);
+    if (!result.ok) throw new Error(result.reason);
+    return { plan: { tab: result.tab, items: input.items }, checks: result.steps };
+  });
+
+register('sphere_pattern', 'Calculate a sphere with flat-bottom star and ring pockets around its equator. Sizes in mm. Planning only.',
+  z.strictObject({
+    radius: size, count: z.number().int().min(2).max(360), depth: size,
+    ringOuter: size, ringInner: size, starOuter: size, starInner: size,
+    points: z.number().int().min(3).max(64).optional(),
+  }), spherePattern);
+
+server.connect(new StdioServerTransport()).catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

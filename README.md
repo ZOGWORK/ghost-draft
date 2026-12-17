@@ -51,6 +51,30 @@ await GhostDraft.feature('Boolean', { operation: 'Subtract', Tools: 'Part 2', Ta
 // { ok: true, made: ['Boolean 2'], partsBefore: 9, partsAfter: 8 }   target volume 2806.89 → 1986.15 mm³ (1986.1 expected)
 ```
 
+## Local MCP server
+
+Run `npm ci` once. Configure a stdio client to launch Node with the absolute path
+to the script. Replace the example checkout path with yours.
+
+```json
+{
+  "mcpServers": {
+    "ghost-draft": {
+      "command": "node",
+      "args": ["/path/to/ghost-draft/scripts/mcp.js"]
+    }
+  }
+}
+```
+
+- `preview_plan` validates a [build plan](docs/plans.md) and returns the plan and expected checks.
+- `sphere_pattern` returns the geometry described below. It cannot be passed to runPlan.
+
+Both tools run locally without a browser. For execution, a separate browser tool must already
+support running the bundle in the owner's approved tab. Inspect the preview, get permission,
+then pass the returned plan object to `GhostDraft.runPlan` there. Review the trace and
+measurements before planning any follow-up. Never submit the same plan again on a timeout.
+
 ## Planning a patterned sphere
 
 This offline calculator produces millimeter geometry only. It does not create a part.

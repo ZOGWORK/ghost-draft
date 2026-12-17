@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.7.0
+
+- Expose preview_plan and sphere_pattern as local read-only MCP tools over stdio.
+
 ## 0.6.0
 
 - Calculate star and ring engravings on a sphere, including clearance checks and volume bounds. Planning only.
