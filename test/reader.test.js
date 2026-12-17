@@ -158,3 +158,21 @@ describe('row kinds (Loopy review)', () => {
     expect(reader.featuresComplete()).toBe(false);
   });
 });
+
+it('a folder cannot mask a virtualized feature and snapshots read the tree once per call', () => {
+  const doc = new JSDOM(html).window.document;
+  const reader = createReader(doc, SEL);
+  const row = reader.findFeature('Extrude 1');
+  row.classList.remove(SEL.userFeatureClass);
+  expect(reader.featuresComplete()).toBe(false);
+  const query = doc.querySelectorAll.bind(doc);
+  let scans = 0;
+  doc.querySelectorAll = (selector) => {
+    if (selector === SEL.listItem) scans++;
+    return query(selector);
+  };
+  expect(reader.snapshot().complete).toBe(false);
+  row.classList.add(SEL.userFeatureClass);
+  expect(reader.snapshot().complete).toBe(true);
+  expect(scans).toBe(2);
+});

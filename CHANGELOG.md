@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.4.1
+
+- Scan the tree once per snapshot. Check completeness without parsing icons or counting folders as features.
+
 ## 0.4.0
 
 - Tools a narrow window folds off the toolbar open through Onshape's "Search tools" box (`activate`).

@@ -118,13 +118,26 @@ function createReader(doc, SEL) {
   }
 
   /** True when every feature row is in the page (Onshape renders only those near the visible part). */
+  function isComplete(list, count) {
+    if (count === null) return false;
+    // A folder must never stand in for a missing (virtualized) feature.
+    let seen = 0;
+    for (const el of list.features) {
+      if (el.classList.contains(SEL.userFeatureClass) || el.classList.contains(SEL.defaultFeatureClass)) seen++;
+    }
+    return seen === count;
+  }
+
   function featuresComplete() {
-    const count = featureCount();
-    return count !== null && features().length >= count;
+    return isComplete(rows(), featureCount());
   }
 
   function parts() {
-    return rows().parts.map((el) => text(el.querySelector(SEL.listItemName)));
+    return partNames(rows().parts);
+  }
+
+  function partNames(elements) {
+    return elements.map((el) => text(el.querySelector(SEL.listItemName)));
   }
 
   function countFrom(label) {
@@ -134,7 +147,10 @@ function createReader(doc, SEL) {
 
   /** The count Onshape prints in "Parts (n)", or null when the heading is not shown. */
   function partCount() {
-    const h = rows().heading;
+    return headingCount(rows().heading);
+  }
+
+  function headingCount(h) {
     return h ? countFrom(text(h.querySelector(SEL.listItemName))) : null;
   }
 
@@ -170,13 +186,14 @@ function createReader(doc, SEL) {
    * through the feature list's filter box instead.
    */
   function snapshot() {
-    const f = features();
+    const list = rows();
+    const f = list.features.map(rowInfo);
     const user = f.filter((x) => x.kind === 'user');
     const count = featureCount();
     return {
       tab: activeTab(),
       featureCount: count,
-      complete: featuresComplete(),
+      complete: isComplete(list, count),
       features: user.map((x) => {
         const flags = x.states
           .concat(x.error && !x.states.some((st) => SEL.errorStatePattern.test(st)) ? ['error: ' + x.message] : [])
@@ -184,8 +201,8 @@ function createReader(doc, SEL) {
           .concat(x.suppressed ? ['suppressed'] : []);
         return flags.length ? x.name + ' [' + flags.join(', ') + ']' : x.name;
       }),
-      partCount: partCount(),
-      parts: parts(),
+      partCount: headingCount(list.heading),
+      parts: partNames(list.parts),
     };
   }
 
