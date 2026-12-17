@@ -2,6 +2,8 @@
 
 How to work in this repo, for people and coding agents alike.
 
+**Picking the work up?** Read [docs/HANDOFF.md](docs/HANDOFF.md) for where things stand and the next tasks.
+
 Ghost Draft lets an AI agent model parts in Onshape by driving the Onshape web page in a browser the user
 is already signed in to. It uses no Onshape API. Every action works through the same toolbar buttons, menus,
 dialog fields and sketch tools a person would use, and every action reads the feature tree again before it
