@@ -91,22 +91,49 @@ function spherePattern({ radius, count, depth, ringOuter, ringInner, starOuter, 
       outward: [c, s, 0], right: [-s, c, 0], up: [0, 0, 1] };
   });
 
-  // The sphere recedes monotonically with distance from the tangent point.
-  // Bound each removed volume by its projected area times minimum/maximum penetration.
-  const starArea = points * starOuter * starInner * Math.sin(Math.PI / points);
+  // Integrate the sphere above the flat floor. Substituting z = sqrt(R^2 - r^2)
+  // changes the radial area weight r dr into -z dz. Work with sag to avoid
+  // subtracting nearly equal large sphere volumes for shallow cuts.
+  function meanPenetration(innerSag, outerSag) {
+    const span = outerSag - innerSag;
+    const sumZ = (radius - innerSag) + (radius - outerSag);
+    return ((depth - innerSag) + (depth - outerSag)) / 2 + span * (span / sumZ) / 6;
+  }
   const ringArea = Math.PI * (ringOuter - ringInner) * (ringOuter + ringInner);
-  const min = starArea * (depth - sag(starOuter)) + ringArea * (depth - sag(ringOuter));
-  const max = starArea * depth + ringArea * (depth - sag(ringInner));
+  const ringRemoved = ringArea * meanPenetration(sag(ringInner), sag(ringOuter));
+
+  // All 2*points triangles from the center to each edge are congruent. Along
+  // the first edge interpolate q(t). Radial slices u*q(t) carry weight 2u du,
+  // exactly the disk average above. This average is concave in t because each
+  // spherical height is concave. Trapezoids bound it below and midpoints above.
+  const starArea = points * starOuter * starInner * Math.sin(Math.PI / points);
+  function slice(t) {
+    const r = Math.hypot(t * star[1][0], (1 - t) * starOuter + t * star[1][1]);
+    return meanPenetration(0, sag(r));
+  }
+  const panels = 256;
+  let lower = (slice(0) + slice(1)) / 2;
+  let upper = 0;
+  for (let i = 0; i < panels; i++) {
+    if (i) lower += slice(i / panels);
+    upper += slice((i + 0.5) / panels);
+  }
+  const min = ringRemoved + starArea * (lower / panels);
+  const max = ringRemoved + starArea * (upper / panels);
   const { profile, volumeMm3: blank } = sphereProfile({ radius });
-  const remaining = [blank - count * max, blank - count * min];
-  if (!remaining.every(Number.isFinite) || !(remaining[0] > 0 && remaining[1] < blank)) {
+  const pad = 32 * Number.EPSILON * blank;
+  const afterCuts = (n) => [blank - n * max - pad, blank - n * min + pad];
+  const afterSeed = afterCuts(1);
+  const remaining = afterCuts(count);
+  if (!(remaining[0] > 0 && remaining[0] <= remaining[1] && remaining[1] < afterSeed[0] &&
+      afterSeed[0] <= afterSeed[1] && afterSeed[1] < blank)) {
     throw new Error('Sizes outside numerical range');
   }
   return {
     units: 'mm',
     profile,
     engraving: { star, ringRadii: [ringInner, ringOuter], depth, instances },
-    volumeMm3: { blank, remaining },
+    volumeMm3: { blank, ringRemoved, removedPerCut: [min, max], afterSeed, remaining },
   };
 }
 

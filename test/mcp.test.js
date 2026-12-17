@@ -33,6 +33,9 @@ it('discovers planning tools over stdio, previews a cylinder and rejects an impo
       radius: 25, count: 8, depth: 1, ringOuter: 6, ringInner: 5, starOuter: 4, starInner: 2,
     } });
     expect(sphere.structuredContent.engraving.instances).toHaveLength(8);
+    const { blank: volume, afterSeed, remaining } = sphere.structuredContent.volumeMm3;
+    expect(afterSeed[1]).toBeLessThan(volume);
+    expect(remaining[1]).toBeLessThan(afterSeed[0]);
   } finally {
     await client.close();
   }

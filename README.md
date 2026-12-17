@@ -92,7 +92,8 @@ diameter. Place a tangent plane at the first equatorial center. Sketch the close
 two concentric circles, cutting only the star interior and annulus inward to a flat floor.
 Pattern that cut about the sphere's polar axis with equal spacing over one revolution.
 Returned local axes use positive Y up. Convert to the current view before viewport picks.
-The volume interval is a coarse sanity check. A value inside it cannot prove the pattern.
+Check [volume estimates](docs/engraving-volumes.md) after the seed cut and after patterning.
+Matching volume alone cannot establish the positions or orientations of the cuts.
 Constraint creation, face selection and live pattern verification are still needed.
 
 ## Why it exists

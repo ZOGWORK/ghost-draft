@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.11.0
+
+- Calculate volume intervals after the first star and ring engraving and after the complete circular pattern.
+
 ## 0.10.0
 
 - Plan a constrained sphere profile and compare observed endpoints, arc midpoint, sketch state and optional volume.
