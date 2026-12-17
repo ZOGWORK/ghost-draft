@@ -52,6 +52,15 @@ register('project_picks', 'Convert plane-local mm (Y up) to viewport-center CSS 
     targets: z.array(pair).min(1).max(1024),
   }), projectPicks);
 
+register('sphere_profile', 'Plan a constrained semicircle and diameter for a full revolve. Optionally compare independent sketch measurements in local mm and volume in cubic mm. No document access.',
+  z.strictObject({
+    radius: size, name: z.string().min(1).max(120).optional(),
+    observed: z.strictObject({
+      state: z.string(), axisEnds: z.tuple([pair, pair]), arcEnds: z.tuple([pair, pair]),
+      arcMidpoint: pair, volumeMm3: size.optional(),
+    }).optional(),
+  }), spherePattern.sphereProfile);
+
 register('sphere_pattern', 'Calculate a sphere with flat-bottom star and ring pockets around its equator. Sizes in mm. Planning only.',
   z.strictObject({
     radius: size, count: z.number().int().min(2).max(360), depth: size,

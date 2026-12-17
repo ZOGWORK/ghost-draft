@@ -1,4 +1,63 @@
-/* exported spherePattern */
+/* exported spherePattern, sphereProfile */
+// Pure construction plan. The observations must come from independent measurements.
+function sphereProfile({ radius, name = 'Sphere', observed }) {
+  const blank = 4 * Math.PI * radius ** 3 / 3;
+  if (!Number.isFinite(radius) || radius <= 0 || !Number.isFinite(blank) || blank <= 0) {
+    throw new Error('Expected a positive radius with representable volume');
+  }
+  if (typeof name !== 'string' || !name || name !== name.trim() || /[\r\n\t]|\s\s/.test(name)) {
+    throw new Error('Expected a nonempty feature name');
+  }
+  const profile = { from: [0, -radius], through: [radius, 0], to: [0, radius], revolveDegrees: 360 };
+  // The arc and line have nine scalar degrees of freedom. Two joined endpoints
+  // remove four, vertical removes one, midpoint removes two, center on axis
+  // removes one, and the driving radius removes the last one.
+  const plan = {
+    units: 'mm', profile, volumeMm3: blank,
+    names: { sketch: name + ' profile', revolve: name },
+    axis: { from: profile.to.slice(), to: profile.from.slice(), pick: [0, radius / 2] },
+    constraints: [
+      { relation: 'vertical', entities: ['axis'] },
+      { relation: 'midpoint', entities: ['origin', 'axis'] },
+      { relation: 'coincident', entities: ['arc.from', 'axis.to'] },
+      { relation: 'coincident', entities: ['arc.to', 'axis.from'] },
+      { relation: 'pointOnLine', entities: ['arc.center', 'axis'] },
+      { relation: 'radius', entities: ['arc'], valueMm: radius },
+    ],
+  };
+  if (observed === undefined) return plan;
+  if (!observed || typeof observed !== 'object' || Array.isArray(observed)) throw new Error('Expected observations');
+  const failures = [];
+  if (observed.state !== 'defined') failures.push('state');
+  // Either endpoint order describes the same geometry. Keep the arc midpoint
+  // signed so a left-hand profile cannot silently pass as a right-hand one.
+  const distance = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  const pair = (p) => Array.isArray(p) && p.length === 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+  const toleranceMm = Math.min(0.002, radius * 0.001);
+  let axisEnds;
+  for (const key of ['axisEnds', 'arcEnds']) {
+    const ends = observed[key];
+    if (!Array.isArray(ends) || ends.length !== 2 || !pair(ends[0]) || !pair(ends[1])) {
+      throw new Error('Expected two measured points for ' + key);
+    }
+    const ordered = ends[0][1] < ends[1][1] ? ends : [ends[1], ends[0]];
+    if (key === 'axisEnds') axisEnds = ordered;
+    else if (ordered.some((p, i) => distance(p, axisEnds[i]) > toleranceMm)) failures.push('closure');
+    if (distance(ordered[0], profile.from) > toleranceMm || distance(ordered[1], profile.to) > toleranceMm) {
+      failures.push(key);
+    }
+  }
+  if (!pair(observed.arcMidpoint)) throw new Error('Expected a measured arc midpoint');
+  if (distance(observed.arcMidpoint, profile.through) > toleranceMm) failures.push('arcMidpoint');
+  const hasVolume = observed.volumeMm3 !== undefined;
+  if (hasVolume) {
+    if (!Number.isFinite(observed.volumeMm3) || observed.volumeMm3 <= 0) throw new Error('Invalid measured volume');
+    if (Math.abs(observed.volumeMm3 - blank) > blank * 0.0001) failures.push('volumeMm3');
+  }
+  plan.comparison = { stage: hasVolume ? 'solid' : 'profile', matches: !failures.length, failures, toleranceMm };
+  return plan;
+}
+
 // Plan a flat-bottom radial engraving. Coordinates are millimeters in the tangent plane.
 // No browser dependency or CAD side effects.
 function spherePattern({ radius, count, depth, ringOuter, ringInner, starOuter, starInner, points = 5 }) {
@@ -38,17 +97,18 @@ function spherePattern({ radius, count, depth, ringOuter, ringInner, starOuter, 
   const ringArea = Math.PI * (ringOuter - ringInner) * (ringOuter + ringInner);
   const min = starArea * (depth - sag(starOuter)) + ringArea * (depth - sag(ringOuter));
   const max = starArea * depth + ringArea * (depth - sag(ringInner));
-  const blank = 4 * Math.PI * radius ** 3 / 3;
+  const { profile, volumeMm3: blank } = sphereProfile({ radius });
   const remaining = [blank - count * max, blank - count * min];
   if (!remaining.every(Number.isFinite) || !(remaining[0] > 0 && remaining[1] < blank)) {
     throw new Error('Sizes outside numerical range');
   }
   return {
     units: 'mm',
-    profile: { from: [0, -radius], through: [radius, 0], to: [0, radius], revolveDegrees: 360 },
+    profile,
     engraving: { star, ringRadii: [ringInner, ringOuter], depth, instances },
     volumeMm3: { blank, remaining },
   };
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = spherePattern;
+if (typeof module !== 'undefined' && module.exports) module.exports.sphereProfile = sphereProfile;

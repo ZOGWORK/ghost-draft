@@ -30,6 +30,7 @@ ${body}
   if (typeof createActions === 'function') Object.assign(api, createActions(document, window, GD_SELECTORS, api));
   Object.assign(api, createPlans(api, GD_SELECTORS));
   api.spherePattern = spherePattern;
+  api.sphereProfile = sphereProfile;
   api.projectPicks = projectPicks;
   api.version = ${JSON.stringify(pkg.version)};
   window.GhostDraft = api;

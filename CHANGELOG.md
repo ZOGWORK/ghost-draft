@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.10.0
+
+- Plan a constrained sphere profile and compare observed endpoints, arc midpoint, sketch state and optional volume.
+
 ## 0.9.1
 
 - Check committed numeric dialog values with units and recheck extrusion depth and generic numbers before OK.
