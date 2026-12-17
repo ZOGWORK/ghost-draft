@@ -58,3 +58,48 @@ browser actions, owner approval and live checks.
 
 The tool does not check existing document names, identify selectable regions, solve
 constraints or verify the active camera. The proposed browser sequence remains unverified.
+
+## Review independent measurements as the build progresses
+
+Call the read-only MCP tool review_sphere with the numeric design fields from
+plan_sphere and a cumulative observed object. Keep this record with the build.
+The tool is stateless. It cannot read a document or authorize a change.
+
+~~~json
+{
+  "design": {
+    "radius": 25, "count": 8, "depth": 1,
+    "ringOuter": 6, "ringInner": 5, "starOuter": 4, "starInner": 2
+  },
+  "observed": {}
+}
+~~~
+
+The first response requests profile. Add independent observations without gaps,
+resubmitting the earlier readings on each call. Do not substitute planned values.
+
+| Stage | Evidence |
+| --- | --- |
+| profile | The [semicircle observation](sphere-profile.md) with state, axisEnds, arcEnds and arcMidpoint. Omit volumeMm3 here. |
+| blank | Displayed volume after revolving, with units and trailing zeroes. |
+| sketch | [Star observation](star-profile.md) with state, closed vertices and rings. |
+| afterSeed | Displayed volume after the first inward cut. |
+| remaining | Displayed volume after the pattern including the seed. |
+| floorCenters | Array of world [x,y,z] coordinates in mm for the circular edges at the bottoms of the annular grooves, one center per groove, in any order. |
+
+For this example the seed floor center should be [24,0,0], one millimeter
+inward from the tangent point. Each center must occupy a distinct planned angle.
+The 3D tolerance is the smallest of 0.002 mm, one eighth of cut depth and one
+sixteenth of neighboring center separation. Unexpected indices are zero-based.
+Missing positions are reported in degrees.
+
+- needs-observation identifies the next measurement. If it cannot be obtained,
+  leave the review incomplete.
+- blocked means stop and inspect the indicated stage. For ambiguous volumes
+  obtain a more precise reading. Do not reapply a cut based on this response.
+- observations-consistent means the supplied checks passed. Independently inspect
+  feature names, solver status, orientation of each star and the final tree.
+  Equal volume and correct centers cannot prove the shape of every copy.
+
+These comparisons have offline test coverage only. Live measurement collection
+and browser execution remain unverified.

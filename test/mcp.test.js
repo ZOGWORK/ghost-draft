@@ -10,7 +10,15 @@ it('discovers planning tools over stdio, previews a cylinder and rejects an impo
       command: process.execPath, args: [resolve('scripts/mcp.js')], env: {},
     }));
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['plan_sphere', 'preview_plan', 'project_picks', 'sphere_pattern', 'sphere_profile', 'star_profile']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['plan_sphere', 'preview_plan', 'project_picks', 'review_sphere', 'sphere_pattern', 'sphere_profile', 'star_profile']);
+    const review = (observed) => client.callTool({ name: 'review_sphere', arguments: {
+      design: { radius: 25, count: 8, depth: 1, ringOuter: 6, ringInner: 5, starOuter: 4, starInner: 2 }, observed,
+    } });
+    expect((await review({})).structuredContent.stage).toBe('profile');
+    expect((await review({ remaining: '123 mm3' })).isError).toBe(true);
+    const profile = { state: 'defined', axisEnds: [[0, -25], [0, 25]], arcEnds: [[0, 25], [0, -25]], arcMidpoint: [25, 0] };
+    expect((await review({ profile, blank: '65449.85 mm3' })).structuredContent.stage).toBe('sketch');
+    expect((await review({ profile: { ...profile, volumeMm3: 1 } })).isError).toBe(true);
     const star = await client.callTool({ name: 'star_profile', arguments: {
       ringOuter: 6, ringInner: 5, starOuter: 4, starInner: 2,
     } });

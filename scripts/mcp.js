@@ -52,23 +52,25 @@ const view = z.strictObject({
 register('project_picks', 'Convert plane-local mm (Y up) to viewport-center CSS pixels (Y down) using two reference pairs and at least one independent check. Calculation only.',
   view.extend({ targets: z.array(pair).min(1).max(1024) }), projectPicks);
 
+const profileReading = z.strictObject({
+  state: z.string(), axisEnds: z.tuple([pair, pair]), arcEnds: z.tuple([pair, pair]),
+  arcMidpoint: pair, volumeMm3: size.optional(),
+});
 register('sphere_profile', 'Plan a constrained semicircle and diameter for a full revolve. Optionally compare independent sketch measurements in local mm and volume in cubic mm. No document access.',
   z.strictObject({
     radius: size, name: z.string().min(1).max(120).optional(),
-    observed: z.strictObject({
-      state: z.string(), axisEnds: z.tuple([pair, pair]), arcEnds: z.tuple([pair, pair]),
-      arcMidpoint: pair, volumeMm3: size.optional(),
-    }).optional(),
+    observed: profileReading.optional(),
   }), spherePattern.sphereProfile);
 
 const ring = z.strictObject({ center: pair, radius: size });
+const sketchReading = z.strictObject({
+  state: z.string(), vertices: z.array(pair).min(7).max(129), rings: z.tuple([ring, ring]),
+});
 register('star_profile', 'Plan a constrained star and concentric annulus. Optionally compare independently measured local vertices and rings in mm. No document access.',
   z.strictObject({
     ringOuter: size, ringInner: size, starOuter: size, starInner: size,
     points: z.number().int().min(3).max(64).optional(), name: z.string().min(1).max(120).optional(),
-    observed: z.strictObject({
-      state: z.string(), vertices: z.array(pair).min(7).max(129), rings: z.tuple([ring, ring]),
-    }).optional(),
+    observed: sketchReading.optional(),
   }), spherePattern.starProfile);
 
 const dimensions = z.strictObject({
@@ -89,6 +91,19 @@ register('plan_sphere', 'Prepare one offline construction plan for a sphere with
     name: z.string().min(1).max(100).optional(),
     frontView: view.optional(), tangentView: view.optional(),
   }), require('./sphere-workflow'));
+
+register('review_sphere', 'Compare cumulative independent observations to a sphere design. Returns the first blocked or missing stage. Floor centers are measured groove centers in world mm at pocket depth. No CAD access.',
+  z.strictObject({
+    design: dimensions,
+    observed: z.strictObject({
+      profile: profileReading.omit({ volumeMm3: true }).optional(),
+      blank: displayVolume.optional(),
+      sketch: sketchReading.optional(),
+      afterSeed: displayVolume.optional(),
+      remaining: displayVolume.optional(),
+      floorCenters: z.array(z.tuple([z.number(), z.number(), z.number()])).max(360).optional(),
+    }),
+  }), require('./review-sphere'));
 
 server.connect(new StdioServerTransport()).catch((error) => {
   console.error(error.message);

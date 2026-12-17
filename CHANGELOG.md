@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.17.0
+
+- Add the read-only review_sphere MCP tool to check cumulative measurements, flag missing or misplaced grooves and return the first unresolved stage.
+
 ## 0.16.2
 
 - Stop modelling input if the original tab changes or disappears. Avoid cancelling a replacement dialog or recording a snapshot from the wrong tab.
