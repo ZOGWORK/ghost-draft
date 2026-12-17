@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.11.3
+
+- Stop before confirming an extrusion when the selected sketch, profile, operation or requested scope no longer matches.
+
 ## 0.11.2
 
 - Check the selected part before and during measurement. Refuse stale panels and ambiguous volume readings.

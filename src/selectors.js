@@ -133,6 +133,10 @@ var GD_SELECTORS = {
     shell: 'Shell',
   },
 
+  // Candidate whole-sketch labels for solid extrusion. Synthetic fixtures only.
+  extrudeProfiles: ['Faces and sketch regions to extrude', 'Faces to extrude'],
+  sketchFacesPrefix: 'Faces of ',
+
   // Field labels in feature dialogs, exactly as shown (seen 1.224.1000707)
   labels: {
     depth: 'Depth',

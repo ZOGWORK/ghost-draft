@@ -42,6 +42,12 @@ No action changes verification status based on this test.
 
 ## Modelling actions
 
+The 0.11.3 extrude preflight is **unverified** live. The proposed profile labels and
+whole-sketch entry forms in selectors.js come from synthetic fixtures. A different
+label or multiple entries stops the operation. During the next approved run, check
+the profile and active option in describeDialog and the rendered controls for both a
+New extrusion and a scoped Remove before relying on the new preflight.
+
 The 0.11.2 massProperties target and panel checks are **unverified** live. Confirm the
 part row remains selected while the mass panel opens, including with a virtualized tree.
 A missing selection now stops the measurement instead of accepting an unscoped volume.

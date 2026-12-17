@@ -446,6 +446,7 @@ describe('numeric dialog read-back', () => {
     const { doc, window, gd } = setup();
     const ok = vi.fn();
     const extrude = tool === 'Extrude';
+    if (extrude) selectableRows(doc);
     gd.findTool(tool).addEventListener('click', () => {
       doc.body.insertAdjacentHTML('beforeend', extrude ? dialogHtml.replace('Radius', 'Depth') : dialogHtml);
       const dialog = gd.openDialog();

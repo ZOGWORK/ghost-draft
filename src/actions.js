@@ -940,6 +940,35 @@ function createActions(doc, win, SEL, reader) {
     await sleep(1200);
   }
 
+  function checkExtrusion(sketch, operation, scopePicked) {
+    const dialog = openDialog();
+    if (!dialog) throw new Error('Extrude dialog closed during preview');
+    if (operation) {
+      const groups = Array.from(dialog.querySelectorAll(SEL.paramTabs)).filter(visible)
+        .map((group) => Array.from(group.querySelectorAll(SEL.paramOption)).filter(visible))
+        .filter((options) => options.some((option) => reader.text(option) === operation));
+      const active = groups.length === 1 ? groups[0].filter((o) => o.classList.contains(SEL.activeOptionClass)) : [];
+      if (active.length !== 1 || reader.text(active[0]) !== operation) {
+        throw new Error('Extrude operation did not stay ' + operation);
+      }
+    }
+    const field = dialogParam(SEL.extrudeProfiles);
+    const profile = entries(field);
+    if (!visible(field) || profile.length !== 1 ||
+        (profile[0] !== sketch && profile[0] !== SEL.sketchFacesPrefix + sketch)) {
+      throw new Error('Expected only the requested extrusion profile "' + sketch + '", saw ' + profile.join(', '));
+    }
+    if (scopePicked.length) {
+      const scope = dialogParam(SEL.labels.mergeScope);
+      const current = entries(scope).sort();
+      if (!visible(scope) || current.length !== scopePicked.length ||
+          scopePicked.slice().sort().some((name, i) => current[i] !== name)) {
+        throw new Error('Extrude merge scope changed during preview');
+      }
+    }
+    return profile[0];
+  }
+
   /**
    * Extrude a sketch by name. operation: New, Add, Remove or Intersect. scope: parts the Add/Remove/Intersect
    * acts on (Onshape: "Merge scope"); a Remove without one fails with "No merge scope selected."
@@ -954,6 +983,11 @@ function createActions(doc, win, SEL, reader) {
     const seen = noticeMark();
     press(await revealRow(sketch));
     await sleep(300);
+    const selected = doc.querySelectorAll(SEL.listItem + '.' + SEL.selectedClass);
+    if (selected.length !== 1 || !selected[0].classList.contains(SEL.userFeatureClass) ||
+        reader.text(selected[0].querySelector(SEL.listItemName)) !== sketch) {
+      return { ok: false, reason: 'Expected only the requested sketch to be selected', selectionBlocked: true };
+    }
     await activate(SEL.tools.extrude);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Extrude dialog did not open' };
     await sleep(500);
@@ -974,11 +1008,12 @@ function createActions(doc, win, SEL, reader) {
     const notice = notices(seen);
     const missed = misses();
     const set = checkNumber(SEL.labels.depth, depth);
+    const profilePicked = checkExtrusion(sketch, operation, scopePicked);
     await confirmDialog();
     // "New" must add a part. With no operation given Onshape picks one itself (Add when the extrude
     // touches an existing part), so the part count is not checked then.
     const result = await settle(
-      before, 'Extrude', { depth: set, scopePicked, flipped, notice },
+      before, 'Extrude', { depth: set, profilePicked, scopePicked, flipped, notice },
       operation === 'New' ? (b, a) => a > b : null, partsBefore,
     );
     if (missed) result.ok = false;

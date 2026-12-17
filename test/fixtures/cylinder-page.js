@@ -56,7 +56,9 @@ export function cylinderPage(code, { anchor = true, volume = '785.39816', depthR
     }
     if (tool === 'Extrude') {
       log.extruded = selected();
-      const box = dialog('Extrude 2', '<div class="option">New</div>' +
+      const box = dialog('Extrude 2', '<div class="os-param-tabs"><div class="option">New</div><div class="option">Add</div></div>' +
+        '<div class="os-parameter-list-item"><label class="os-param-query-list-label">Faces and sketch regions to extrude</label>' +
+        '<div class="os-param-selection-list"><span class="os-param-selection-list-entry"></span></div></div>' +
         '<div class="os-parameter-list-item"><span class="os-param-label">Depth</span>' +
         '<input class="os-param-number" value="1 mm"></div>', () => {
         appendFeature(doc.querySelectorAll('.ns-user-feature')[1], 'Extrude 2');
@@ -66,6 +68,7 @@ export function cylinderPage(code, { anchor = true, volume = '785.39816', depthR
         heading.parentElement.append(part);
         rowName(heading).textContent = 'Parts (2)';
       });
+      box.querySelector('.os-param-selection-list-entry').textContent = 'Faces of ' + log.extruded[0];
       box.querySelector('.option').onclick = (event) => event.target.classList.add('os-active');
       box.querySelector('input').onchange = (event) => {
         log.depth = event.target.value;

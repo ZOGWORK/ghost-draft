@@ -156,3 +156,73 @@ it('refuses an old panel that cannot close and never treats a feature as a part'
     window.close();
   }
 });
+
+it.each([
+  ['missed sketch', 'requested sketch'],
+  ['changed operation', 'operation did not stay New'],
+  ['ambiguous operation', 'operation did not stay New'],
+  ['changed profile', 'requested extrusion profile'],
+  ['added profile', 'requested extrusion profile'],
+  ['missing profile', 'requested extrusion profile'],
+])('prevents extrusion on %s despite an otherwise correct part and volume', async (fault, reason) => {
+  const { window, api, log } = cylinderPage(code);
+  const doc = window.document;
+  try {
+    doc.addEventListener('click', (event) => {
+      const row = event.target.closest('.os-list-item');
+      if (fault === 'missed sketch' && row?.querySelector('.os-list-item-name')?.textContent === 'Axle profile') {
+        row.classList.remove('selected');
+      }
+    });
+    doc.addEventListener('change', (event) => {
+      if (!event.target.matches('.os-param-number')) return;
+      const [newOption, addOption] = doc.querySelectorAll('.option');
+      const profile = doc.querySelector('.os-param-selection-list-entry');
+      if (fault === 'changed operation') newOption.classList.remove('os-active');
+      if (fault.includes('operation')) addOption.classList.add('os-active');
+      if (fault === 'changed profile') profile.textContent = 'Faces of Axle profile 2';
+      if (fault === 'added profile') profile.after(profile.cloneNode(true));
+      if (fault === 'missing profile') profile.remove();
+    });
+    const result = await api.runPlan(plan);
+    expect(log.errors).toEqual([]);
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain(reason);
+    expect(log.confirms).toEqual(['Sketch 2']);
+    expect(result.after.parts).toEqual(['Part 1']);
+    expect(api.openDialog()).toBeFalsy();
+    if (fault === 'missed sketch') expect(log.extruded).toBeUndefined();
+    else expect(result.last.cancelled).toBe(true);
+  } finally {
+    window.close();
+  }
+});
+
+it('refuses a scoped Remove if the scope changes after picking', async () => {
+  const { window, api, log } = cylinderPage(code);
+  const doc = window.document;
+  try {
+    doc.addEventListener('click', (event) => {
+      if (!event.target.getAttribute('data-bs-original-title')?.startsWith('Extrude (')) return;
+      const dialog = doc.querySelector('.feature-dialog');
+      dialog.querySelector('.option').textContent = 'Remove';
+      dialog.insertAdjacentHTML('beforeend', '<div class="os-parameter-list-item">' +
+        '<label class="os-param-query-list-label">Merge scope</label>' +
+        '<div class="os-param-selection-list os-param-query-list-focus">' +
+        '<span class="os-param-selection-list-entry">Part 1</span></div></div>');
+    });
+    const timer = window.setTimeout;
+    window.setTimeout = (fn, ms) => {
+      if (ms === 1200) doc.querySelector('.os-param-query-list-focus span').textContent = 'Part 2';
+      timer(fn, ms);
+    };
+    const result = await api.extrude({ sketch: 'Sketch 1', depth: 10, operation: 'Remove', scope: 'Part 1' });
+    expect(log.errors).toEqual([]);
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain('merge scope changed');
+    expect(log.confirms).toEqual([]);
+    expect(api.openDialog()).toBeFalsy();
+  } finally {
+    window.close();
+  }
+});
