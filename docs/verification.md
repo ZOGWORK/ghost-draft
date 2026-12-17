@@ -42,6 +42,9 @@ No action changes verification status based on this test.
 
 ## Modelling actions
 
+The 0.12.2 parameter and option disambiguation checks are **unverified** live.
+Inspect repeated field names and unlabelled choice groups before retrying a rejected fill.
+
 The 0.12.1 standalone action lock and pre-existing dialog checks are **unverified** live.
 Synthetic tests check that no input is sent when a sketch or feature dialog is already open.
 

@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.12.2
+
+- Refuse ambiguous parameter labels and options. Only resolve a missing choice label against one unlabelled group.
+
 ## 0.12.1
 
 - Protect open feature dialogs and refuse overlapping standalone actions or bundle replacement while one is running.

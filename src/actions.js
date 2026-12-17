@@ -217,16 +217,33 @@ function createActions(doc, win, SEL, reader) {
     const d = openDialog();
     if (!d) throw new Error('No feature dialog is open');
     const wanted = [].concat(label);
-    const l = Array.from(d.querySelectorAll(SEL.dialogLabel)).find((e) =>
-      wanted.some((w) => (w instanceof RegExp ? w.test(reader.text(e)) : reader.text(e) === w)),
-    );
-    if (l) return l.closest(SEL.dialogParamItem) || l.parentElement;
-    // A drop-down has no label element: its name is an attribute on the select (Plane type, End type)
-    const named = Array.from(d.querySelectorAll('[' + SEL.listLabelAttr + ']')).find((e) =>
-      wanted.some((w) => (w instanceof RegExp ? w.test(e.getAttribute(SEL.listLabelAttr)) : e.getAttribute(SEL.listLabelAttr) === w)),
-    );
-    if (named) return named.closest(SEL.dialogParamItem) || named.parentElement;
-    throw new Error('No field labelled ' + wanted.join(' / ') + ' in the open dialog');
+    // Clone stateful predicates once so a successful match cannot hide a duplicate.
+    const tests = wanted.map((w) => {
+      if (!(w instanceof RegExp)) return (text) => w === text;
+      const pattern = new RegExp(w.source, w.flags);
+      return (text) => {
+        pattern.lastIndex = 0;
+        return pattern.test(text);
+      };
+    });
+    const matches = new Set();
+    function collect(el, text) {
+      const row = el.closest(SEL.dialogParamItem) || el.parentElement;
+      if (visible(row) && tests.some((test) => test(text))) matches.add(row);
+    }
+    for (const el of d.querySelectorAll(SEL.dialogLabel)) collect(el, reader.text(el));
+    for (const el of d.querySelectorAll('[' + SEL.listLabelAttr + ']')) collect(el, el.getAttribute(SEL.listLabelAttr));
+    if (matches.size > 1) throw new Error('Multiple visible fields labelled ' + wanted.join(' / '));
+    if (matches.size === 1) return matches.values().next().value;
+    throw new MissingField('No field labelled ' + wanted.join(' / ') + ' in the open dialog');
+  }
+
+  class MissingField extends Error {}
+
+  function uniqueOption(options, value) {
+    const matches = Array.from(options).filter((o) => visible(o) && reader.text(o) === value);
+    if (matches.length > 1) throw new Error('Multiple visible options named "' + value + '"');
+    return matches[0];
   }
 
   function viewport() {
@@ -1155,7 +1172,7 @@ function createActions(doc, win, SEL, reader) {
     if (item.querySelector(SEL.selectionList)) return 'selection';
     if (item.querySelector(SEL.numberField)) return 'number';
     if (item.querySelector(SEL.checkboxInput)) return 'checkbox';
-    if (item.querySelector(SEL.paramTabs)) return 'choice';
+    if (item.matches(SEL.paramTabs) || item.querySelector(SEL.paramTabs)) return 'choice';
     if (item.querySelector(SEL.selectToggle)) return 'list';
     return 'other';
   }
@@ -1242,12 +1259,15 @@ function createActions(doc, win, SEL, reader) {
     try {
       return dialogParam(label);
     } catch (missing) {
-      // Choice rows (New / Add / Remove) have no label: find the row that offers the value instead.
-      const d = openDialog();
-      const item = d && Array.from(d.querySelectorAll(SEL.paramTabs)).find((t) =>
-        Array.from(t.querySelectorAll(SEL.paramOption)).some((o) => reader.text(o) === value),
-      );
-      if (item) return item.closest(SEL.dialogParamItem) || item;
+      if (!(missing instanceof MissingField)) throw missing;
+      // Only a genuinely missing label may fall back to one unlabelled option group.
+      const groups = Array.from(openDialog().querySelectorAll(SEL.paramTabs)).filter((group) => {
+        const row = group.closest(SEL.dialogParamItem);
+        if (!visible(group) || (row && row.querySelector(SEL.dialogLabel))) return false;
+        return !!uniqueOption(group.querySelectorAll(SEL.paramOption), value);
+      });
+      if (groups.length > 1) throw new Error('Multiple choice groups offer "' + value + '"');
+      if (groups.length) return groups[0];
       throw missing;
     }
   }
@@ -1262,7 +1282,7 @@ function createActions(doc, win, SEL, reader) {
     if (kind === 'list') actual = reader.text(item.querySelector(SEL.selectValue));
     if (kind === 'choice') {
       const active = Array.from(item.querySelectorAll(SEL.paramOption))
-        .filter((o) => o.classList.contains(SEL.activeOptionClass));
+        .filter((o) => visible(o) && o.classList.contains(SEL.activeOptionClass));
       if (active.length === 1) actual = reader.text(active[0]);
     }
     if (actual !== value) throw new Error('Field "' + label + '" did not retain ' + value + ' (saw ' + actual + ')');
@@ -1289,7 +1309,7 @@ function createActions(doc, win, SEL, reader) {
       return checkControl(label, value, kind);
     }
     if (kind === 'choice') {
-      const option = Array.from(item.querySelectorAll(SEL.paramOption)).find((o) => reader.text(o) === value);
+      const option = uniqueOption(item.querySelectorAll(SEL.paramOption), value);
       if (!option) throw new Error('No option "' + value + '" in ' + label);
       press(option);
       await sleep(500);
@@ -1298,7 +1318,7 @@ function createActions(doc, win, SEL, reader) {
     if (kind === 'list') {
       press(item.querySelector(SEL.selectToggle));
       const option = await waitFor(() =>
-        Array.from(doc.querySelectorAll(SEL.selectOption)).find((o) => visible(o) && reader.text(o) === value),
+        uniqueOption(doc.querySelectorAll(SEL.selectOption), value),
       3000);
       if (!option) throw new Error('No choice "' + value + '" in the ' + label + ' list');
       press(option);

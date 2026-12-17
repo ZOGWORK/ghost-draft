@@ -580,3 +580,58 @@ describe('standalone action ownership', () => {
     expect(later.reason).toMatch(/already exists/);
   });
 });
+
+describe('ambiguous dialog controls', () => {
+  it('rejects duplicate fields even if an unlabelled option matches the submitted value', async () => {
+    const { doc, gd } = setup(dialogHtml);
+    const field = gd.dialogParam('Radius');
+    field.after(field.cloneNode(true));
+    const click = vi.fn();
+    doc.addEventListener('click', click);
+    await expect(gd.fill('Radius', 'Edge')).rejects.toThrow(/Multiple visible fields/);
+    const re = /^Radius$/g;
+    re.lastIndex = 2;
+    expect(() => gd.dialogParam(re)).toThrow(/Multiple visible fields/);
+    expect(re.lastIndex).toBe(2);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('deduplicates equivalent labels on one row and excludes a hidden second row', () => {
+    const { gd } = setup(dialogHtml);
+    const field = gd.dialogParam('Radius');
+    field.querySelector('input').setAttribute('data-display-tooltip', 'Radius');
+    const copy = field.cloneNode(true);
+    Object.defineProperty(copy, 'offsetParent', { get: () => null });
+    field.after(copy);
+    expect(gd.dialogParam(['Radius', /^Rad/])).toBe(field);
+  });
+
+  it('rejects competing option groups and duplicate options before pressing either one', async () => {
+    const { doc, gd } = setup(dialogHtml);
+    const group = doc.querySelector(SEL.paramTabs);
+    const extra = group.cloneNode(true);
+    gd.openDialog().append(extra);
+    const click = vi.fn();
+    doc.addEventListener('click', click);
+    await expect(gd.fill('type', 'Edge')).rejects.toThrow(/Multiple choice groups/);
+    extra.remove();
+    group.append(group.firstElementChild.cloneNode(true));
+    await expect(gd.fill('type', 'Edge')).rejects.toThrow(/Multiple visible options/);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('does not substitute a separately labelled option group for a misspelled label', async () => {
+    const { doc, gd } = setup(dialogHtml);
+    doc.querySelector(SEL.dialogParamItem).insertAdjacentHTML('afterbegin', '<span class="os-param-label">Style</span>');
+    await expect(gd.fill('typo', 'Edge')).rejects.toThrow(/No field labelled/);
+  });
+
+  it('fills an unlabelled option group outside a parameter row', async () => {
+    const { doc, gd, window } = setup('<div class="feature-dialog"><div class="os-param-tabs">' +
+      '<div class="option">New</div></div></div>');
+    window.setTimeout = (fn) => fn();
+    const option = doc.querySelector(SEL.paramOption);
+    option.onclick = () => option.classList.add(SEL.activeOptionClass);
+    expect(await gd.fill('operation', 'New')).toBe('New');
+  });
+});
