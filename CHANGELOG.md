@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.6.0
+
+- Calculate star and ring engravings on a sphere, including clearance checks and volume bounds. Planning only.
+
 ## 0.5.0
 
 - Preview and run named block, cylinder and tube plans with sketch, tab and volume checks. Unverified live.

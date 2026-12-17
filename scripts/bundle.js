@@ -6,7 +6,7 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const pkg = require(path.join(root, 'package.json'));
 const parts = ['src/selectors.js', 'src/reader.js'].concat(
-  fs.existsSync(path.join(root, 'src/actions.js')) ? ['src/actions.js', 'src/plans.js'] : [],
+  fs.existsSync(path.join(root, 'src/actions.js')) ? ['src/actions.js', 'src/plans.js', 'src/pattern.js'] : [],
 );
 
 // The bundle is pasted into the page by an agent, so keep it small: drop the Node export line, block
@@ -29,6 +29,7 @@ ${body}
   var api = createReader(document, GD_SELECTORS);
   if (typeof createActions === 'function') Object.assign(api, createActions(document, window, GD_SELECTORS, api));
   Object.assign(api, createPlans(api, GD_SELECTORS));
+  api.spherePattern = spherePattern;
   api.version = ${JSON.stringify(pkg.version)};
   window.GhostDraft = api;
 })();

@@ -51,6 +51,24 @@ await GhostDraft.feature('Boolean', { operation: 'Subtract', Tools: 'Part 2', Ta
 // { ok: true, made: ['Boolean 2'], partsBefore: 9, partsAfter: 8 }   target volume 2806.89 → 1986.15 mm³ (1986.1 expected)
 ```
 
+## Planning a patterned sphere
+
+This offline calculator produces millimeter geometry only. It does not create a part.
+For example, plan eight identical star pockets with a circular groove around each.
+
+```js
+GhostDraft.spherePattern({ radius: 25, count: 8, depth: 1, ringOuter: 6,
+  ringInner: 5, starOuter: 4, starInner: 2, points: 5 });
+```
+
+The intended construction is a semicircle closed by its diameter and revolved about that
+diameter. Place a tangent plane at the first equatorial center. Sketch the closed star and
+two concentric circles, cutting only the star interior and annulus inward to a flat floor.
+Pattern that cut about the sphere's polar axis with equal spacing over one revolution.
+Returned local axes use positive Y up. Convert to the current view before viewport picks.
+The volume interval is a coarse sanity check. A value inside it cannot prove the pattern.
+Constraint creation, face selection and live pattern verification are still needed.
+
 ## Why it exists
 
 - **API allowances run out.** Education and free Onshape plans have a yearly API budget. Once it is spent,
