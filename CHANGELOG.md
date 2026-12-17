@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.11.2
+
+- Check the selected part before and during measurement. Refuse stale panels and ambiguous volume readings.
+
 ## 0.11.1
 
 - Stop before a new feature, edit, sketch or mass measurement when a previous selection cannot be cleared.

@@ -42,6 +42,10 @@ No action changes verification status based on this test.
 
 ## Modelling actions
 
+The 0.11.2 massProperties target and panel checks are **unverified** live. Confirm the
+part row remains selected while the mass panel opens, including with a virtualized tree.
+A missing selection now stops the measurement instead of accepting an unscoped volume.
+
 The 0.11.1 selection preflight is **unverified** live. A stuck row or selection readout now
 returns selectionBlocked before starting a sketch, solid feature, edit or measurement.
 Inspect the active tool and selection before retrying. A blocked mass check is never retried automatically.

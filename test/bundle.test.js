@@ -70,3 +70,89 @@ it.each([
     window.close();
   }
 });
+
+it.each([
+  ['ignored pick', 'sole selected row'],
+  ['extra selected row', 'sole selected row'],
+  ['changed target', 'changed during measurement'],
+  ['duplicate readings', 'Multiple volumes'],
+  ['stuck panel', 'Could not close'],
+  ['missing panel', 'did not open'],
+])('rejects a plausible mass reading with %s and never repeats the pick', async (fault, reason) => {
+  const { window, api, log } = cylinderPage(code);
+  const doc = window.document;
+  const trigger = doc.querySelector('[data-bs-original-title="Display mass and section properties"]');
+  let opens = 0;
+  let picks = 0;
+  try {
+    doc.addEventListener('click', (e) => {
+      const row = e.target.closest('.os-list-item');
+      if (row?.querySelector('.os-list-item-name')?.textContent !== 'Part 2') return;
+      picks++;
+      if (fault === 'ignored pick') row.classList.remove('selected');
+      if (fault === 'extra selected row') row.previousElementSibling.classList.add('selected');
+    });
+    if (fault === 'missing panel') trigger.onclick = null;
+    trigger.addEventListener('click', () => {
+      opens++;
+      const panel = doc.querySelector('.mass-property-dialog');
+      if (fault === 'changed target') {
+        const row = doc.querySelector('.os-list-item.selected');
+        row.classList.remove('selected');
+        row.previousElementSibling.classList.add('selected');
+      }
+      if (fault === 'duplicate readings') panel.append(panel.querySelector('input').cloneNode());
+      if (fault === 'stuck panel') panel.querySelector('button').onclick = null;
+    });
+    const result = await api.runPlan(plan);
+    expect(log.errors).toEqual([]);
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain(reason);
+    expect(result.failed.action).toBe('massProperties');
+    expect(result.completed).toEqual([]);
+    expect(result.last.volume).toBeUndefined();
+    expect(picks).toBe(1);
+    expect(opens).toBe(reason === 'sole selected row' ? 0 : 1);
+  } finally {
+    window.close();
+  }
+});
+
+it('retries an empty reading once with a fresh panel and the same selected part', async () => {
+  const { window, api, log } = cylinderPage(code);
+  const doc = window.document;
+  let opens = 0;
+  try {
+    doc.querySelector('[data-bs-original-title="Display mass and section properties"]').addEventListener('click', () => {
+      if (++opens === 1) doc.querySelector('.mass-property-dialog input').remove();
+    });
+    const result = await api.runPlan(plan);
+    expect(log.errors).toEqual([]);
+    expect(result.ok, result.reason).toBe(true);
+    expect(log.measured).toEqual(['Part 2']);
+    expect(opens).toBe(2);
+    expect(doc.querySelector('.mass-property-dialog')).toBeNull();
+  } finally {
+    window.close();
+  }
+});
+
+it('refuses an old panel that cannot close and never treats a feature as a part', async () => {
+  const { window, api, log } = cylinderPage(code);
+  try {
+    const doc = window.document;
+    doc.body.insertAdjacentHTML('beforeend', '<div class="mass-property-dialog">' +
+      '<button class="ns-dialog-button-cancel"></button><input data-automation-tooltip-text="Volume: 785.39816 mm3"></div>');
+    const stale = await api.massProperties('Part 1');
+    expect(stale.ok).toBe(false);
+    expect(stale.reason).toContain('Could not close');
+    doc.querySelector('.mass-property-dialog').remove();
+    const wrong = await api.massProperties('Sketch 1');
+    expect(wrong.ok).toBe(false);
+    expect(wrong.reason).toContain('not a rendered part');
+    expect(log.measured).toEqual([]);
+    expect(doc.querySelector('.os-list-item.selected')).toBeNull();
+  } finally {
+    window.close();
+  }
+});

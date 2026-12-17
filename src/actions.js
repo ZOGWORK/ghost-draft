@@ -1369,37 +1369,60 @@ function createActions(doc, win, SEL, reader) {
    * it from the measured set).
    */
   async function massProperties(part) {
-    // The first read right after a feature regenerates can come back empty, so try twice.
+    // Only a missing reading after regeneration merits another attempt.
     const first = await readMassProperties(part);
-    return first.ok || first.selectionBlocked ? first : readMassProperties(part);
+    return first.retryable ? readMassProperties(part) : first;
   }
 
   async function readMassProperties(part) {
-    const dlg = () => doc.querySelector(SEL.massDialog);
-    const shown = () => visible(dlg());
+    const panels = () => Array.from(doc.querySelectorAll(SEL.massDialog)).filter(visible);
+    const blocked = (reason) => ({ ok: false, part, reason, selectionBlocked: true });
     const close = async () => {
-      if (!shown()) return;
-      press(dlg().querySelector(SEL.dialogCancel));
-      await waitFor(() => !shown(), 3000);
+      const open = panels();
+      if (!open.length) return true;
+      if (open.length !== 1) return false;
+      const button = open[0].querySelector(SEL.dialogCancel);
+      if (!button) return false;
+      press(button);
+      return waitFor(() => panels().length === 0, 3000);
     };
-    await close();
-    // Only this part may be selected: other selected parts would be measured together with it
+    const panelError = () => ({ ok: false, part, reason: 'Could not close the mass properties panel' });
+    if (!(await close())) return panelError();
     if (!(await clearSelection())) return { ...selectionFailure(), part };
-    press(await revealRow(part));
+    const target = await revealRow(part);
+    if (!reader.parts().includes(part)) return blocked('Requested row is not a rendered part');
+    press(target);
     await sleep(300);
+    // Never trust the requested name alone. Re-read the current row after a render.
+    const selectedTarget = () => {
+      const selected = doc.querySelectorAll(SEL.listItem + '.' + SEL.selectedClass);
+      if (selected.length !== 1) return false;
+      const row = selected[0];
+      const heading = doc.querySelector(SEL.listItem + '.' + SEL.partsHeadingClass);
+      return !!heading && !!(heading.compareDocumentPosition(row) & win.Node.DOCUMENT_POSITION_FOLLOWING) &&
+        reader.text(row.querySelector(SEL.listItemName)) === part;
+    };
+    if (!selectedTarget()) return blocked('Requested part is not the sole selected row');
     press(byTooltip(SEL.massPropertiesTooltip));
-    await waitFor(shown, 5000);
+    if (!(await waitFor(() => panels().length, 5000))) {
+      return { ok: false, part, reason: 'Mass properties panel did not open' };
+    }
     const read = await waitFor(() => {
-      if (!shown()) return null;
+      const open = panels();
+      if (open.length !== 1) return blocked('Expected one mass properties panel');
+      if (!selectedTarget()) return blocked('Selected part changed during measurement');
       const out = {};
-      for (const e of dlg().querySelectorAll('[' + SEL.automationText + ']')) {
-        const m = /^(Volume|Surface area|Mass):\s*(.*\S)\s*$/.exec(e.getAttribute(SEL.automationText));
-        if (m) out[m[1] === 'Surface area' ? 'area' : m[1].toLowerCase()] = m[2];
+      for (const e of open[0].querySelectorAll('[' + SEL.automationText + ']')) {
+        const m = SEL.massValuePattern.exec(e.getAttribute(SEL.automationText));
+        if (!m) continue;
+        const key = SEL.massKeys[m[1]];
+        if (key === 'volume' && out.volume) return blocked('Multiple volumes shown');
+        out[key] = m[2];
       }
-      return out.volume ? out : null;
+      return out.volume ? { ok: true, part, ...out } : null;
     }, 10000);
-    await close();
-    return read ? Object.assign({ ok: true, part }, read) : { ok: false, part, reason: 'No volume shown' };
+    if (!(await close())) return panelError();
+    return read || { ok: false, part, reason: 'No volume shown', retryable: true };
   }
 
   /** Parse "7999.999 mm³" into a number in the unit shown. */

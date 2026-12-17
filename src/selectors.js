@@ -87,6 +87,8 @@ var GD_SELECTORS = {
   // Right-side panels
   massPropertiesTooltip: 'Display mass and section properties',
   massDialog: '.mass-property-dialog',
+  massValuePattern: /^(Volume|Surface area|Mass):\s*(.*\S)\s*$/,
+  massKeys: { Volume: 'volume', 'Surface area': 'area', Mass: 'mass' },
   // Feature dialog extras (seen 1.224.1000707): the direction arrow beside the end type, and the info
   // bubble Onshape shows while previewing, e.g. "Selected tools and targets do not intersect."
   flipDirectionIcon: '#svg-icon-flip-direction',
