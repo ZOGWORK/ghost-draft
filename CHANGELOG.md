@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.13.0
+
+- Check revolve sketch selection and axis picks. Support an optional exact axis label and explicit New operation with a single-part count check.
+
 ## 0.12.3
 
 - Validate generic viewport picks, optionally check the expected entry name, and recheck selection lists before confirmation.

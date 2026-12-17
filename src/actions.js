@@ -958,6 +958,17 @@ function createActions(doc, win, SEL, reader) {
     await sleep(1200);
   }
 
+  async function selectSketch(sketch) {
+    press(await revealRow(sketch));
+    await sleep(300);
+    const selected = doc.querySelectorAll(SEL.listItem + '.' + SEL.selectedClass);
+    if (selected.length !== 1 || !selected[0].classList.contains(SEL.userFeatureClass) ||
+        reader.text(selected[0].querySelector(SEL.listItemName)) !== sketch) {
+      return { ok: false, reason: 'Expected only the requested sketch to be selected', selectionBlocked: true };
+    }
+    return null;
+  }
+
   function checkExtrusion(sketch, operation, scopePicked) {
     const dialog = openDialog();
     if (!dialog) throw new Error('Extrude dialog closed during preview');
@@ -999,13 +1010,8 @@ function createActions(doc, win, SEL, reader) {
     const before = mark();
     const partsBefore = reader.partCount();
     const seen = noticeMark();
-    press(await revealRow(sketch));
-    await sleep(300);
-    const selected = doc.querySelectorAll(SEL.listItem + '.' + SEL.selectedClass);
-    if (selected.length !== 1 || !selected[0].classList.contains(SEL.userFeatureClass) ||
-        reader.text(selected[0].querySelector(SEL.listItemName)) !== sketch) {
-      return { ok: false, reason: 'Expected only the requested sketch to be selected', selectionBlocked: true };
-    }
+    const blocked = await selectSketch(sketch);
+    if (blocked) return blocked;
     await activate(SEL.tools.extrude);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Extrude dialog did not open' };
     await sleep(500);
@@ -1042,20 +1048,30 @@ function createActions(doc, win, SEL, reader) {
    * Revolve a sketch a full turn about an axis picked in the viewport (px from centre), for example a
    * construction line drawn in the same sketch. Onshape's default revolve type is a full turn.
    */
-  async function revolve({ sketch, axisAt }) {
+  async function revolve({ sketch, axisAt, axisLabel, operation }) {
+    if (operation !== undefined && operation !== SEL.operations.newSolid) {
+      return { ok: false, reason: 'Only a new solid can be explicitly requested for revolve' };
+    }
+    if (!Array.isArray(axisAt) || axisAt.length !== 2 || !Number.isFinite(axisAt[0]) || !Number.isFinite(axisAt[1]) ||
+        (axisLabel !== undefined && (typeof axisLabel !== 'string' || !axisLabel.trim()))) {
+      return { ok: false, reason: 'Expected a finite revolve axis point and optional nonempty axis label' };
+    }
+    const point = { at: axisAt.slice(), expect: axisLabel };
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
-    press(await revealRow(sketch));
-    await sleep(300);
+    const partsBefore = reader.partCount();
+    if (operation && !Number.isInteger(partsBefore)) return { ok: false, reason: 'Cannot verify starting part count' };
+    const blocked = await selectSketch(sketch);
+    if (blocked) return blocked;
     await activate(SEL.tools.revolve);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Revolve dialog did not open' };
-    const axis = dialogParam(SEL.labels.revolveAxis);
-    press(axis.querySelector(SEL.selectionList) || axis);
-    await sleep(300);
-    await pressCanvas(viewport(), axisAt[0], axisAt[1]);
-    const axisPicked = entries(axis);
+    if (operation) await chooseOption(operation);
+    const axisPicked = await fill(SEL.labels.revolveAxis, point);
+    await sleep(400);
+    checkControl(SEL.labels.revolveAxis, axisPicked, 'selection');
+    if (operation) checkControl('operation', operation, 'choice');
     await confirmDialog();
-    return settle(before, 'Revolve', { axisPicked });
+    return settle(before, SEL.tools.revolve, { axisPicked }, operation ? (b, a) => a === b + 1 : null, partsBefore);
   }
 
   /** Mirror parts about a plane, both picked from the lists by name. */

@@ -253,3 +253,132 @@ it('prevents reinjection and a second dispatch during an independent action', as
     window.close();
   }
 });
+
+// Synthetic Revolve responses. The bundle still performs all selections and tree reads.
+function revolvePage(fault) {
+  const page = cylinderPage(code);
+  const { window, log } = page;
+  const doc = window.document;
+  const one = (s) => doc.querySelector(s);
+  const tool = one('[data-bs-original-title^="Revolve"]');
+  const canvas = one('canvas');
+  if (fault === 'missed sketch') {
+    doc.addEventListener('click', (e) => e.target.closest('.os-list-item')?.classList.remove('selected'));
+  }
+  tool.onclick = () => {
+    log.revolveOpened = true;
+    doc.body.insertAdjacentHTML('beforeend', '<div class="feature-dialog">' +
+      '<div class="os-param-tabs"><div class="option">New</div><div class="option os-active">Add</div></div>' +
+      '<div class="os-parameter-list-item"><label class="os-param-query-list-label">Revolve axis</label>' +
+      '<div class="os-param-selection-list"></div></div>' +
+      '<button class="ns-dialog-button-ok"></button><button class="ns-dialog-button-cancel"></button></div>');
+    const list = one('.os-param-selection-list');
+    list.onclick = () => { if (fault !== 'focus') list.classList.add('os-param-query-list-focus'); };
+    one('.option').onclick = () => {
+      one('.os-active').classList.remove('os-active');
+      one('.option').classList.add('os-active');
+    };
+    one('.ns-dialog-button-cancel').onclick = () => one('.feature-dialog').remove();
+    one('.ns-dialog-button-ok').onclick = () => {
+      log.confirms.push('Revolve');
+      one('.feature-dialog').remove();
+      one('.ns-rollbackbar-holder').insertAdjacentHTML('beforebegin',
+        '<div class="os-list-item ns-user-feature"><span class="os-list-item-name">Revolve 1</span></div>');
+      one('.features-title').textContent = 'Features (8)';
+      if (fault !== 'no new part') {
+        one('.os-parts-heading-item .os-list-item-name').textContent = 'Parts (2)';
+        one('.os-parts-heading-item').insertAdjacentHTML('afterend',
+          '<div class="os-list-item"><span class="os-list-item-name">Part 2</span></div>');
+      }
+    };
+    canvas.addEventListener('click', () => {
+      if (fault === 'missed axis') return;
+      const entry = doc.createElement('div');
+      entry.className = 'os-param-selection-list-entry';
+      entry.textContent = fault === 'wrong axis' ? 'Other line' : 'Line of Sketch 1';
+      list.append(entry);
+      if (fault === 'two axes') list.append(entry.cloneNode(true));
+      if (fault === 'reset operation') one('.os-active').classList.remove('os-active');
+      if (fault === 'reset axis') {
+        const original = window.setTimeout;
+        window.setTimeout = (fn, ms) => {
+          if (ms === 400) entry.textContent = 'Other line';
+          original(fn, ms);
+        };
+      }
+    });
+  };
+  return page;
+}
+
+const revolveInput = { sketch: 'Sketch 1', axisAt: [0, -50], axisLabel: 'Line of Sketch 1', operation: 'New' };
+
+it('projects a sphere axis pick and checks the new revolve feature and part count', async () => {
+  const { api, log, window } = revolvePage();
+  try {
+    const blank = api.sphereProfile({ radius: 25 });
+    const { picks } = api.projectPicks({ viewport: [800, 400], references: [
+      { mm: [0, 0], px: [0, 0] }, { mm: [25, 0], px: [100, 0] }, { mm: [0, 25], px: [0, -100] },
+    ], targets: [blank.axis.pick] });
+    const result = await api.revolve({ ...revolveInput, axisAt: picks[0] });
+    expect(log.errors).toEqual([]);
+    expect(result).toMatchObject({ ok: true, made: ['Revolve 1'], axisPicked: ['Line of Sketch 1'],
+      partsBefore: 1, partsAfter: 2 });
+    expect(log.picks).toEqual([['Revolve', 420, 190]]);
+    expect(log.confirms).toEqual(['Revolve']);
+  } finally {
+    window.close();
+  }
+});
+
+it.each(['missed sketch', 'focus', 'missed axis', 'wrong axis', 'two axes', 'reset operation', 'reset axis'])(
+  'does not confirm a revolve on %s', async (fault) => {
+    const { api, log, window } = revolvePage(fault);
+    try {
+      const result = await api.revolve(revolveInput);
+      expect(log.errors).toEqual([]);
+      expect(result.ok).toBe(false);
+      expect(log.confirms).toEqual([]);
+      expect(api.openDialog()).toBeFalsy();
+      if (fault === 'missed sketch') expect(log.revolveOpened).toBeUndefined();
+      else expect(result.cancelled).toBe(true);
+    } finally {
+      window.close();
+    }
+  });
+
+it('does not report success when a New revolve commits without an extra part', async () => {
+  const { api, log, window } = revolvePage('no new part');
+  try {
+    const result = await api.revolve(revolveInput);
+    expect(result).toMatchObject({ ok: false, made: ['Revolve 1'], partsBefore: 1, partsAfter: 1 });
+    expect(log.confirms).toEqual(['Revolve']);
+  } finally {
+    window.close();
+  }
+});
+
+it('rejects unsupported revolve options and malformed picks before any input', async () => {
+  const { api, log, window } = revolvePage();
+  try {
+    for (const patch of [{ operation: 'Remove' }, { axisLabel: '' }, { axisAt: [NaN, 0] }]) {
+      expect((await api.revolve({ ...revolveInput, ...patch })).ok).toBe(false);
+    }
+    expect(log.revolveOpened).toBeUndefined();
+    expect(window.document.querySelector('.selected')).toBeNull();
+  } finally {
+    window.close();
+  }
+});
+
+it('preserves the original revolve call when no operation or axis label was supplied', async () => {
+  const { api, log, window } = revolvePage('no new part');
+  try {
+    const result = await api.revolve({ sketch: 'Sketch 1', axisAt: [10, 20] });
+    expect(result).toMatchObject({ ok: true, made: ['Revolve 1'], axisPicked: ['Line of Sketch 1'] });
+    expect(log.picks).toEqual([['Revolve', 430, 260]]);
+    expect(log.errors).toEqual([]);
+  } finally {
+    window.close();
+  }
+});

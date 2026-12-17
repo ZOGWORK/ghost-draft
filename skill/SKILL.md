@@ -77,7 +77,7 @@ part count changed the way the operation should.
 | `sketchState()` | `'defined'`, `'underdefined'` or `'error: …'` for the open sketch. |
 | `closeSketch()` | Confirms the sketch; `made[0]` is its name. |
 | `extrude({ sketch, depth, operation, scope, flip })` | `operation`: New, Add, Remove, Intersect. `scope`: part(s) a Remove/Add/Intersect acts on. Flips by itself when Onshape says the cut misses. |
-| `revolve({ sketch, axisAt })` | `axisAt`: viewport point on a sketch line to use as the axis. |
+| `revolve({ sketch, axisAt, axisLabel, operation })` | Pick a line at a viewport offset. Optional `axisLabel` requires the exact observed selection text. For a separate solid use `operation: 'New'` to require exactly one additional part. New checks unverified live. |
 | `fillet({ edgesAt, radius })` | `edgesAt`: viewport points on the edges. |
 | `shell({ parts, thickness })`, `shell({ faceAt, thickness })` | Hollow whole parts, or remove the face under a viewport point (open shell). |
 | `split({ parts, plane })`, `boolean({ parts, operation, targets })`, `mirror({ parts, plane })` | Union, split and mirror verified. Subtract and intersect are verified through `feature('Boolean', { operation: 'Subtract' | 'Intersect', Tools, Targets })`. |

@@ -42,6 +42,10 @@ No action changes verification status based on this test.
 
 ## Modelling actions
 
+The 0.13.0 revolve axis and optional New checks are **unverified** live. The earlier
+revolve evidence covers the original action only. Confirm the focus marker, selected
+axis text, operation controls and part count in an approved document.
+
 The 0.12.3 generic selection checks in fill and feature are **unverified** live.
 Some tools may group multiple entities into one entry. Such a pick will stop for inspection.
 
