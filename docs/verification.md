@@ -16,6 +16,39 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Placing sketch geometry (0.18.0)
+
+**Verified live 2026-12-17** in the "Ghost Draft" Part Studio. Each sketch was cancelled afterwards.
+
+| Plane | Shape | Placement used | Read back | State |
+| --- | --- | --- | --- | --- |
+| Top | 20 × 10 rectangle at (−40, 25) | 30 mm, 20 mm | corner (−50, 20) | defined |
+| Top | Ø12 circle at (35, −25) | 35 mm, 25 mm | centre (35, −25) | defined |
+| Top | Ø8 circle at (0, 30) | Vertical, 30 mm | centre (0, 30) | defined |
+| Front | 20 × 10 rectangle at (−40, −25), Tube D on the Origin | Right plane 30 mm, Top plane 20 mm | corner (−50, −30) | defined |
+| Front | 20 × 10 rectangle at (40, 25) | Right, Top planes | corner (30, 20) | defined |
+| Front | 20 × 10 rectangle at (−30, 5) | Right plane, Coincident with Top | corner (−40, 0) | defined |
+| Front | Ø8 circle at (0, −30) | Coincident with Right, Top plane | centre (0, −30) | defined |
+| Right | 24 × 12 rectangle at (30, 18) | Front, Top planes | corner (18, 12) | defined |
+| Right | Ø10 circle at (−25, −15) | Front, Top planes | centre (−25, −15) | defined |
+
+The guide's example ran end to end on Top, offset away from existing parts. A 30 × 20 rectangle at
+(−40, −40) was placed (corner (−55, −50), defined) and extruded 5 mm New. A Ø8 circle at (−31, −36)
+was placed over that plate (centre read back, defined) and cut 5 mm (Remove, scope the plate). The
+plate measured **2748.67259 mm³**, expected 30·20·5 − π·4²·5 = 2748.673.
+
+What the live runs taught:
+
+- Feature-list rows are ignored as picks by the Dimension tool. Constraints accept them.
+- A press on the Origin can take a plane's edge-on line instead, which gave a 90° angle. Planes are
+  therefore pressed on their line 160 px out. They are drawn only as large as the model, and a press
+  598 px out missed.
+- A measured value can match by coincidence: an edge 20 mm long when the offset was 20 mm. Each
+  placement is therefore accepted only once the geometry reads back in place.
+- A corner drawn onto an existing part's vertex snapped to it.
+- A dimension label pressed onto other geometry is taken as a second entity, and no value box opens:
+  the circle over the plate. The label is now tried at the other diagonals or sides.
+
 ## Page reader
 
 **0.17.3, verified live 2026-12-17** in a new Part Studio ("Ghost Draft") with the Windows Chrome:

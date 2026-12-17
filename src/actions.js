@@ -101,7 +101,9 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /** Type a value into an Angular-bound input and commit it with Enter. */
-  async function setField(input, value) {
+  // enter: false commits by leaving the field instead. In a feature dialog Onshape can take Enter as
+  // OK and commit the whole dialog before the remaining fields are set (seen live with Transform).
+  async function setField(input, value, { enter = true } = {}) {
     checkTab();
     input.focus();
     const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set;
@@ -109,8 +111,14 @@ function createActions(doc, win, SEL, reader) {
     setter.call(input, value);
     dispatch(input, new win.Event('input', { bubbles: true }));
     dispatch(input, new win.Event('change', { bubbles: true }));
-    for (const t of ['keydown', 'keypress', 'keyup']) {
-      dispatch(input, new win.KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    if (enter) {
+      for (const t of ['keydown', 'keypress', 'keyup']) {
+        dispatch(input, new win.KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      }
+    } else {
+      checkTab();
+      input.blur();
+      dispatch(input, new win.FocusEvent('focusout', { bubbles: true }));
     }
     await sleep(600);
   }
@@ -250,7 +258,8 @@ function createActions(doc, win, SEL, reader) {
     const wanted = [].concat(label);
     // Clone stateful predicates once so a successful match cannot hide a duplicate.
     const tests = wanted.map((w) => {
-      if (!(w instanceof RegExp)) return (text) => w === text;
+      // Some number fields show their value inside the label ("X translation: 0 mm").
+      if (!(w instanceof RegExp)) return (text) => w === text || (typeof text === 'string' && text.startsWith(w + ': '));
       const pattern = new RegExp(w.source, w.flags);
       return (text) => {
         pattern.lastIndex = 0;
@@ -489,17 +498,25 @@ function createActions(doc, win, SEL, reader) {
     }
   }
 
+  // place may be one point or a list of candidates. A label press that lands on other geometry makes
+  // Onshape take it as a second entity and wait for a third press, so no value box opens (seen live:
+  // a circle's label at 45 degrees fell on a part's corner). Then the next candidate is tried.
   async function dimension(vp, at, place, value) {
-    await activate(SEL.sketchTools.dimension);
-    await pressCanvas(vp, at[0], at[1]);
-    await pressCanvas(vp, place[0], place[1]);
-    const box = await waitFor(() => {
-      const b = doc.querySelector(SEL.canvasValueBox);
-      return visible(b) ? b : null;
-    }, 3000);
-    if (!box) {
+    const places = Array.isArray(place[0]) ? place : [place];
+    let box = null;
+    for (const p of places) {
+      await activate(SEL.sketchTools.dimension);
+      await pressCanvas(vp, at[0], at[1]);
+      await pressCanvas(vp, p[0], p[1]);
+      box = await waitFor(() => {
+        const b = doc.querySelector(SEL.canvasValueBox);
+        return visible(b) ? b : null;
+      }, 3000);
+      if (box) break;
       key('Escape');
-      await sleep(200);
+      await sleep(300);
+    }
+    if (!box) {
       return { ok: false, value, reason: 'No value box opened: the press missed the geometry' };
     }
     const measured = box.value;
@@ -509,8 +526,19 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /** Screen scale of the current view, from a drawn length in px and Onshape's measured value in mm. */
+  // A measured length in mm, whatever unit the document shows ("1.078972 in" is 27.406 mm).
+  function mmOf(measured) {
+    try {
+      const q = scalar(String(measured));
+      if (q && (q.kind === 'length' || q.kind === 'unitless')) return q.amount;
+    } catch {
+      return NaN;
+    }
+    return NaN;
+  }
+
   function pxPerMm(px, measured) {
-    const mm = parseFloat(measured);
+    const mm = mmOf(measured);
     return mm > 0 ? px / mm : null;
   }
 
@@ -620,6 +648,134 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
+   * The open sketch's view, measured rather than assumed: a throwaway line is drawn between two screen
+   * points, Onshape's readout gives the model coordinates of its ends, and the line is undone. Returns
+   * the Origin's screen position and the signed px per mm along the plane's two axes, which are the
+   * plane's world axes in order: Top (X, Y), Front (X, Z), Right (Y, Z). Seen live on Top: 6.4 px/mm,
+   * origin 0.5 px from the canvas centre.
+   */
+  async function sketchFrame() {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    const vp = viewport();
+    const r = vp.el.getBoundingClientRect();
+    // Unequal spans across and up, so swapped axes cannot pass the uniform-scale check below.
+    const p = [-0.17 * r.width, 0.11 * r.height];
+    const q = [0.13 * r.width, -0.15 * r.height];
+    await activate(SEL.sketchTools.line);
+    await sleep(300);
+    await pressCanvas(vp, p[0], p[1]);
+    for (let i = 1; i <= 5; i++) move(vp, vp.cx + p[0] + ((q[0] - p[0]) * i) / 5, vp.cy + p[1] + ((q[1] - p[1]) * i) / 5);
+    await pressCanvas(vp, q[0], q[1]);
+    key('Escape');
+    await sleep(300);
+    const a = await pointAt(vp, p[0], p[1]);
+    const b = await pointAt(vp, q[0], q[1]);
+    // Undo only a line that is known to exist: with nothing drawn, Undo would remove the user's
+    // previous edit instead.
+    if (!a && !b) return { ok: false, reason: 'Could not read the calibration line; nothing was undone' };
+    await activate(SEL.tools.undo);
+    await sleep(900);
+    if ((await pointAt(vp, p[0], p[1])) || (await pointAt(vp, q[0], q[1]))) {
+      return { ok: false, reason: 'The calibration line was not undone' };
+    }
+    if (!a || !b) return { ok: false, reason: 'Could not read the calibration line' };
+    const moved = [0, 1, 2].filter((i) => Math.abs(b[i] - a[i]) > 1e-6);
+    if (moved.length !== 2) return { ok: false, reason: 'The sketch plane is not one of Top, Front or Right' };
+    const [hu, hv] = moved;
+    const sx = (q[0] - p[0]) / (b[hu] - a[hu]);
+    const sy = (q[1] - p[1]) / (b[hv] - a[hv]);
+    if (!(Math.abs(Math.abs(sx) - Math.abs(sy)) <= 0.02 * Math.abs(sx))) {
+      return { ok: false, reason: 'The view is not straight onto the sketch plane' };
+    }
+    const ox = p[0] - a[hu] * sx;
+    const oy = p[1] - a[hv] * sy;
+    return { ok: true, origin: [ox, oy], sx, sy, pxPerMm: Math.abs(sx), axes: [hu, hv], fixed: a[3 - hu - hv],
+      size: [r.width, r.height] };
+  }
+
+  const toPx = (frame, [u, v]) => [frame.origin[0] + u * frame.sx, frame.origin[1] + v * frame.sy];
+
+  function onCanvas(frame, pts, margin = 20) {
+    return pts.every(([x, y]) => Math.abs(x) < frame.size[0] / 2 - margin && Math.abs(y) < frame.size[1] / 2 - margin);
+  }
+
+  // Read a sketch point back and compare it with where it should be, in the plane's mm.
+  async function checkPoint(frame, uv) {
+    const vp = viewport();
+    const [x, y] = toPx(frame, uv);
+    const read = await pointAt(vp, x, y);
+    const got = read && [read[frame.axes[0]], read[frame.axes[1]]];
+    const ok = !!got && Math.abs(got[0] - uv[0]) <= 1e-3 && Math.abs(got[1] - uv[1]) <= 1e-3;
+    return { ok, expected: uv, read: got };
+  }
+
+  // True once the point that should be at uv reads exactly right along one axis (0 across, 1 up).
+  const landedAt = (frame, uv, which) => async () => {
+    const read = (await checkPoint(frame, uv)).read;
+    return !!read && Math.abs(read[which] - uv[which]) <= 1e-3;
+  };
+
+  // The default plane through the Origin across one of the sketch's axes: u = 0 or v = 0.
+  const zeroPlane = (frame, which) => SEL.planes[[2, 1, 0][frame.axes[which]]];
+
+  /**
+   * One placement dimension: from the default plane where u = 0 (which 0) or v = 0 (which 1) to an edge
+   * or point at px `at`, typed as |distance|. Rows in the feature list do not count as picks for the
+   * Dimension tool, and a press on the Origin itself can take a plane's edge-on line instead (seen live:
+   * an angle of 90 degrees). So the plane is pressed on its edge-on line well away from the Origin, and
+   * the value Onshape measures must match the drawn distance before anything is typed. A mismatch is
+   * undone and the Origin point tried instead, for documents with hidden planes. Zero is a Coincident
+   * constraint with the plane picked by name, which constraints accept.
+   */
+  async function placeFrom(frame, at, place, distance, which, landed) {
+    const plane = zeroPlane(frame, which);
+    if (Math.abs(distance) < 1e-9) return constrain('Coincident', [at, plane]);
+    const vp = viewport();
+    // u = 0 is upright on screen and v = 0 across. Press its line on the side away from the shape,
+    // 160 px out: a plane is drawn only as large as the model, so a press further out can miss it
+    // (seen live at 598 px).
+    const [ox, oy] = frame.origin;
+    const side = (which ? at[0] - ox : at[1] - oy) >= 0 ? -1 : 1;
+    const reach = 160;
+    const onLine = which ? [ox + side * reach, oy] : [ox, oy + side * reach];
+    const tries = [{ ref: onLine, via: plane }, { ref: frame.origin, via: SEL.origin }];
+    const want = Math.abs(distance);
+    for (const t of tries) {
+      await activate(SEL.sketchTools.dimension);
+      await pressCanvas(vp, t.ref[0], t.ref[1]);
+      await pressCanvas(vp, at[0], at[1]);
+      await pressCanvas(vp, place[0], place[1]);
+      const box = await waitFor(() => {
+        const b = doc.querySelector(SEL.canvasValueBox);
+        return visible(b) ? b : null;
+      }, 3000);
+      const measured = box ? box.value : null;
+      const mm = mmOf(measured);
+      if (box && Math.abs(mm - want) <= Math.max(0.5, 0.03 * want)) {
+        await setField(box, withUnits(want));
+        key('Escape');
+        await sleep(200);
+        // A measured value can match by coincidence (an edge 20 mm long when the offset is 20 mm):
+        // only a read-back of the moved geometry proves the dimension is the placement.
+        if (!visible(doc.querySelector(SEL.canvasValueBox)) && (await landed())) {
+          return { ok: true, value: withUnits(want), measured, from: t.via };
+        }
+        await activate(SEL.tools.undo);
+        await sleep(900);
+        continue;
+      }
+      // Escape would commit the wrong dimension at its measured value: undo it.
+      key('Escape');
+      await sleep(300);
+      if (box) {
+        await activate(SEL.tools.undo);
+        await sleep(900);
+      }
+    }
+    return { ok: false, reason: 'No placement pick measured ' + want + ' mm from ' + plane, value: withUnits(want) };
+  }
+
+  /**
    * Corner rectangle with typed width and height.
    * at: bottom-left corner in px from the viewport centre (x right, y down). size: on-screen size before
    * the dimensions set it. Draw it near the final size (size = [width, height] times pxPerMm from an
@@ -627,8 +783,9 @@ function createActions(doc, win, SEL, reader) {
    * anchor: 'origin' then makes the bottom-left corner coincident with the Origin; with the two
    * dimensions that leaves the sketch fully defined (state 'defined', checked into ok).
    */
-  async function drawRectangle({ width, height, at = [-300, 150], size = [180, 90], anchor }) {
+  async function drawRectangle({ width, height, at = [-300, 150], size = [180, 90], anchor, center }) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    if (center) return placedRectangle({ width, height, center });
     const vp = viewport();
     const [ax, ay] = at;
     await activate(SEL.sketchTools.rectangle);
@@ -646,7 +803,7 @@ function createActions(doc, win, SEL, reader) {
     let w = null;
     let scale = null;
     if (width !== undefined) {
-      w = await dimension(vp, [wx, ay], [wx, ay + 60], withUnits(width));
+      w = await dimension(vp, [wx, ay], [[wx, ay + 60], [wx, ay + 35], [wx, ay - size[1] - 60]], withUnits(width));
       if (w.ok) scale = pxPerMm(size[0], w.measured);
       dims.push(w);
     }
@@ -654,11 +811,12 @@ function createActions(doc, win, SEL, reader) {
     // (seen live: a 120 x 70 px rectangle became 48 x 28 px around the same centre). In a sketch that
     // already has a dimension, only the dimensioned edges move, the left, the right or both by half.
     // Try the scaled position first, then those.
-    const k = w && w.ok && typeof width === 'number' && parseFloat(w.measured) > 0 ? width / parseFloat(w.measured) : 1;
+    const measuredMm = w && w.ok ? mmOf(w.measured) : NaN;
+    const k = typeof width === 'number' && measuredMm > 0 ? width / measuredMm : 1;
     const cx = ax + size[0] / 2;
     const cy = ay - size[1] / 2;
     const scaled = ([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k];
-    const shift = w && w.ok && scale && typeof width === 'number' ? (parseFloat(w.measured) - width) * scale : 0;
+    const shift = w && w.ok && scale && typeof width === 'number' ? (measuredMm - width) * scale : 0;
     const tries = (shift ? [0, shift, -shift, shift / 2, -shift / 2] : [0]).map((dx) => ([x, y]) => [x + dx, y]);
     if (k !== 1) tries.unshift(scaled);
     if (height !== undefined) {
@@ -667,7 +825,7 @@ function createActions(doc, win, SEL, reader) {
       // corner's snap radius: aim at its middle instead.
       for (const at of tries) {
         const [ex, ey] = at === scaled ? scaled([ax, cy]) : at([ax, hy]);
-        h = await dimension(vp, [ex, ey], [ex - 70, ey], withUnits(height));
+        h = await dimension(vp, [ex, ey], [[ex - 70, ey], [ex - 40, ey], [ex + size[0] * k + 70, ey]], withUnits(height));
         if (h.ok) break;
       }
       dims.push(h);
@@ -699,8 +857,9 @@ function createActions(doc, win, SEL, reader) {
    * size the circle by a constraint such as Equal or Tangent instead). anchor: 'origin' makes the centre
    * coincident with the Origin (applied last).
    */
-  async function drawCircle({ diameter, at = [0, 0], radiusPx = 60, anchor }) {
+  async function drawCircle({ diameter, at = [0, 0], radiusPx = 60, anchor, center }) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    if (center) return placedCircle({ diameter, center });
     const vp = viewport();
     const [x, y] = at;
     await activate(SEL.sketchTools.circle);
@@ -716,7 +875,12 @@ function createActions(doc, win, SEL, reader) {
       // a small circle lands back on it and the value box never opens.
       const k = radiusPx * Math.SQRT1_2;
       const out = (radiusPx + 40) * Math.SQRT1_2;
-      dims.push(await dimension(vp, [x + k, y - k], [x + out, y - out], withUnits(diameter)));
+      let d = null;
+      for (const [sx, sy] of [[1, -1], [-1, -1], [-1, 1], [1, 1]]) {
+        d = await dimension(vp, [x + sx * k, y + sy * k], [x + sx * out, y + sy * out], withUnits(diameter));
+        if (d.ok) break;
+      }
+      dims.push(d);
     }
     key('Escape');
     await sleep(300);
@@ -741,6 +905,83 @@ function createActions(doc, win, SEL, reader) {
    * a small shape (a rectangle shrunk by its first dimension) the icons cover the edges and catch the
    * presses meant for them ("A dimension cannot be created between these items").
    */
+  const finiteMm = (...v) => v.every((n) => typeof n === 'number' && Number.isFinite(n));
+
+  /**
+   * A rectangle centred at center: [u, v] mm in the sketch plane's axes, fully defined by its width and
+   * height plus one horizontal and one vertical dimension from the Origin. It is drawn where it belongs
+   * at the measured view scale, so typing the sizes barely moves it, and its corner is read back.
+   */
+  async function placedRectangle({ width, height, center }) {
+    if (!finiteMm(width, height, ...[].concat(center)) || center.length !== 2 || !(width > 0 && height > 0)) {
+      return { ok: false, reason: 'center needs [u, v] and numeric width and height in mm' };
+    }
+    const frame = await sketchFrame();
+    if (!frame.ok) return frame;
+    const [cu, cv] = center;
+    const lo = [cu - width / 2, cv - height / 2];
+    const hi = [cu + width / 2, cv + height / 2];
+    const a = toPx(frame, lo);
+    const b = toPx(frame, hi);
+    const at = [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
+    const size = [Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])];
+    if (Math.min(...size) < 24) return { ok: false, reason: 'Too small on screen to pick: zoom in', frame };
+    if (!onCanvas(frame, [a, b, frame.origin])) return { ok: false, reason: 'Shape or Origin off screen: zoom out', frame };
+    const drawn = await drawRectangle({ width, height, at, size });
+    if (!drawn.ok) return Object.assign(drawn, { frame });
+    // The edge nearer the Origin across, and the one nearer it up and down, picked 30% along their length.
+    const eu = Math.abs(lo[0]) <= Math.abs(hi[0]) ? lo[0] : hi[0];
+    const ev = Math.abs(lo[1]) <= Math.abs(hi[1]) ? lo[1] : hi[1];
+    const across = toPx(frame, [eu, lo[1] + 0.3 * height]);
+    const upDown = toPx(frame, [lo[0] + 0.3 * width, ev]);
+    const below = Math.max(a[1], b[1], frame.origin[1]) + 45;
+    const right = Math.max(a[0], b[0], frame.origin[0]) + 45;
+    const placed = [
+      await placeFrom(frame, across, [(frame.origin[0] + across[0]) / 2, below], eu, 0, landedAt(frame, lo, 0)),
+      await placeFrom(frame, upDown, [right, (frame.origin[1] + upDown[1]) / 2], ev, 1, landedAt(frame, lo, 1)),
+    ];
+    const corner = await checkPoint(frame, lo);
+    const state = await sketchState();
+    return {
+      ok: drawn.ok && placed.every((d) => d && d.ok) && corner.ok && state === 'defined',
+      dimensions: drawn.dimensions, placed, corner, state, pxPerMm: frame.pxPerMm,
+    };
+  }
+
+  /** A circle centred at center: [u, v] mm, fully defined by its diameter and its position from the Origin. */
+  async function placedCircle({ diameter, center }) {
+    if (!finiteMm(diameter, ...[].concat(center)) || center.length !== 2 || !(diameter > 0)) {
+      return { ok: false, reason: 'center needs [u, v] and a numeric diameter in mm' };
+    }
+    const frame = await sketchFrame();
+    if (!frame.ok) return frame;
+    const c = toPx(frame, center);
+    const radiusPx = (diameter / 2) * frame.pxPerMm;
+    if (radiusPx < 12) return { ok: false, reason: 'Too small on screen to pick: zoom in', frame };
+    if (!onCanvas(frame, [[c[0] - radiusPx, c[1] - radiusPx], [c[0] + radiusPx, c[1] + radiusPx], frame.origin])) {
+      return { ok: false, reason: 'Shape or Origin off screen: zoom out', frame };
+    }
+    const drawn = await drawCircle({ diameter, at: c, radiusPx });
+    if (!drawn.ok) return Object.assign(drawn, { frame });
+    const placed = [];
+    const [cu, cv] = center;
+    if (cu === 0 && cv === 0) {
+      placed.push(await constrain('Coincident', [c, SEL.origin]));
+    } else {
+      // Centre to plane is a point-to-line distance: no label direction to get wrong.
+      const above = Math.min(c[1] - radiusPx, frame.origin[1]) - 45;
+      const beside = Math.max(c[0] + radiusPx, frame.origin[0]) + 45;
+      placed.push(await placeFrom(frame, c, [(c[0] + frame.origin[0]) / 2, above], cu, 0, landedAt(frame, center, 0)));
+      placed.push(await placeFrom(frame, c, [beside, (c[1] + frame.origin[1]) / 2], cv, 1, landedAt(frame, center, 1)));
+    }
+    const centre = await checkPoint(frame, center);
+    const state = await sketchState();
+    return {
+      ok: placed.every((d) => d && d.ok) && centre.ok && state === 'defined',
+      dimensions: drawn.dimensions, placed, centre, state, pxPerMm: frame.pxPerMm,
+    };
+  }
+
   async function iconsHidden(fn) {
     let hidden = false;
     try {
@@ -879,6 +1120,16 @@ function createActions(doc, win, SEL, reader) {
     throw new Error('Option "' + text + '" did not stay chosen');
   }
 
+  // How Onshape names a picked row in a selection field. It can relabel a pick a moment after it
+  // lands: "Origin" became "Vertex of Origin" live, and planes show as "Top plane".
+  function entryName(entry) {
+    return String(entry).replace(SEL.entryPrefixPattern, '').replace(SEL.entryPlaneSuffixPattern, '');
+  }
+
+  function sameEntry(entry, name) {
+    return entry === name || entryName(entry) === entryName(name);
+  }
+
   function entries(param) {
     return Array.from(param.querySelectorAll(SEL.selectionEntry)).map((e) => reader.text(e).replace(/\s*×$/, ''));
   }
@@ -902,7 +1153,7 @@ function createActions(doc, win, SEL, reader) {
       press(list);
       await sleep(300);
     }
-    const isWanted = (entry) => want.some((r) => entry === r || entry === r + ' plane');
+    const isWanted = (entry) => want.some((r) => sameEntry(entry, r));
     for (const e of Array.from(param.querySelectorAll(SEL.selectionEntry))) {
       if (!isWanted(reader.text(e).replace(/\s*×$/, ''))) {
         press(e.querySelector(SEL.selectionEntryDelete) || e);
@@ -910,7 +1161,7 @@ function createActions(doc, win, SEL, reader) {
       }
     }
     for (const r of want) {
-      const has = () => entries(param).some((e) => e === r || e === r + ' plane');
+      const has = () => entries(param).some((e) => sameEntry(e, r));
       if (has()) continue;
       if (!focused()) throw new Error('Selection field did not receive focus');
       const target = await revealRow(r);
@@ -922,7 +1173,7 @@ function createActions(doc, win, SEL, reader) {
     const picked = entries(dialogParam(label));
     const unmatched = picked.slice();
     for (const r of want) {
-      const index = unmatched.findIndex((e) => e === r || e === r + ' plane');
+      const index = unmatched.findIndex((e) => sameEntry(e, r));
       if (index < 0) throw new Error('Selection lost "' + r + '"');
       unmatched.splice(index, 1);
     }
@@ -971,7 +1222,7 @@ function createActions(doc, win, SEL, reader) {
     scalar(withUnits(value));
     const input = dialogParam(label).querySelector(SEL.numberField);
     if (!input) throw new Error('Field "' + label + '" has no number box');
-    await setField(input, withUnits(value));
+    await setField(input, withUnits(value), { enter: false });
     // Onshape's read-back of the committed value, e.g. "Radius: 2 mm"
     return checkNumber(label, value);
   }
@@ -1222,8 +1473,13 @@ function createActions(doc, win, SEL, reader) {
     });
     if (!input) return { ok: false, reason: 'No name box opened' };
     await setField(input, to);
-    const done = await waitFor(() => reader.features().find((f) => f.name === to));
-    return { ok: !!done && !reader.features().some((f) => f.name === from), snapshot: reader.snapshot() };
+    // Parts are renamed through the same menu but live in the parts list.
+    const names = () => {
+      const tree = reader.readTree();
+      return tree.features.map((f) => f.name).concat(tree.parts);
+    };
+    const done = await waitFor(() => names().includes(to));
+    return { ok: !!done && !names().includes(from), snapshot: reader.snapshot() };
   }
 
   // ---------- any feature ----------
@@ -1253,7 +1509,9 @@ function createActions(doc, win, SEL, reader) {
         const kind = fieldKind(item);
         const labelEl = item.querySelector(SEL.dialogLabel);
         const named = item.querySelector('[' + SEL.listLabelAttr + ']');
-        const label = labelEl ? reader.text(labelEl) : named ? named.getAttribute(SEL.listLabelAttr) : '';
+        let label = labelEl ? reader.text(labelEl) : named ? named.getAttribute(SEL.listLabelAttr) : '';
+        // A number label can carry its value ("X translation: 0 mm"); report the name alone.
+        if (kind === 'number' && /^[^:]+: \S/.test(label)) label = label.slice(0, label.indexOf(': '));
         const field = { label, kind };
         if (kind === 'selection') field.value = entries(item);
         if (kind === 'number') {
@@ -1341,7 +1599,7 @@ function createActions(doc, win, SEL, reader) {
     if (fieldKind(item) !== kind) throw new Error('Field changed type: ' + label);
     if (kind === 'selection') {
       const current = entries(item);
-      if (current.length !== value.length || current.some((entry, i) => entry !== value[i])) {
+      if (current.length !== value.length || current.some((entry, i) => !sameEntry(entry, value[i]))) {
         throw new Error('Selection changed before confirmation: ' + label);
       }
       return current;
@@ -1500,6 +1758,37 @@ function createActions(doc, win, SEL, reader) {
     }
     const prefix = options.prefix !== undefined ? options.prefix : toolName.split(' ')[0];
     return settle(before, prefix, { set, notice }, partChecks[options.parts] || null, partsBefore);
+  }
+
+  /**
+   * A named mate connector, placed by typed offsets from the Part Studio origin so assemblies can
+   * mate by name instead of by clicking geometry. Offsets are in world mm and are applied before
+   * the rotation (seen live: X 32, Z 8, then 90 degrees about X put the connector on an axle bore
+   * with its primary axis along Y).
+   *   mateConnector({ name: 'Front axle', at: [32, 0, 8], rotate: { axis: 'X', deg: 90 }, owner: 'Part 1' })
+   */
+  async function mateConnector({ name, at = [0, 0, 0], rotate, owner } = {}) {
+    if (!Array.isArray(at) || at.length !== 3 || !at.every(Number.isFinite)) {
+      return { ok: false, reason: 'Expected at: [x, y, z] in mm' };
+    }
+    if (rotate && (!['X', 'Y', 'Z'].includes(rotate.axis) || !Number.isFinite(rotate.deg))) {
+      return { ok: false, reason: "Expected rotate: { axis: 'X' | 'Y' | 'Z', deg }" };
+    }
+    if (name !== undefined && (typeof name !== 'string' || !name.trim())) return { ok: false, reason: 'Invalid name' };
+    if (name && reader.features().some((f) => f.name === name)) return { ok: false, reason: 'A feature named "' + name + '" exists' };
+    const fields = { [SEL.labels.mateOrigin]: SEL.origin, [SEL.labels.mateMove]: true };
+    ['X', 'Y', 'Z'].forEach((axis, i) => {
+      if (at[i]) fields[axis + SEL.labels.translationSuffix] = at[i];
+    });
+    if (rotate && rotate.deg) {
+      fields[SEL.labels.rotationAxis] = 'Rotate about ' + rotate.axis;
+      fields[SEL.labels.rotationAngle] = rotate.deg + ' deg';
+    }
+    if (owner) fields[SEL.labels.mateOwner] = owner;
+    const made = await feature(SEL.tools.mateConnector, fields, { prefix: SEL.tools.mateConnector, parts: 'same' });
+    if (!made.ok || !name) return made;
+    const renamed = await renameFeature(made.made[0], name);
+    return Object.assign(made, { ok: !!renamed.ok, name, renamed });
   }
 
   /** Open an existing feature's dialog for editing (right press on its row, then Edit). */
@@ -1715,11 +2004,12 @@ function createActions(doc, win, SEL, reader) {
     tool, activate, rowLabel, revealRow, openDialog, dialogParam, pickInto, setNumber, chooseOption, confirmDialog,
     actionInProgress, createPartStudio: standalone(createPartStudio), renameTab: standalone(renameTab),
     newSketch: standalone(newSketch), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
+    sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
     arc: inDialog(arc), spline: inDialog(spline), closeSketch: inDialog(closeSketch),
     extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
     split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true),
-    shell: standalone(shell, true), renameFeature: standalone(renameFeature),
+    shell: standalone(shell, true), renameFeature: standalone(renameFeature), mateConnector: standalone(mateConnector),
     massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, notices, flipDirection,
     // Any feature or sketch tool
     describeDialog, inspectDialog, fill, feature: standalone(feature), editFeature: standalone(editFeature),

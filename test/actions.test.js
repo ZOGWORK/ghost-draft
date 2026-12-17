@@ -727,3 +727,60 @@ describe('generic viewport selection checks', () => {
     expect(ok).not.toHaveBeenCalled();
   });
 });
+
+describe('dialog numbers and placement (0.18.0)', () => {
+  const translate = `<div class="feature-dialog">Transform 1
+  <div class="os-parameter-list-item"><span class="os-param-label">X translation: 0 mm</span><input class="os-param-number" value="0 mm"></div>
+  </div>`;
+
+  it('finds and reports a number field whose label shows its value', () => {
+    const { gd } = setup(translate);
+    expect(gd.describeDialog()).toEqual([{ label: 'X translation', kind: 'number', value: '0 mm' }]);
+    expect(gd.dialogParam('X translation')).toBeTruthy();
+  });
+
+  it('commits a dialog number by leaving the field, never with Enter', async () => {
+    const { doc, window, gd } = setup(dialogHtml);
+    window.setTimeout = (fn) => fn();
+    const input = doc.querySelector(SEL.numberField);
+    const keys = [];
+    input.addEventListener('keydown', (e) => keys.push(e.key));
+    input.setAttribute(SEL.automationText, '5 mm');
+    expect(await gd.setNumber('Radius', 5)).toBe('5 mm');
+    expect(keys).toEqual([]);
+  });
+
+  it('refuses a placement without a full center or numeric sizes, before touching the canvas', async () => {
+    const sketch = '<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>';
+    const { doc, gd } = setup(sketch);
+    const pressed = [];
+    doc.addEventListener('mousedown', () => pressed.push(1));
+    for (const bad of [{ width: 2, height: 3, center: [1] }, { width: '2 mm', height: 3, center: [0, 0] }, { width: 0, height: 3, center: [0, 0] }]) {
+      expect((await gd.rectangle(bad)).reason).toMatch(/center needs/);
+    }
+    expect((await gd.circle({ diameter: -1, center: [0, 0] })).reason).toMatch(/center needs/);
+    expect(pressed).toEqual([]);
+  });
+
+  it('needs an open sketch to measure the view', async () => {
+    const { gd } = setup();
+    expect(await gd.sketchFrame()).toMatchObject({ ok: false, reason: expect.stringMatching(/Open a sketch/) });
+  });
+});
+
+describe('sketchFrame calibration', () => {
+  it('presses Undo only for a calibration line that read back, never for the user\'s earlier edit', async () => {
+    const page = '<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>' +
+      '<div class="tool" data-bs-original-title="Line (l)"></div><canvas></canvas>';
+    const { doc, window, gd } = setup(page);
+    window.setTimeout = (fn) => fn();
+    const undo = gd.findTool('Undo');
+    const undone = [];
+    undo.addEventListener('click', () => undone.push(1));
+    // No point readout ever appears: the line cannot be confirmed as drawn.
+    const result = await gd.sketchFrame();
+    expect(result).toMatchObject({ ok: false, reason: expect.stringMatching(/nothing was undone/) });
+    expect(undone).toEqual([]);
+    expect(doc.querySelector('canvas')).toBeTruthy();
+  }, 20000);
+});

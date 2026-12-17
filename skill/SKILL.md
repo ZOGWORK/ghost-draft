@@ -38,24 +38,31 @@ For blocks, cylinders and tubes, see [checked plans](../docs/plans.md). Preview 
 const G = window.GhostDraft;
 const before = G.parts();
 
-// 1. Plate 30 x 20, its corner on the Origin, so the sketch is fully defined
+// 1. Plate 30 x 20 centred on the Origin, placed by dimensions, so the sketch is fully defined
 await G.newSketch('Top');
-const r = await G.rectangle({ width: 30, height: 20, at: [-250, 150], size: [150, 100], anchor: 'origin' });
-// r.ok, r.state === 'defined', r.pxPerMm (screen scale on this view)
+const r = await G.rectangle({ width: 30, height: 20, center: [0, 0] });
+// r.ok, r.state === 'defined', r.corner.read === [-15, -10] (read back from Onshape)
 const s1 = await G.closeSketch();                         // s1.made: ['Sketch 1']
 const e1 = await G.extrude({ sketch: s1.made[0], depth: 5, operation: 'New' });
 const plate = G.parts().find((p) => !before.includes(p));
 
-// 2. Ø8 hole centred on the Origin (the plate's corner), cut 5 mm into the plate only
+// 2. Ø8 hole 9 mm right of and 4 mm above the Origin, cut 5 mm into the plate only
 await G.newSketch('Top');
-await G.circle({ diameter: 8, at: [-200, 100], radiusPx: 20, anchor: 'origin' });
+await G.circle({ diameter: 8, center: [9, 4] });          // c.centre.read === [9, 4]
 const s2 = await G.closeSketch();
 const cut = await G.extrude({ sketch: s2.made[0], depth: 5, operation: 'Remove', scope: plate });
 
 // 3. Check
-const m = await G.massProperties(plate);   // { volume: '2937.16815 mm³', area: ... }
-// expected: 30*20*5 - (π*4²/4)*5 = 2937.168
+const m = await G.massProperties(plate);
+// expected: 30*20*5 - π*4²*5 = 2748.673
 ```
+
+`center: [u, v]` is in mm along the sketch plane's world axes: Top (X, Y), Front (X, Z), Right (Y, Z).
+Ghost Draft first measures the view (`sketchFrame`), then draws the shape where it belongs. Typing
+the sizes therefore barely moves it. It places the shape with a dimension from each default plane,
+or a Coincident constraint when the offset is 0. Each placement is read back from Onshape before
+the next one starts. Draw away from existing part edges: a corner that lands on a part's vertex can
+snap to it. Verified live on Top, Front and Right (docs/verification.md, 0.18.0).
 
 Positions such as `at: [-250, 150]` are CSS pixels from the viewport centre (x right, y down). They only
 need to be roughly right: sizes come from the typed dimensions. Pick an empty part of the view, away from
@@ -70,8 +77,12 @@ part count changed the way the operation should.
 | Call | Notes |
 | --- | --- |
 | `newSketch(plane)` | `'Top'`, `'Front'` or `'Right'`. Clears the selection, opens the sketch, sets the named view. |
-| `rectangle({ width, height, at, size, anchor })` | Corner rectangle. `anchor: 'origin'` pins the bottom-left corner to the Origin. |
-| `circle({ diameter, at, radiusPx, anchor })` | Centre-point circle; leave `diameter` out to size it with a constraint. |
+| `rectangle({ width, height, center: [u, v] })` | Rectangle centred at `[u, v]` mm, fully defined by its sizes and two dimensions from the default planes. Its corner is read back from Onshape. |
+| `circle({ diameter, center: [u, v] })` | Circle centred at `[u, v]` mm, placed and checked the same way. |
+| `rectangle({ width, height, at, size, anchor })` | Older form: corner rectangle at screen px. `anchor: 'origin'` pins the bottom-left corner to the Origin. |
+| `circle({ diameter, at, radiusPx, anchor })` | Older form: centre-point circle at screen px; leave `diameter` out to size it with a constraint. |
+| `sketchFrame()` | The open sketch's measured view: Origin on screen and px per mm, from a throwaway line read back and undone. |
+| `mateConnector({ name, at: [x, y, z], rotate: { axis, deg }, owner })` | Named mate connector at typed offsets from the Origin, for mating by name in an assembly. |
 | `line({ from, to, length })`, `arc({ from, to, through, radius })`, `spline({ points })` | |
 | `constrain(name, picks)` | `name` from `SEL.constraints` (Coincident, Concentric, Parallel, Tangent, Horizontal, Vertical, Perpendicular, Equal, Midpoint, Normal, Pierce, Symmetric, Fix, Curvature). `picks`: viewport points `[dx, dy]` on the geometry, or row names such as `'Origin'`. Returns `{ ok, state }`; an unsolvable result is undone. |
 | `sketchState()` | `'defined'`, `'underdefined'` or `'error: …'` for the open sketch. |
