@@ -42,6 +42,10 @@ No action changes verification status based on this test.
 
 ## Modelling actions
 
+The 0.11.1 selection preflight is **unverified** live. A stuck row or selection readout now
+returns selectionBlocked before starting a sketch, solid feature, edit or measurement.
+Inspect the active tool and selection before retrying. A blocked mass check is never retried automatically.
+
 The 0.9.1 numeric checks in setNumber, fill, feature, extrude, fillet and shell are **unverified** live.
 Test converted units and rebuilt inputs before relying on them for an unattended build.
 

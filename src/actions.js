@@ -281,6 +281,10 @@ function createActions(doc, win, SEL, reader) {
     return !doc.querySelector(SEL.listItem + '.' + SEL.selectedClass) && !readout();
   }
 
+  function selectionFailure() {
+    return { ok: false, reason: 'Previous selection could not be cleared', selectionBlocked: true };
+  }
+
   /** Scroll the feature list to its end, where Onshape adds new features, and let it render. */
   async function scrollListToEnd() {
     const box = listScroller();
@@ -400,7 +404,7 @@ function createActions(doc, win, SEL, reader) {
 
   /** Start a sketch on a plane picked by name from the feature list (Top, Front, Right or any plane). */
   async function newSketch(plane) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     press(await revealRow(plane));
     await sleep(300);
     await activate(SEL.tools.newSketch);
@@ -944,7 +948,7 @@ function createActions(doc, win, SEL, reader) {
    * part cuts away from it by default); ok stays false if the notice is still there.
    */
   async function extrude({ sketch, depth, operation, scope, flip }) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = reader.partCount();
     const seen = noticeMark();
@@ -986,7 +990,7 @@ function createActions(doc, win, SEL, reader) {
    * construction line drawn in the same sketch. Onshape's default revolve type is a full turn.
    */
   async function revolve({ sketch, axisAt }) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     press(await revealRow(sketch));
     await sleep(300);
@@ -1003,7 +1007,7 @@ function createActions(doc, win, SEL, reader) {
 
   /** Mirror parts about a plane, both picked from the lists by name. */
   async function mirror({ parts, plane }) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = reader.partCount();
     await activate(SEL.tools.mirror);
@@ -1016,7 +1020,7 @@ function createActions(doc, win, SEL, reader) {
 
   /** Split parts with a plane, both picked from the lists by name. */
   async function split({ parts, plane }) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = reader.partCount();
     await activate(SEL.tools.split);
@@ -1029,7 +1033,7 @@ function createActions(doc, win, SEL, reader) {
 
   /** Boolean the named parts. operation: Union, Subtract or Intersect. */
   async function boolean({ parts, operation = 'Union', targets }) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = reader.partCount();
     await activate(SEL.tools.boolean);
@@ -1046,7 +1050,7 @@ function createActions(doc, win, SEL, reader) {
 
   /** Fillet edges picked in the viewport (px from centre) with a typed radius. */
   async function fillet({ edgesAt, radius }) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     await activate(SEL.tools.fillet);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Fillet dialog did not open' };
@@ -1062,7 +1066,7 @@ function createActions(doc, win, SEL, reader) {
    * with `faceAt` it removes the face under that viewport point (px from centre).
    */
   async function shell({ parts, faceAt, thickness }) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     await activate(SEL.tools.shell);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Shell dialog did not open' };
@@ -1257,7 +1261,7 @@ function createActions(doc, win, SEL, reader) {
    * feature name start (defaults to the tool name's first word).
    */
   async function feature(toolName, fields = {}, options = {}) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = reader.partCount();
     const seen = noticeMark();
@@ -1292,7 +1296,7 @@ function createActions(doc, win, SEL, reader) {
 
   /** Open an existing feature's dialog for editing (right press on its row, then Edit). */
   async function editFeature(name) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     press(await revealRow(name), { button: 2 });
     const item = await waitFor(() =>
       Array.from(doc.querySelectorAll(SEL.contextMenuItem)).find((e) => visible(e) && reader.text(e) === SEL.menu.edit),
@@ -1367,7 +1371,7 @@ function createActions(doc, win, SEL, reader) {
   async function massProperties(part) {
     // The first read right after a feature regenerates can come back empty, so try twice.
     const first = await readMassProperties(part);
-    return first.ok ? first : readMassProperties(part);
+    return first.ok || first.selectionBlocked ? first : readMassProperties(part);
   }
 
   async function readMassProperties(part) {
@@ -1380,7 +1384,7 @@ function createActions(doc, win, SEL, reader) {
     };
     await close();
     // Only this part may be selected: other selected parts would be measured together with it
-    await clearSelection();
+    if (!(await clearSelection())) return { ...selectionFailure(), part };
     press(await revealRow(part));
     await sleep(300);
     press(byTooltip(SEL.massPropertiesTooltip));

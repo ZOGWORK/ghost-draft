@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.11.1
+
+- Stop before a new feature, edit, sketch or mass measurement when a previous selection cannot be cleared.
+
 ## 0.11.0
 
 - Calculate volume intervals after the first star and ring engraving and after the complete circular pattern.

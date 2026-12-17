@@ -464,3 +464,35 @@ describe('numeric dialog read-back', () => {
     expect(gd.openDialog()).toBeFalsy();
   });
 });
+
+describe('stale selection preflight', () => {
+  it.each([
+    ['newSketch', 'Top'], ['extrude', { sketch: 'Sketch 1', depth: 3 }],
+    ['revolve', { sketch: 'Sketch 1', axisAt: [0, 15] }], ['mirror', { parts: 'Part 1', plane: 'Top' }],
+    ['split', { parts: 'Part 1', plane: 'Top' }], ['boolean', { parts: ['Part 1'] }],
+    ['fillet', { edgesAt: [[0, 10]], radius: 1 }], ['shell', { parts: 'Part 1', thickness: 1 }],
+    ['feature', 'Extrude'], ['editFeature', 'Sketch 1'], ['massProperties', 'Part 1'],
+  ])('stops %s when a previous row stays selected', async (action, arg) => {
+    const { doc, window, gd } = setup();
+    window.setTimeout = (fn) => fn();
+    const stale = gd.findFeature('Right');
+    stale.classList.add('selected');
+    const clicks = [];
+    doc.addEventListener('click', (e) => clicks.push(e.target.closest(SEL.listItem)));
+    const result = await gd[action](arg);
+    expect(result).toMatchObject({ ok: false, selectionBlocked: true });
+    expect(clicks).toHaveLength(3);
+    expect(clicks.every((r) => r === stale)).toBe(true);
+    expect(gd.openDialog()).toBeFalsy();
+  });
+
+  it('does not measure a combined volume if a viewport selection survives Escape', async () => {
+    const { doc, window, gd } = setup('<div class="primary-measurements">Edge selected</div>');
+    window.setTimeout = (fn) => fn();
+    const click = vi.fn();
+    doc.addEventListener('click', click);
+    const result = await gd.massProperties('Part 1');
+    expect(result).toMatchObject({ part: 'Part 1', ok: false, selectionBlocked: true });
+    expect(click).not.toHaveBeenCalled();
+  });
+});
