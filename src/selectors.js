@@ -175,6 +175,9 @@ var GD_SELECTORS = {
     Top: { key: '%', code: 'Digit5', keyCode: 53 },
   },
 
+  operations: { newSolid: 'New', remove: 'Remove' },
+  volumeMm3: /^\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*mm(?:\u00b3|3)\s*$/,
+
   // Default geometry names
   planes: ['Top', 'Front', 'Right'],
   origin: 'Origin',

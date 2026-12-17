@@ -24,11 +24,13 @@ values into Onshape's fields, and reads the feature list back. It makes no netwo
    If it does not exist yet (and the user agreed), `await GhostDraft.createPartStudio('Agent sandbox')`.
 2. Build the script: `npm run bundle` writes `dist/ghostdraft.inject.js`.
 3. Run the whole file in the page (for example with a "run JavaScript in the page" browser tool). It sets
-   `window.GhostDraft` and returns `"Ghost Draft 0.3.0 loaded"`.
+   `window.GhostDraft` and returns `"Ghost Draft <version> loaded"`.
 4. `GhostDraft.snapshot()` shows the tab, features, parts and whether every row was readable.
 
 Calls that take longer than your tool's time limit keep running in the page. Start long sequences as
 `(async () => { window.__run = await ... })()` and read `window.__run` in a later call.
+
+For blocks, cylinders and tubes, see [checked plans](../docs/plans.md). Preview first, then run once after permission. Inspect failures before continuing. This path is unverified live.
 
 ## A simple part, end to end
 

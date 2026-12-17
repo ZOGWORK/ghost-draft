@@ -29,6 +29,9 @@ matched what was asked (AGENTS.md rule 6). Unit tests do not count.
 
 ## Modelling actions
 
+The plan runner and its block, cylinder and tube recipes are **unverified** live.
+Only offline planning and simulated action sequences have been tested.
+
 The 0.4.2 early exit on rejected dialogs and missing-count guard are **unverified** live.
 The evidence below covers the earlier action paths.
 

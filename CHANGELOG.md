@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.5.0
+
+- Preview and run named block, cylinder and tube plans with sketch, tab and volume checks. Unverified live.
+
 ## 0.4.2
 
 - Stop waiting for a new feature after dialog rejection. Require readable counts for part comparisons.
