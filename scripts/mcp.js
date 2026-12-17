@@ -71,11 +71,15 @@ register('star_profile', 'Plan a constrained star and concentric annulus. Option
     }).optional(),
   }), spherePattern.starProfile);
 
-register('sphere_pattern', 'Calculate a sphere with flat-bottom star and ring pockets around its equator. Sizes in mm. Planning only.',
+const displayVolume = z.string().min(1).max(96).describe('Volume text in cubic mm, including units and trailing zeroes');
+register('sphere_pattern', 'Plan equatorial star and ring pockets in mm. Optionally compare displayed volumes starting with the blank, then seed cut, then full pattern. No document access.',
   z.strictObject({
     radius: size, count: z.number().int().min(2).max(360), depth: size,
     ringOuter: size, ringInner: size, starOuter: size, starInner: size,
     points: z.number().int().min(3).max(64).optional(),
+    observed: z.strictObject({
+      blank: displayVolume, afterSeed: displayVolume.optional(), remaining: displayVolume.optional(),
+    }).optional(),
   }), spherePattern);
 
 server.connect(new StdioServerTransport()).catch((error) => {

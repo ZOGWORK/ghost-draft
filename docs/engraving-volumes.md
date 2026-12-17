@@ -23,6 +23,36 @@ when rounded to nearest. The calculation intervals do not include CAD kernel err
 screen rounding or manufacturing tolerances. Inspect discrepancies before continuing.
 A correct volume alone cannot distinguish an incorrectly rotated pattern.
 
+## Compare observed volumes
+
+The optional observed object accepts the exact display strings from successful
+massProperties calls for the same part. Keep the units and trailing zeroes. Use a
+decimal point, optional comma thousands separators and mm3 or mm followed by a
+superscript 3. Supply the blank first, then add afterSeed, then remaining.
+
+~~~js
+// Illustrative rounded readings only
+const result = GhostDraft.spherePattern({
+  radius: 25, count: 8, depth: 1, ringOuter: 6, ringInner: 5, starOuter: 4, starInner: 2,
+  observed: { blank: '65449.85 mm3', afterSeed: '65415.21 mm3', remaining: '65172.71 mm3' }
+});
+result.comparison;
+~~~
+
+Each check shows the measurement interval, predicted interval and any neighboring
+cut counts compatible with the reading. The calculation assumes the displayed
+precision reflects rounding to the nearest final digit. A display that trims
+trailing zeroes can therefore produce a wider interval than intended.
+
+- A mismatch means the intervals do not overlap. Inspect the part and selected regions.
+- Ambiguous means the expected count and a neighboring count could both fit. Obtain
+  a higher precision measurement before relying on this check.
+- Consistent means the expected volume fits and neither neighboring count fits.
+  Geometric inspection remains necessary.
+
+The matches flag covers supplied readings only. Require both complete and matches
+for the three-stage volume check. Verify the actual cut count and placement separately.
+
 ## Calculation
 
 Integrating the spherical height over an annulus gives the ring removal. The star

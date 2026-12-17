@@ -136,7 +136,7 @@ function starProfile({ starOuter, starInner, ringOuter, ringInner, points = 5, n
 
 // Plan a flat-bottom radial engraving. Coordinates are millimeters in the tangent plane.
 // No browser dependency or CAD side effects.
-function spherePattern({ radius, count, depth, ringOuter, ringInner, starOuter, starInner, points = 5 }) {
+function spherePattern({ radius, count, depth, ringOuter, ringInner, starOuter, starInner, points = 5, observed }, SEL) {
   const sizes = [radius, depth, ringOuter, ringInner, starOuter, starInner];
   if (!sizes.every((v) => Number.isFinite(v) && v > 0) || !(radius > ringOuter &&
       ringOuter > ringInner && ringInner > starOuter && starOuter > starInner && radius > depth)) {
@@ -200,14 +200,52 @@ function spherePattern({ radius, count, depth, ringOuter, ringInner, starOuter, 
       afterSeed[0] <= afterSeed[1] && afterSeed[1] < blank)) {
     throw new Error('Sizes outside numerical range');
   }
-  return {
+  const result = {
     units: 'mm',
     profile,
     engraving: { star, ringRadii: [ringInner, ringOuter], depth, instances },
     volumeMm3: { blank, ringRemoved, removedPerCut: [min, max], afterSeed, remaining },
   };
+  if (observed !== undefined) {
+    result.comparison = compareEngraving(observed, count, afterCuts, SEL);
+  }
+  return result;
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = spherePattern;
+// Preserve trailing zeroes in the display text. A rounded reading is compatible
+// with an interval of volumes, not necessarily one uniquely resolved cut count.
+function compareEngraving(observed, count, afterCuts, SEL) {
+  const stages = [['blank', 0], ['afterSeed', 1], ['remaining', count]];
+  const keys = observed && typeof observed === 'object' && !Array.isArray(observed) ? Object.keys(observed) : [];
+  if (!keys.length || keys.length > stages.length ||
+      !stages.slice(0, keys.length).every(([key]) => keys.includes(key))) {
+    throw new Error('Supply blank, then afterSeed, then remaining in order without gaps');
+  }
+  const checks = [];
+  for (const [stage, cuts] of stages.slice(0, keys.length)) {
+    const raw = observed[stage];
+    const match = typeof raw === 'string' && raw.length <= 96 && SEL.volumeMm3.exec(raw);
+    if (!match) throw new Error('Expected a cubic millimeter display string for ' + stage);
+    const value = Number(match[1].replace(/,/g, ''));
+    const decimals = (match[1].split('.')[1] || '').length;
+    const halfStep = 0.5 * 10 ** -decimals;
+    if (!(value > 0) || !Number.isFinite(value) || value + halfStep === value) {
+      throw new Error('Unusable volume or precision for ' + stage);
+    }
+    const measured = [value - halfStep, value + halfStep];
+    const overlaps = ([lo, hi]) => measured[0] <= hi && measured[1] >= lo;
+    const expected = afterCuts(cuts);
+    const adjacent = [cuts - 1, cuts + 1].filter((n) => n >= 0 && overlaps(afterCuts(n)));
+    const status = !overlaps(expected) ? 'mismatch' : adjacent.length ? 'ambiguous' : 'consistent';
+    checks.push({ stage, cuts, measured, expected, adjacent, status });
+  }
+  return {
+    complete: checks.length === stages.length,
+    matches: checks.every((check) => check.status === 'consistent'),
+    checks,
+  };
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = (input) => spherePattern(input, module.require('./selectors'));
 if (typeof module !== 'undefined' && module.exports) module.exports.sphereProfile = sphereProfile;
 if (typeof module !== 'undefined' && module.exports) module.exports.starProfile = starProfile;

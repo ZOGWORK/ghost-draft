@@ -30,7 +30,7 @@ ${body}
   var api = createReader(document, GD_SELECTORS);
   if (typeof createActions === 'function') Object.assign(api, createActions(document, window, GD_SELECTORS, api));
   Object.assign(api, createPlans(api, GD_SELECTORS));
-  api.spherePattern = spherePattern;
+  api.spherePattern = (input) => spherePattern(input, GD_SELECTORS);
   api.sphereProfile = sphereProfile;
   api.starProfile = starProfile;
   api.projectPicks = projectPicks;

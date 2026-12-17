@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.15.0
+
+- Compare rounded sphere volume readings at each stage and flag ambiguous or inconsistent cut counts.
+
 ## 0.14.0
 
 - Plan a constrained star and annular groove and compare ordered vertices, closure, sketch state and ring geometry.

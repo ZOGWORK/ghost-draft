@@ -35,7 +35,9 @@ it('discovers planning tools over stdio, previews a cylinder and rejects an impo
     expect((await preview({ ...cylinder, operation: 'Remove' })).isError).toBe(true);
     const sphere = await client.callTool({ name: 'sphere_pattern', arguments: {
       radius: 25, count: 8, depth: 1, ringOuter: 6, ringInner: 5, starOuter: 4, starInner: 2,
+      observed: { blank: '65449.85 mm3', afterSeed: '65415.21 mm3', remaining: '65172.71 mm3' },
     } });
+    expect(sphere.structuredContent.comparison).toMatchObject({ complete: true, matches: true });
     expect(sphere.structuredContent.engraving.instances).toHaveLength(8);
     const { blank: volume, afterSeed, remaining } = sphere.structuredContent.volumeMm3;
     expect(afterSeed[1]).toBeLessThan(volume);

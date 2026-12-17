@@ -382,3 +382,17 @@ it('preserves the original revolve call when no operation or axis label was supp
     window.close();
   }
 });
+
+it('compares staged sphere measurements inside the injected script without Node dependencies', () => {
+  const { window } = new JSDOM('', { runScripts: 'outside-only' });
+  try {
+    window.eval(code);
+    const result = window.GhostDraft.spherePattern({
+      radius: 25, count: 8, depth: 1, ringOuter: 6, ringInner: 5, starOuter: 4, starInner: 2,
+      observed: { blank: '65449.85 mm3', afterSeed: '65415.21 mm3', remaining: '65172.71 mm3' },
+    });
+    expect(result.comparison).toMatchObject({ complete: true, matches: true });
+  } finally {
+    window.close();
+  }
+});
