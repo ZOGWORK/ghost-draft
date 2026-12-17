@@ -32,6 +32,7 @@ result back. Calls marked *(unverified)* exist but have not been run live yet.
 
 | Area | Calls |
 | --- | --- |
+| [Batch plans](docs/plans.md) *(unverified)* | Preview and run blocks, cylinders and tubes. Check sketch constraints, rename features, compare volumes and stop on failure. |
 | Sketches | `newSketch('Top' \| 'Front' \| 'Right')`, `rectangle`, `circle`, `line`, `arc`, typed dimensions, `spline`, `closeSketch` |
 | Constraints | `constrain(name, picks)` for the sketch toolbar's constraint tools (Coincident, Horizontal, Vertical, Perpendicular, Parallel, Equal, Tangent, Concentric, Fix, Midpoint, Normal, Symmetric, Curvature; Pierce *(unverified)*); `anchor: 'origin'` for fully defined sketches; `sketchState()` → `defined` / `underdefined` / `error` |
 | Features | `extrude` (New, Add, Remove, Intersect with scope, auto direction flip), `revolve`, `fillet`, `shell` (hollow or open), `split`, `boolean` (union, subtract, intersect), `mirror`, `renameFeature` |
@@ -48,6 +49,54 @@ await GhostDraft.feature('Plane', { Entities: 'Top', 'Offset distance': 12, 'Fli
 await GhostDraft.feature('Boolean', { operation: 'Subtract', Tools: 'Part 2', Targets: 'Part 8' }, { parts: 'fewer' });
 // { ok: true, made: ['Boolean 2'], partsBefore: 9, partsAfter: 8 }   target volume 2806.89 → 1986.15 mm³ (1986.1 expected)
 ```
+
+## Local MCP server
+
+Run `npm ci` once. Configure a stdio client to launch Node with the absolute path
+to the script. Replace the example checkout path with yours.
+
+```json
+{
+  "mcpServers": {
+    "ghost-draft": {
+      "command": "node",
+      "args": ["/path/to/ghost-draft/scripts/mcp.js"]
+    }
+  }
+}
+```
+
+- `plan_sphere` combines the [sphere, sketch and pattern plans](docs/sphere-workflow.md) in one request.
+- `review_sphere` checks cumulative sketch, volume and pocket placement observations and identifies the next checkpoint.
+- `preview_plan` validates a [build plan](docs/plans.md) and returns the plan and expected checks.
+- `sphere_profile` plans a [constrained semicircle](docs/sphere-profile.md) and checks independent measurements.
+- `star_profile` plans a [star and annular groove](docs/star-profile.md) and compares a measured sketch.
+- `sphere_pattern` returns the geometry described below. It cannot be passed to runPlan.
+- `project_picks` calculates [calibrated viewport picks](docs/calibration.md) from known planar points.
+
+All seven tools run locally without a browser. For execution, a separate browser tool must already
+support running the bundle in the owner's approved tab. Inspect the preview, get permission,
+then pass only the plan from `preview_plan` to `GhostDraft.runPlan` there. Review the trace and
+measurements before planning any follow-up. Never submit the same plan again on a timeout.
+
+## Planning a patterned sphere
+
+This offline calculator produces millimeter geometry only. It does not create a part.
+For example, plan eight identical star pockets with a circular groove around each.
+
+```js
+GhostDraft.spherePattern({ radius: 25, count: 8, depth: 1, ringOuter: 6,
+  ringInner: 5, starOuter: 4, starInner: 2, points: 5 });
+```
+
+The intended construction is a semicircle closed by its diameter and revolved about that
+diameter. Place a tangent plane at the first equatorial center. Sketch the closed star and
+two concentric circles, cutting only the star interior and annulus inward to a flat floor.
+Pattern that cut about the sphere's polar axis with equal spacing over one revolution.
+Returned local axes use positive Y up. Convert to the current view before viewport picks.
+Check [volume estimates](docs/engraving-volumes.md) after the seed cut and after patterning.
+Matching volume alone cannot establish the positions or orientations of the cuts.
+Constraint creation, face selection and live pattern verification are still needed.
 
 ## Why it exists
 

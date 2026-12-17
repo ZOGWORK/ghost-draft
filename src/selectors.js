@@ -22,6 +22,7 @@ var GD_SELECTORS = {
   defaultFeatureClass: 'ns-default-feature', // Origin, Top, Front, Right
   userFeatureClass: 'ns-user-feature',
   hiddenClass: 'ns-list-item-hidden',
+  nestedClass: 'ns-list-item-nested', // a row shown inside an open folder
   hiddenTooltipPattern: /\(Hidden\)/i,
   suppressedTooltipPattern: /\(Suppressed\)/i,
   suppressedClassPattern: /suppress/i,
@@ -64,6 +65,12 @@ var GD_SELECTORS = {
   // Onshape's own automation hook: "Volume: 7999.99929 mm³" etc. on the mass properties fields
   automationText: 'data-automation-tooltip-text',
   numberField: 'input.os-param-number',
+  quantityPattern: /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(mm|cm|m|in|ft|deg|rad|\u00b0)?$/,
+  unitFactors: {
+    mm: ['length', 1], cm: ['length', 10], m: ['length', 1000], in: ['length', 25.4], ft: ['length', 304.8],
+    deg: ['angle', 1], '\u00b0': ['angle', 1], rad: ['angle', 180 / Math.PI],
+    '': ['unitless', 1],
+  },
   selectionList: '.os-param-selection-list',
   selectionEntry: '.os-param-selection-list-entry',
   selectionEntryDelete: '.os-param-selection-list-entry-delete',
@@ -81,12 +88,15 @@ var GD_SELECTORS = {
   // Right-side panels
   massPropertiesTooltip: 'Display mass and section properties',
   massDialog: '.mass-property-dialog',
+  massValuePattern: /^(Volume|Surface area|Mass):\s*(.*\S)\s*$/,
+  massKeys: { Volume: 'volume', 'Surface area': 'area', Mass: 'mass' },
   // Feature dialog extras (seen 1.224.1000707): the direction arrow beside the end type, and the info
   // bubble Onshape shows while previewing, e.g. "Selected tools and targets do not intersect."
   flipDirectionIcon: '#svg-icon-flip-direction',
   noticeMessage: '.osx-bubble-message',
   noIntersectPattern: /do not intersect/i,
-  unusableEntitiesPattern: /could not be used/i,
+  // Both seen live when Onshape refuses constraint picks.
+  unusableEntitiesPattern: /could not be used|must involve something from the sketch/i,
   // Bottom-right readout for the current selection: "Point:0.000mm19.060mm-24.919mm" for one point
   selectionReadout: '.primary-measurements',
 
@@ -124,6 +134,10 @@ var GD_SELECTORS = {
     fillet: 'Fillet',
     shell: 'Shell',
   },
+
+  // Candidate whole-sketch labels for solid extrusion. Synthetic fixtures only.
+  extrudeProfiles: ['Faces and sketch regions to extrude', 'Faces to extrude'],
+  sketchFacesPrefix: 'Faces of ',
 
   // Field labels in feature dialogs, exactly as shown (seen 1.224.1000707)
   labels: {
@@ -174,6 +188,9 @@ var GD_SELECTORS = {
     Right: { key: '$', code: 'Digit4', keyCode: 52 },
     Top: { key: '%', code: 'Digit5', keyCode: 53 },
   },
+
+  operations: { newSolid: 'New', remove: 'Remove' },
+  volumeMm3: /^\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*mm(?:\u00b3|3)\s*$/,
 
   // Default geometry names
   planes: ['Top', 'Front', 'Right'],

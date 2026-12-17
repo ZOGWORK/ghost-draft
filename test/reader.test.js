@@ -14,6 +14,26 @@ beforeEach(() => {
   gd = createReader(new JSDOM(html).window.document, SEL);
 });
 
+it('reads the whole tree once per call and sees later mutations', () => {
+  const doc = new JSDOM(html).window.document;
+  const api = createReader(doc, SEL);
+  const query = doc.querySelectorAll.bind(doc);
+  let scans = 0;
+  doc.querySelectorAll = (selector) => {
+    if (selector === '.os-list-item') scans++;
+    return query(selector);
+  };
+  const view = api.readTree();
+  expect(scans).toBe(1);
+  expect(view).toEqual({
+    features: api.features(), parts: api.parts(), complete: api.featuresComplete(),
+    featureCount: api.featureCount(), partCount: api.partCount(),
+  });
+  doc.querySelectorAll('.os-part-list-name')[1].textContent = 'Replacement';
+  expect(api.readTree().parts).toContain('Replacement');
+  expect(view.parts).not.toContain('Replacement');
+});
+
 describe('tabs', () => {
   it('lists tabs and finds the active one', () => {
     expect(gd.tabs()).toEqual([
@@ -77,6 +97,28 @@ describe('long feature lists', () => {
     expect(s.complete).toBe(false);
   });
 
+  // Seen live: Onshape's count includes a folder once and never the rows inside it.
+  const folder = '<div class="os-list-item ns-user-feature"><div class="os-list-item-label"><span class="os-list-item-name">Folder 1</span></div></div>';
+  const inside = '<div class="os-list-item ns-list-item-nested ns-user-feature"><div class="os-list-item-label"><span class="os-list-item-name">Extrude 1</span></div></div>';
+  const extrudeRow = /<div class="os-list-item ns-user-feature"><div class="os-list-item-inner"><div class="os-list-item-label" data-bs-original-title="Extrude 1">.*?<\/div><\/div><\/div>/;
+
+  it('counts a closed folder as one feature', () => {
+    const page = html.replace(extrudeRow, folder);
+    expect(page).not.toBe(html);
+    const reader = createReader(new JSDOM(page).window.document, SEL);
+    expect(reader.snapshot().complete).toBe(true);
+    expect(reader.featuresComplete()).toBe(true);
+  });
+
+  it('lists an open folder\'s rows without counting them', () => {
+    const page = html.replace(extrudeRow, folder + inside);
+    const reader = createReader(new JSDOM(page).window.document, SEL);
+    const tree = reader.readTree();
+    expect(tree.features.map((f) => f.name)).toContain('Extrude 1');
+    expect(tree.complete).toBe(true);
+    expect(reader.featuresComplete()).toBe(true);
+  });
+
   it('is not complete when the feature count cannot be read', () => {
     const doc = new JSDOM(html.replace('features-title', 'renamed-title')).window.document;
     const s = createReader(doc, SEL).snapshot();
@@ -86,6 +128,12 @@ describe('long feature lists', () => {
 });
 
 describe('selectors file', () => {
+  it('recognises both notices Onshape shows when it refuses constraint picks', () => {
+    expect(SEL.unusableEntitiesPattern.test('Some of the entities could not be used.')).toBe(true);
+    expect(SEL.unusableEntitiesPattern.test('A constraint must involve something from the sketch')).toBe(true);
+    expect(SEL.unusableEntitiesPattern.test('Sketch 1 is fully defined')).toBe(false);
+  });
+
   it('drives hidden and suppressed detection (AGENTS.md rule 17)', () => {
     const custom = { ...SEL, hiddenTooltipPattern: /\(Verborgen\)/, hiddenClass: 'none' };
     const doc = new JSDOM(html.replace('Sketch 1 (Hidden)', 'Sketch 1 (Verborgen)')).window.document;
@@ -157,4 +205,70 @@ describe('row kinds (Loopy review)', () => {
     expect(reader.findFeature('Extrude 99')).toBeNull();
     expect(reader.featuresComplete()).toBe(false);
   });
+});
+
+it('a folder cannot mask a virtualized feature and snapshots read the tree once per call', () => {
+  const doc = new JSDOM(html).window.document;
+  const reader = createReader(doc, SEL);
+  const row = reader.findFeature('Extrude 1');
+  row.classList.remove(SEL.userFeatureClass);
+  expect(reader.featuresComplete()).toBe(false);
+  const query = doc.querySelectorAll.bind(doc);
+  let scans = 0;
+  doc.querySelectorAll = (selector) => {
+    if (selector === SEL.listItem) scans++;
+    return query(selector);
+  };
+  expect(reader.snapshot().complete).toBe(false);
+  row.classList.add(SEL.userFeatureClass);
+  expect(reader.snapshot().complete).toBe(true);
+  expect(scans).toBe(2);
+});
+
+it('rejects a sparse tree before scanning rows and sees later renders', () => {
+  const doc = new JSDOM(html).window.document;
+  const reader = createReader(doc, SEL);
+  const title = doc.querySelector(SEL.featuresTitle);
+  title.textContent = 'Features (161)';
+  const query = doc.querySelectorAll.bind(doc);
+  doc.querySelectorAll = () => { throw new Error('Unexpected scan'); };
+  expect(reader.featuresComplete()).toBe(false);
+  doc.querySelectorAll = query;
+  title.textContent = 'Features (7)';
+  expect(reader.featuresComplete()).toBe(true);
+});
+
+it('checks nested SVG and root suppression tokens without leaking across rows', () => {
+  const doc = new JSDOM(html).window.document;
+  const reader = createReader(doc, { ...SEL, suppressedClassPattern: /^suppressed$/ });
+  const first = reader.findFeature('Extrude 1');
+  const adjacent = reader.findFeature('Sketch 1');
+  const extrude = () => reader.features().find((row) => row.name === 'Extrude 1');
+  adjacent.classList.add('suppressed');
+  expect(extrude().suppressed).toBe(false);
+  const use = first.querySelector('svg use');
+  use.setAttribute('class', 'icon\tsuppressed\nstate');
+  expect(extrude().suppressed).toBe(true);
+  use.setAttribute('class', 'icon\u00a0suppressed');
+  expect(extrude().suppressed).toBe(false);
+  first.classList.add('suppressed');
+  expect(extrude().suppressed).toBe(true);
+});
+
+it('counts only exact feature tokens before the parts heading across DOM changes', () => {
+  const doc = new JSDOM(html).window.document;
+  const reader = createReader(doc, SEL);
+  const row = reader.findFeature('Extrude 1');
+  const heading = doc.querySelector('.' + SEL.partsHeadingClass);
+  const original = row.getAttribute('class');
+  row.setAttribute('class', original.replace(SEL.userFeatureClass, SEL.userFeatureClass + '-other'));
+  expect(reader.featuresComplete()).toBe(false);
+  row.setAttribute('class', original.split(' ').join('\f\t'));
+  expect(reader.featuresComplete()).toBe(true);
+  heading.after(row);
+  expect(reader.featuresComplete()).toBe(false);
+  expect(reader.readTree().complete).toBe(false);
+  expect(reader.parts()).toContain('Extrude 1');
+  heading.before(row);
+  expect(reader.readTree().complete).toBe(true);
 });

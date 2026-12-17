@@ -1,6 +1,6 @@
 {
   "name": "ghost-draft",
-  "version": "0.4.0",
+  "version": "0.17.3",
   "description": "AI agents that model parts in Onshape by driving the Onshape web page: no API, verified by reading the feature tree.",
   "license": "GPL-3.0-only",
   "private": true,
@@ -15,7 +15,8 @@
   "scripts": {
     "test": "vitest run --passWithNoTests",
     "lint": "eslint .",
-    "bundle": "node scripts/bundle.js"
+    "bundle": "node scripts/bundle.js",
+    "example:sphere": "node scripts/example-sphere.js"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
@@ -23,5 +24,9 @@
     "globals": "^15.14.0",
     "jsdom": "^25.0.1",
     "vitest": "^2.1.8"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
   }
 }

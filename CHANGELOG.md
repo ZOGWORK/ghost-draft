@@ -2,6 +2,139 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.17.3
+
+Fixes from a review and a live run of the 0.4.1–0.17.2 stack (2026-12-17, Part Studio "Ghost Draft").
+
+- Count a feature folder once and never the rows shown inside it, as Onshape's "Features (n)" does.
+  Before, an open folder made every tree look incomplete, so plans refused to run.
+- `circle` with `anchor: 'origin'` reports failure unless the sketch ends fully defined, as `rectangle`
+  already did. `constrain` also treats Onshape's "A constraint must involve something from the sketch"
+  notice as a refusal.
+- A failed plan cancels the dialog it opened itself (`cancelled` in the report), never one that was
+  open before it started.
+- A plan's bore is judged by the volume it removed, so a missing small bore no longer passes.
+- Sphere volume comparisons allow one part per million for Onshape's own reading error.
+- A plain number typed into a dialog matches the number Onshape shows in the document's unit.
+- `revolve` waits for Onshape's dialog defaults before choosing an operation, as `extrude` does.
+- A reader-only bundle no longer throws on load.
+
+## 0.17.2
+
+- Count rendered feature rows in one pass, stop at the parts heading for completeness checks and scan suppression flags without building descendant lists.
+
+## 0.17.1
+
+- Catch rotated semicircles that cross a viewport boundary between visible picks. Report minimum edge clearance for both projected profiles and support optional reserved margins in CSS pixels.
+
+## 0.17.0
+
+- Add the read-only review_sphere MCP tool to check cumulative measurements, flag missing or misplaced grooves and return the first unresolved stage.
+
+## 0.16.2
+
+- Stop modelling input if the original tab changes or disappears. Avoid cancelling a replacement dialog or recording a snapshot from the wrong tab.
+
+## 0.16.1
+
+- Read the tree once per plan checkpoint, index rows by name and check for missing rows after renaming and measurement.
+
+## 0.16.0
+
+- Add the plan_sphere MCP tool and a runnable offline example with separate front and tangent calibrations.
+
+## 0.15.0
+
+- Compare rounded sphere volume readings at each stage and flag ambiguous or inconsistent cut counts.
+
+## 0.14.0
+
+- Plan a constrained star and annular groove and compare ordered vertices, closure, sketch state and ring geometry.
+
+## 0.13.0
+
+- Check revolve sketch selection and axis picks. Support an optional exact axis label and explicit New operation with a single-part count check.
+
+## 0.12.3
+
+- Validate generic viewport picks, optionally check the expected entry name, and recheck selection lists before confirmation.
+
+## 0.12.2
+
+- Refuse ambiguous parameter labels and options. Only resolve a missing choice label against one unlabelled group.
+
+## 0.12.1
+
+- Protect open feature dialogs and refuse overlapping standalone actions or bundle replacement while one is running.
+
+## 0.12.0
+
+- Inspect dialog choices and duplicate labels without clicking. Keep pre-cancel diagnostics and report failed cleanup.
+
+## 0.11.3
+
+- Stop before confirming an extrusion when the selected sketch, profile, operation or requested scope no longer matches.
+
+## 0.11.2
+
+- Check the selected part before and during measurement. Refuse stale panels and ambiguous volume readings.
+
+## 0.11.1
+
+- Stop before a new feature, edit, sketch or mass measurement when a previous selection cannot be cleared.
+
+## 0.11.0
+
+- Calculate volume intervals after the first star and ring engraving and after the complete circular pattern.
+
+## 0.10.0
+
+- Plan a constrained sphere profile and compare observed endpoints, arc midpoint, sketch state and optional volume.
+
+## 0.9.1
+
+- Check committed numeric dialog values with units and recheck extrusion depth and generic numbers before OK.
+
+## 0.9.0
+
+- Project plane coordinates into viewport offsets with independent reference checks in the bundle and MCP.
+
+## 0.8.0
+
+- Recover in-page plan reports by run ID and reject duplicate submissions during the current injection.
+
+## 0.7.3
+
+- Read choices, lists and checkboxes back after filling and again before feature confirmation.
+
+## 0.7.2
+
+- Refuse ambiguous rendered rows, missing selection focus and unexpected final dialog picks.
+
+## 0.7.1
+
+- Detect obviously incomplete virtualized trees before walking the rows.
+
+## 0.7.0
+
+- Expose preview_plan and sphere_pattern as local read-only MCP tools over stdio.
+
+## 0.6.0
+
+- Calculate star and ring engravings on a sphere, including clearance checks and volume bounds. Planning only.
+
+## 0.5.0
+
+- Preview and run named block, cylinder and tube plans with sketch, tab and volume checks. Unverified live.
+
+## 0.4.2
+
+- Stop waiting for a new feature after dialog rejection. Require readable counts for part comparisons.
+
+## 0.4.1
+
+- Scan the tree once per snapshot. Check completeness without parsing icons or counting folders as features.
+
 ## 0.4.0
 
 - Tools a narrow window folds off the toolbar open through Onshape's "Search tools" box (`activate`).

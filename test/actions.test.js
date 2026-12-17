@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { createRequire } from 'node:module';
@@ -200,7 +200,10 @@ describe('describeDialog and fill', () => {
     window.setTimeout = (fn) => fn();
     // A dispatched click toggles a checkbox by itself, as in a browser
     const chosen = [];
-    for (const o of doc.querySelectorAll('.option')) o.addEventListener('click', () => chosen.push(o.textContent));
+    for (const o of doc.querySelectorAll('.option')) o.addEventListener('click', () => {
+      o.classList.add(SEL.activeOptionClass);
+      chosen.push(o.textContent);
+    });
     expect(await gd.fill('Radius', 2)).toBe('2 mm');
     expect(await gd.fill('Tangent propagation', true)).toBe(true);
     expect(await gd.fill('type', 'Full round')).toBe('Full round');
@@ -245,7 +248,9 @@ describe('feature actions on failure (Loopy review)', () => {
 
   it('cancel the dialog when Onshape keeps it open after OK', async () => {
     const { window, doc, gd } = setup();
-    window.setTimeout = (fn) => fn();
+    let elapsed = 0;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => elapsed);
+    window.setTimeout = (fn, ms) => { elapsed += ms; fn(); };
     // OK does nothing (a rejected feature); Cancel closes the dialog
     gd.findTool('Boolean').addEventListener('click', () => {
       doc.body.insertAdjacentHTML('beforeend', '<div class="feature-dialog">Boolean 1'
@@ -254,12 +259,13 @@ describe('feature actions on failure (Loopy review)', () => {
         + '<button class="ns-dialog-button-ok"></button><button class="ns-dialog-button-cancel"></button></div>');
       doc.querySelector('.ns-dialog-button-cancel').addEventListener('click', () => doc.querySelector('.feature-dialog').remove());
     });
-    const r = await gd.boolean({ parts: ['Part 1'] });
+    const r = await gd.boolean({ parts: ['Part 1'] }).finally(() => clock.mockRestore());
+    expect(elapsed).toBeLessThan(12000);
     expect(r.ok).toBe(false);
     expect(r.reason).toMatch(/did not accept/);
     expect(r.cancelled).toBe(true);
     expect(gd.openDialog()).toBeFalsy();
-  }, 60000);
+  });
 });
 
 describe('drop-down fields', () => {
@@ -305,5 +311,419 @@ describe('chooseOption (Loopy review)', () => {
     const [add, nw] = doc.querySelectorAll('.option');
     nw.addEventListener('click', () => { add.classList.remove('os-active'); nw.classList.add('os-active'); });
     expect(await gd.chooseOption('New')).toBe('New');
+  });
+});
+
+it('does not treat two missing part counts as proof the count stayed the same', async () => {
+  const { window, doc, gd } = setup();
+  window.setTimeout = (fn) => fn();
+  doc.querySelector('.os-parts-heading-item').remove();
+  gd.findTool('Extrude').addEventListener('click', () => {
+    doc.body.insertAdjacentHTML('beforeend', '<div class="feature-dialog"><button class="ns-dialog-button-ok"></button></div>');
+    doc.querySelector('.ns-dialog-button-ok').addEventListener('click', () => {
+      gd.openDialog().remove();
+      doc.querySelector(SEL.featuresTitle).textContent = 'Features (8)';
+      doc.body.insertAdjacentHTML('beforeend', '<div class="os-list-item ns-user-feature"><span class="os-list-item-name">Extrude 2</span></div>');
+    });
+  });
+  const result = await gd.feature('Extrude', {}, { parts: 'same' });
+  expect(result.made).toEqual(['Extrude 2']);
+  expect(result.ok).toBe(false);
+});
+
+describe('selection integrity', () => {
+  it('rejects duplicate rendered names before pressing either one', async () => {
+    const { doc, gd } = setup();
+    const row = gd.findFeature('Top');
+    row.after(row.cloneNode(true));
+    await expect(gd.revealRow('Top')).rejects.toThrow(/Multiple rendered/);
+    expect(doc.querySelector('.selected')).toBeNull();
+  });
+
+  it('refuses an unfocused field without selecting a row', async () => {
+    const { window, gd } = setup(mirrorDialog);
+    window.setTimeout = (fn) => fn();
+    const click = vi.fn();
+    gd.rowLabel('Top').addEventListener('click', click);
+    await expect(gd.pickInto('Mirror plane', 'Top')).rejects.toThrow(/focus/);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('detects an unwanted selection that survived removal', async () => {
+    const { window, doc, gd } = setup(mirrorDialog);
+    window.setTimeout = (fn) => fn();
+    selectionFields(doc);
+    doc.querySelector(SEL.selectionEntryDelete).addEventListener('click', (e) => e.stopPropagation());
+    await expect(gd.pickInto('Entities to mirror', 'Part 1')).rejects.toThrow(/Unexpected selections: Part 2/);
+  });
+
+  it('detects a previous pick displaced by a later one', async () => {
+    const { window, doc, gd } = setup(mirrorDialog);
+    window.setTimeout = (fn) => fn();
+    selectionFields(doc);
+    gd.rowLabel('Right').addEventListener('click', () => {
+      gd.dialogParam('Mirror plane').querySelector(SEL.selectionEntry).remove();
+    });
+    await expect(gd.pickInto('Mirror plane', ['Top', 'Right'])).rejects.toThrow(/lost "Top"/);
+  });
+});
+
+describe('generic dialog read-back', () => {
+  it('rejects inactive choices, ignored checkbox changes and nonboolean input', async () => {
+    const { window, doc, gd } = setup(dialogHtml);
+    window.setTimeout = (fn) => fn();
+    await expect(gd.fill('type', 'Edge')).rejects.toThrow(/did not retain/);
+    doc.querySelector(SEL.checkboxInput).addEventListener('click', (e) => e.preventDefault());
+    await expect(gd.fill('Tangent propagation', true)).rejects.toThrow(/did not retain/);
+    await expect(gd.fill('Tangent propagation', 'false')).rejects.toThrow(/boolean/);
+  });
+
+  it('cancels before OK if a later update resets a verified control', async () => {
+    const { window, doc, gd } = setup();
+    const ok = vi.fn();
+    gd.findTool('Fillet').addEventListener('click', () => {
+      doc.body.insertAdjacentHTML('beforeend', dialogHtml);
+      const dialog = gd.openDialog();
+      dialog.insertAdjacentHTML('beforeend', '<button class="ns-dialog-button-ok"></button><button class="ns-dialog-button-cancel"></button>');
+      dialog.querySelector(SEL.dialogOk).addEventListener('click', ok);
+      dialog.querySelector(SEL.dialogCancel).addEventListener('click', () => dialog.remove());
+    });
+    window.setTimeout = (fn, ms) => {
+      if (ms === 800) doc.querySelector(SEL.checkboxInput).checked = false;
+      fn();
+    };
+    const result = await gd.feature('Fillet', { 'Tangent propagation': true });
+    expect(result.ok).toBe(false);
+    expect(result.reason).toMatch(/did not retain/);
+    expect(ok).not.toHaveBeenCalled();
+    expect(gd.openDialog()).toBeFalsy();
+  });
+});
+
+describe('numeric dialog read-back', () => {
+  it.each([
+    [25.4, 'Radius: 1 in'], ['2 ft', '609.6 mm'], ['.5 m', '50 cm'],
+    ['180 deg', Math.PI + ' rad'], ['-45 deg', '-45\u00b0'], ['8', '8.0'],
+    ['#thickness / 2', 'Radius: #thickness / 2'], ['2', '2 mm'], ['2', 'Radius: 2 in'],
+  ])('accepts %s when the committed value is %s', async (requested, actual) => {
+    const { doc, window, gd } = setup(dialogHtml);
+    window.setTimeout = (fn) => fn();
+    doc.querySelector(SEL.numberField).setAttribute(SEL.automationText, actual);
+    expect(await gd.setNumber('Radius', requested)).toBe(actual);
+  });
+
+  it.each([
+    [2, 'Radius: 3 mm'], [2, '2 deg'], ['2', '3 mm'], ['2', '2.5 in'], [0, '0.00001 mm'],
+    [2, 'Other: 2 mm'], [1, '1 mm extra'], ['#width', '#height'],
+  ])('refuses %s when the page shows %s', async (requested, actual) => {
+    const { doc, window, gd } = setup(dialogHtml);
+    window.setTimeout = (fn) => fn();
+    doc.querySelector(SEL.numberField).setAttribute(SEL.automationText, actual);
+    await expect(gd.fill('Radius', requested)).rejects.toThrow(/did not retain/);
+  });
+
+  it('rejects nonfinite and missing inputs before typing', async () => {
+    const { doc, gd } = setup(dialogHtml);
+    for (const value of [Infinity, NaN, null, undefined, '', '1e999 mm', '1e-999 mm', 'Infinity mm', 'NaN']) {
+      await expect(gd.setNumber('Radius', value)).rejects.toThrow();
+    }
+    expect(doc.querySelector(SEL.numberField).value).toBe('0.2 in');
+  });
+
+  it('reads a replacement input instead of the detached original', async () => {
+    const { doc, window, gd } = setup(dialogHtml);
+    window.setTimeout = (fn) => fn();
+    const input = doc.querySelector(SEL.numberField);
+    input.addEventListener('change', () => {
+      const copy = input.cloneNode();
+      copy.value = '12 mm';
+      input.replaceWith(copy);
+    });
+    await expect(gd.setNumber('Radius', 2)).rejects.toThrow(/saw 12 mm/);
+  });
+
+  it.each(['Extrude', 'Fillet'])('cancels %s if the size changes during preview', async (tool) => {
+    const { doc, window, gd } = setup();
+    const ok = vi.fn();
+    const extrude = tool === 'Extrude';
+    if (extrude) selectableRows(doc);
+    gd.findTool(tool).addEventListener('click', () => {
+      doc.body.insertAdjacentHTML('beforeend', extrude ? dialogHtml.replace('Radius', 'Depth') : dialogHtml);
+      const dialog = gd.openDialog();
+      dialog.insertAdjacentHTML('beforeend', '<button class="ns-dialog-button-ok"></button><button class="ns-dialog-button-cancel"></button>');
+      dialog.querySelector(SEL.dialogOk).addEventListener('click', ok);
+      dialog.querySelector(SEL.dialogCancel).addEventListener('click', () => dialog.remove());
+    });
+    window.setTimeout = (fn, ms) => {
+      if (ms === (extrude ? 1200 : 800)) doc.querySelector(SEL.numberField).value = '42 mm';
+      fn();
+    };
+    const result = extrude ? await gd.extrude({ sketch: 'Sketch 1', depth: 2 }) : await gd.feature(tool, { Radius: 2 });
+    expect(result.ok).toBe(false);
+    expect(result.reason).toMatch(/saw 42 mm/);
+    expect(ok).not.toHaveBeenCalled();
+    expect(gd.openDialog()).toBeFalsy();
+  });
+});
+
+describe('stale selection preflight', () => {
+  it.each([
+    ['newSketch', 'Top'], ['extrude', { sketch: 'Sketch 1', depth: 3 }],
+    ['revolve', { sketch: 'Sketch 1', axisAt: [0, 15] }], ['mirror', { parts: 'Part 1', plane: 'Top' }],
+    ['split', { parts: 'Part 1', plane: 'Top' }], ['boolean', { parts: ['Part 1'] }],
+    ['fillet', { edgesAt: [[0, 10]], radius: 1 }], ['shell', { parts: 'Part 1', thickness: 1 }],
+    ['feature', 'Extrude'], ['editFeature', 'Sketch 1'], ['massProperties', 'Part 1'],
+  ])('stops %s when a previous row stays selected', async (action, arg) => {
+    const { doc, window, gd } = setup();
+    window.setTimeout = (fn) => fn();
+    const stale = gd.findFeature('Right');
+    stale.classList.add('selected');
+    const clicks = [];
+    doc.addEventListener('click', (e) => clicks.push(e.target.closest(SEL.listItem)));
+    const result = await gd[action](arg);
+    expect(result).toMatchObject({ ok: false, selectionBlocked: true });
+    expect(clicks).toHaveLength(3);
+    expect(clicks.every((r) => r === stale)).toBe(true);
+    expect(gd.openDialog()).toBeFalsy();
+  });
+
+  it('does not measure a combined volume if a viewport selection survives Escape', async () => {
+    const { doc, window, gd } = setup('<div class="primary-measurements">Edge selected</div>');
+    window.setTimeout = (fn) => fn();
+    const click = vi.fn();
+    doc.addEventListener('click', click);
+    const result = await gd.massProperties('Part 1');
+    expect(result).toMatchObject({ part: 'Part 1', ok: false, selectionBlocked: true });
+    expect(click).not.toHaveBeenCalled();
+  });
+});
+
+describe('read-only dialog diagnostics', () => {
+  it('returns null without a visible feature dialog and ignores mass panels', () => {
+    const { gd } = setup('<div class="feature-dialog mass-property-dialog"></div>');
+    expect(gd.inspectDialog()).toBeNull();
+  });
+
+  it('reports active choices, ambiguity, duplicates and notices without dispatching input', () => {
+    const { doc, gd } = setup(dialogHtml + '<div class="osx-bubble-message">Preview warning</div>');
+    const click = vi.fn();
+    doc.addEventListener('click', click);
+    const dialog = gd.openDialog();
+    dialog.querySelector('.option').classList.add('os-active');
+    dialog.insertAdjacentHTML('beforeend', '<div class="os-param-tabs">' +
+      '<div class="option os-active">New</div><div class="option os-active">Add</div></div>' +
+      '<div class="os-parameter-list-item"><span class="os-param-label">Radius</span></div>');
+    const before = doc.body.innerHTML;
+    const report = gd.inspectDialog();
+    expect(report.fields).toEqual(gd.describeDialog());
+    expect(report.choices).toEqual([
+      { options: ['Edge', 'Full round'], active: ['Edge'] },
+      { options: ['New', 'Add'], active: ['New', 'Add'] },
+    ]);
+    expect(report.duplicateLabels).toEqual(['Radius']);
+    expect(report.notices).toEqual(['Preview warning']);
+    expect(JSON.parse(JSON.stringify(report))).toEqual(report);
+    expect(doc.body.innerHTML).toBe(before);
+    expect(click).not.toHaveBeenCalled();
+    dialog.querySelector('.option').classList.remove('os-active');
+    expect(gd.inspectDialog().choices[0].active).toEqual([]);
+    expect(report.choices[0].active).toEqual(['Edge']);
+  });
+
+  it.each(['missing', 'ignored'])('retains the original failure if Cancel is %s', async (mode) => {
+    const { window, doc, gd } = setup();
+    let elapsed = 0;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => elapsed);
+    window.setTimeout = (fn, ms) => { elapsed += ms; fn(); };
+    gd.findTool('Boolean').addEventListener('click', () => {
+      doc.body.insertAdjacentHTML('beforeend', dialogHtml);
+      if (mode === 'ignored') gd.openDialog().insertAdjacentHTML('beforeend', '<button class="ns-dialog-button-cancel"></button>');
+    });
+    const result = await gd.boolean({ parts: ['Part 1'] }).finally(() => clock.mockRestore());
+    expect(result.reason).toMatch(/Tools/);
+    expect(result.cancelled).toBe(false);
+    expect(result.cleanupError).toMatch(/Cancel/);
+    expect(result.diagnostics.fields).toEqual(gd.describeDialog());
+    expect(gd.openDialog()).toBeTruthy();
+  });
+});
+
+describe('standalone action ownership', () => {
+  it.each([
+    ['newSketch', 'Top'], ['extrude', { sketch: 'Sketch 1', depth: 5 }], ['revolve', {}],
+    ['mirror', {}], ['split', {}], ['boolean', {}], ['fillet', {}], ['shell', {}],
+    ['feature', 'Extrude'], ['editFeature', 'Sketch 1'], ['renameFeature', 'Sketch 1', 'Test'],
+    ['createPartStudio', 'Test'], ['renameTab', 'Agent sandbox', 'Test'], ['massProperties', 'Part 1'],
+  ])('leaves a pre-existing sketch untouched before %s', async (action, ...args) => {
+    const { doc, gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane' +
+      '<button class="ns-dialog-button-cancel"></button></div>');
+    const prior = gd.openDialog();
+    const input = vi.fn();
+    for (const event of ['pointerdown', 'keydown', 'click', 'contextmenu']) doc.addEventListener(event, input);
+    const result = await gd[action](...args);
+    expect(result).toMatchObject({ ok: false, dialogBlocked: true, cancelled: false });
+    expect(input).not.toHaveBeenCalled();
+    expect(gd.openDialog()).toBe(prior);
+    expect(gd.actionInProgress()).toBeNull();
+    expect(await gd.sketchState()).toBe('underdefined');
+  });
+
+  it('releases the lock on a thrown exception and never queues an overlapping request', async () => {
+    const { gd } = setup();
+    const first = gd.renameFeature('Absent row', 'Test');
+    expect(gd.actionInProgress()).toBe('renameFeature');
+    const second = gd.massProperties('Part 1');
+    await expect(first).rejects.toThrow(/No row/);
+    expect(await second).toMatchObject({ ok: false, busy: true });
+    expect(gd.actionInProgress()).toBeNull();
+    const later = await gd.createPartStudio('Agent sandbox');
+    expect(later.reason).toMatch(/already exists/);
+  });
+});
+
+describe('ambiguous dialog controls', () => {
+  it('rejects duplicate fields even if an unlabelled option matches the submitted value', async () => {
+    const { doc, gd } = setup(dialogHtml);
+    const field = gd.dialogParam('Radius');
+    field.after(field.cloneNode(true));
+    const click = vi.fn();
+    doc.addEventListener('click', click);
+    await expect(gd.fill('Radius', 'Edge')).rejects.toThrow(/Multiple visible fields/);
+    const re = /^Radius$/g;
+    re.lastIndex = 2;
+    expect(() => gd.dialogParam(re)).toThrow(/Multiple visible fields/);
+    expect(re.lastIndex).toBe(2);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('deduplicates equivalent labels on one row and excludes a hidden second row', () => {
+    const { gd } = setup(dialogHtml);
+    const field = gd.dialogParam('Radius');
+    field.querySelector('input').setAttribute('data-display-tooltip', 'Radius');
+    const copy = field.cloneNode(true);
+    Object.defineProperty(copy, 'offsetParent', { get: () => null });
+    field.after(copy);
+    expect(gd.dialogParam(['Radius', /^Rad/])).toBe(field);
+  });
+
+  it('rejects competing option groups and duplicate options before pressing either one', async () => {
+    const { doc, gd } = setup(dialogHtml);
+    const group = doc.querySelector(SEL.paramTabs);
+    const extra = group.cloneNode(true);
+    gd.openDialog().append(extra);
+    const click = vi.fn();
+    doc.addEventListener('click', click);
+    await expect(gd.fill('type', 'Edge')).rejects.toThrow(/Multiple choice groups/);
+    extra.remove();
+    group.append(group.firstElementChild.cloneNode(true));
+    await expect(gd.fill('type', 'Edge')).rejects.toThrow(/Multiple visible options/);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('does not substitute a separately labelled option group for a misspelled label', async () => {
+    const { doc, gd } = setup(dialogHtml);
+    doc.querySelector(SEL.dialogParamItem).insertAdjacentHTML('afterbegin', '<span class="os-param-label">Style</span>');
+    await expect(gd.fill('typo', 'Edge')).rejects.toThrow(/No field labelled/);
+  });
+
+  it('fills an unlabelled option group outside a parameter row', async () => {
+    const { doc, gd, window } = setup('<div class="feature-dialog"><div class="os-param-tabs">' +
+      '<div class="option">New</div></div></div>');
+    window.setTimeout = (fn) => fn();
+    const option = doc.querySelector(SEL.paramOption);
+    option.onclick = () => option.classList.add(SEL.activeOptionClass);
+    expect(await gd.fill('operation', 'New')).toBe('New');
+  });
+});
+
+describe('generic viewport selection checks', () => {
+  function page() {
+    const { doc, window, gd } = setup(mirrorDialog + '<canvas></canvas>');
+    selectionFields(doc);
+    window.setTimeout = (fn) => fn();
+    const canvas = doc.querySelector('canvas');
+    canvas.getBoundingClientRect = () => ({ left: 10, top: 20, width: 400, height: 200 });
+    const list = gd.dialogParam('Entities to mirror').querySelector(SEL.selectionList);
+    const add = (name) => {
+      const entry = doc.createElement('li');
+      entry.className = 'os-param-selection-list-entry';
+      entry.textContent = name;
+      list.append(entry);
+    };
+    return { doc, window, gd, canvas, list, add };
+  }
+
+  it('clears a stale point-only field, checks the new name and resolves coordinates from the canvas', async () => {
+    const { gd, canvas, add } = page();
+    const clicks = [];
+    canvas.onclick = (event) => {
+      clicks.push([event.clientX, event.clientY]);
+      add('Edge of Axle');
+    };
+    expect(await gd.fill('Entities to mirror', { at: [-5, 12], expect: 'Edge of Axle' })).toEqual(['Edge of Axle']);
+    expect(clicks).toEqual([[205, 132]]);
+  });
+
+  it('keeps named rows and multiple equal labels with separate picks', async () => {
+    const { gd, canvas, add } = page();
+    canvas.onclick = () => add('Edge');
+    const result = await gd.fill('Entities to mirror', ['Part 1', { at: [0, 2] }, { at: [2, 0] }]);
+    expect(result).toEqual(['Part 1', 'Edge', 'Edge']);
+  });
+
+  it.each([null, 4, { at: [0] }, { at: [NaN, 2] }, { at: [200, 0] }, { at: [0, -100] },
+    { at: [0, 0], expect: '' }])('validates all picks before changing the field for %j', async (bad) => {
+    const { gd, doc, list } = page();
+    const click = vi.fn();
+    doc.addEventListener('click', click);
+    await expect(gd.fill('Entities to mirror', ['Part 1', bad])).rejects.toThrow(/selection/i);
+    expect(click).not.toHaveBeenCalled();
+    expect(list.textContent).toContain('Part 2');
+  });
+
+  it.each(['miss', 'wrong', 'multiple', 'displaced'])('refuses a %s pick', async (fault) => {
+    const { gd, canvas, list, add } = page();
+    canvas.onclick = () => {
+      if (fault === 'displaced') list.replaceChildren();
+      if (fault === 'multiple') add('Extra');
+      if (fault !== 'miss') add(fault === 'wrong' ? 'Wrong' : 'Edge');
+    };
+    await expect(gd.fill('Entities to mirror', ['Part 1', { at: [10, 10], expect: 'Edge' }]))
+      .rejects.toThrow(/selection/);
+  });
+
+  it.each(['resize', 'focus'])('stops before clicking if %s changes during hover', async (fault) => {
+    const { gd, canvas, list } = page();
+    const click = vi.fn();
+    canvas.onclick = click;
+    canvas.onmousemove = () => {
+      if (fault === 'focus') list.classList.remove(SEL.selectionFocusClass);
+      else canvas.getBoundingClientRect = () => ({ left: 20, top: 20, width: 380, height: 200 });
+    };
+    await expect(gd.fill('Entities to mirror', { at: [0, 0] })).rejects.toThrow(/focus|Viewport/);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('cancels a generic feature when a previously accepted row changes during preview', async () => {
+    const { doc, window, gd } = setup();
+    const ok = vi.fn();
+    gd.findTool('Mirror').onclick = () => {
+      doc.body.insertAdjacentHTML('beforeend', mirrorDialog);
+      selectionFields(doc);
+      const dialog = gd.openDialog();
+      dialog.querySelector(SEL.dialogOk).onclick = ok;
+      dialog.insertAdjacentHTML('beforeend', '<button class="ns-dialog-button-cancel"></button>');
+      dialog.querySelector(SEL.dialogCancel).onclick = () => dialog.remove();
+    };
+    window.setTimeout = (fn, ms) => {
+      if (ms === 800) doc.querySelector(SEL.selectionEntry).textContent = 'Part 3';
+      fn();
+    };
+    const result = await gd.feature('Mirror', { 'Entities to mirror': 'Part 1', 'Mirror plane': 'Top' });
+    expect(result.reason).toMatch(/Selection changed/);
+    expect(result.cancelled).toBe(true);
+    expect(result.set['Entities to mirror']).toEqual(['Part 1']);
+    expect(result.diagnostics.fields[0].value).toEqual(['Part 3']);
+    expect(ok).not.toHaveBeenCalled();
   });
 });

@@ -6,7 +6,7 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const pkg = require(path.join(root, 'package.json'));
 const parts = ['src/selectors.js', 'src/reader.js'].concat(
-  fs.existsSync(path.join(root, 'src/actions.js')) ? ['src/actions.js'] : [],
+  fs.existsSync(path.join(root, 'src/actions.js')) ? ['src/actions.js', 'src/plans.js', 'src/pattern.js', 'src/project.js'] : [],
 );
 
 // The bundle is pasted into the page by an agent, so keep it small: drop the Node export line, block
@@ -25,8 +25,15 @@ const out = `// Ghost Draft ${pkg.version} (GPL-3.0) https://github.com/ZOGWORK/
 // Reads the Onshape page and drives its UI. Makes no network requests.
 (function () {
 ${body}
+  if (window.GhostDraft && window.GhostDraft.planStatus && window.GhostDraft.planStatus().running) throw new Error('A plan is running');
+  if (window.GhostDraft && window.GhostDraft.actionInProgress && window.GhostDraft.actionInProgress()) throw new Error('An action is running');
   var api = createReader(document, GD_SELECTORS);
   if (typeof createActions === 'function') Object.assign(api, createActions(document, window, GD_SELECTORS, api));
+  if (typeof createPlans === 'function') Object.assign(api, createPlans(api, GD_SELECTORS));
+  if (typeof spherePattern === 'function') api.spherePattern = (input) => spherePattern(input, GD_SELECTORS);
+  if (typeof sphereProfile === 'function') api.sphereProfile = sphereProfile;
+  if (typeof starProfile === 'function') api.starProfile = starProfile;
+  if (typeof projectPicks === 'function') api.projectPicks = projectPicks;
   api.version = ${JSON.stringify(pkg.version)};
   window.GhostDraft = api;
 })();

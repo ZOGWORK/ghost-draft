@@ -3,7 +3,49 @@
 An action is **verified** only after it ran in a real Onshape Part Studio and Ghost Draft's own read-back
 matched what was asked (AGENTS.md rule 6). Unit tests do not count.
 
+## Offline bundle integration
+
+The cylinder test in test/bundle.test.js runs the built script in jsdom. The event
+handlers in test/fixtures/cylinder-page.js simulate a sketch, dimension, constraint,
+two renames, extrusion and mass panel on top of the sanitized Part Studio fixture.
+The success case checks viewport offsets, typed values, selected rows and the final
+report. Failure cases inspect which dialogs were committed if anchoring failed, depth
+reset or volume disagreed. A duplicate run ID must not commit a second edit.
+
+The test supplies synthetic geometry responses and an accelerated clock. It cannot
+verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
+No action changes verification status based on this test.
+
 ## Page reader
+
+**0.17.3, verified live 2026-12-17** in a new Part Studio ("Ghost Draft") with the Windows Chrome:
+
+| Check | Result |
+| --- | --- |
+| Tree with one folder, closed | Features (12), `complete: true` |
+| Same folder open (13 rows shown) | Features (12), `complete: true`, nested row listed; 0.17.2 said incomplete |
+| `runPlan` block 20 × 10 × 5 | 999.99986 mm³ (1000 expected) |
+| `runPlan` cylinder Ø10 × 8 | 628.31853 mm³ (628.31853) |
+| `runPlan` tube Ø12 / Ø6 × 4 | 452.38934 then 339.29201 mm³ |
+| `runPlan` tube Ø16 / Ø4 × 6 on Front, folder open | 1206.37158 then 1130.97336 mm³, bore removal check passed |
+| Cylinder whose centre pick hit a part | `constrain` saw "A constraint must involve something from the sketch.", `circle` returned `ok: false`, the plan cancelled its sketch (`cancelled: true`) |
+| `createPartStudio`, `renameTab` | made "Part Studio 1", renamed it "GD verify", then "Ghost Draft" |
+
+Still **unverified** live: the sphere, star and engraving planners, viewport calibration, revolve axis
+checks, dialog diagnostics and the tab guard on a real tab change.
+
+The 0.17.2 tree scanner is **unverified** live. Offline coverage includes nested
+SVG classes, row moves across the parts heading and exact DOM class tokens.
+
+Viewport margin and curved profile checks in 0.17.1 are **unverified** live.
+Synthetic tests compare projected bounds against samples across a full rotation.
+
+Tab guards in 0.16.2 are **unverified** live. Offline tests replace a same-named
+tab during circle drawing, sketch confirmation and extrusion. They check that the
+runner stops without sending another input or cancelling the replacement dialog.
+
+The 0.16.1 readTree and plan checkpoint changes are **unverified** live. The offline
+runner reads fresh rows after each feature creation, rename and mass measurement.
 
 | Function | Status | Date | Onshape build | Evidence |
 | --- | --- | --- | --- | --- |
@@ -28,6 +70,52 @@ matched what was asked (AGENTS.md rule 6). Unit tests do not count.
   actions can drive the UI from inside the page without moving the real mouse.
 
 ## Modelling actions
+
+The 0.13.0 revolve axis and optional New checks are **unverified** live. The earlier
+revolve evidence covers the original action only. Confirm the focus marker, selected
+axis text, operation controls and part count in an approved document.
+
+The 0.12.3 generic selection checks in fill and feature are **unverified** live.
+Some tools may group multiple entities into one entry. Such a pick will stop for inspection.
+
+The 0.12.2 parameter and option disambiguation checks are **unverified** live.
+Inspect repeated field names and unlabelled choice groups before retrying a rejected fill.
+
+The 0.12.1 standalone action lock and pre-existing dialog checks are **unverified** live.
+Synthetic tests check that no input is sent when a sketch or feature dialog is already open.
+
+The 0.12.0 inspectDialog reader and failure cleanup in guarded features and feature() are **unverified** live.
+Offline tests cover active options, duplicate labels and missing or ineffective Cancel controls.
+
+The 0.11.3 extrude preflight is **unverified** live. The proposed profile labels and
+whole-sketch entry forms in selectors.js come from synthetic fixtures. A different
+label or multiple entries stops the operation. During the next approved run, check
+the profile and active option in describeDialog and the rendered controls for both a
+New extrusion and a scoped Remove before relying on the new preflight.
+
+The 0.11.2 massProperties target and panel checks are **unverified** live. Confirm the
+part row remains selected while the mass panel opens, including with a virtualized tree.
+A missing selection now stops the measurement instead of accepting an unscoped volume.
+
+The 0.11.1 selection preflight is **unverified** live. A stuck row or selection readout now
+returns selectionBlocked before starting a sketch, solid feature, edit or measurement.
+Inspect the active tool and selection before retrying. A blocked mass check is never retried automatically.
+
+The 0.9.1 numeric checks in setNumber, fill, feature, extrude, fillet and shell are **unverified** live.
+Test converted units and rebuilt inputs before relying on them for an unattended build.
+
+The 0.8.0 in-memory report and duplicate-run guard are **unverified** live.
+
+The 0.7.3 control read-back changes in fill and feature are **unverified** live.
+
+The 0.7.2 row ambiguity, focus and final selection checks are **unverified** live.
+Recheck multi-row selection in particular on the next approved run.
+
+The plan runner and its block, cylinder and tube recipes are **unverified** live.
+Only offline planning and simulated action sequences have been tested.
+
+The 0.4.2 early exit on rejected dialogs and missing-count guard are **unverified** live.
+The evidence below covers the earlier action paths.
 
 All runs were in the "Agent sandbox" Part Studio of one document, Onshape 1.224.1000707, on 2026-12-08,
 driving the page with synthetic events from the injected script. Volumes come from Ghost Draft's own

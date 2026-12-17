@@ -24,11 +24,13 @@ values into Onshape's fields, and reads the feature list back. It makes no netwo
    If it does not exist yet (and the user agreed), `await GhostDraft.createPartStudio('Agent sandbox')`.
 2. Build the script: `npm run bundle` writes `dist/ghostdraft.inject.js`.
 3. Run the whole file in the page (for example with a "run JavaScript in the page" browser tool). It sets
-   `window.GhostDraft` and returns `"Ghost Draft 0.3.0 loaded"`.
+   `window.GhostDraft` and returns `"Ghost Draft <version> loaded"`.
 4. `GhostDraft.snapshot()` shows the tab, features, parts and whether every row was readable.
 
 Calls that take longer than your tool's time limit keep running in the page. Start long sequences as
 `(async () => { window.__run = await ... })()` and read `window.__run` in a later call.
+
+For blocks, cylinders and tubes, see [checked plans](../docs/plans.md). Preview first, then run once after permission. Inspect failures before continuing. This path is unverified live.
 
 ## A simple part, end to end
 
@@ -75,7 +77,7 @@ part count changed the way the operation should.
 | `sketchState()` | `'defined'`, `'underdefined'` or `'error: …'` for the open sketch. |
 | `closeSketch()` | Confirms the sketch; `made[0]` is its name. |
 | `extrude({ sketch, depth, operation, scope, flip })` | `operation`: New, Add, Remove, Intersect. `scope`: part(s) a Remove/Add/Intersect acts on. Flips by itself when Onshape says the cut misses. |
-| `revolve({ sketch, axisAt })` | `axisAt`: viewport point on a sketch line to use as the axis. |
+| `revolve({ sketch, axisAt, axisLabel, operation })` | Pick a line at a viewport offset. Optional `axisLabel` requires the exact observed selection text. For a separate solid use `operation: 'New'` to require exactly one additional part. New checks unverified live. |
 | `fillet({ edgesAt, radius })` | `edgesAt`: viewport points on the edges. |
 | `shell({ parts, thickness })`, `shell({ faceAt, thickness })` | Hollow whole parts, or remove the face under a viewport point (open shell). |
 | `split({ parts, plane })`, `boolean({ parts, operation, targets })`, `mirror({ parts, plane })` | Union, split and mirror verified. Subtract and intersect are verified through `feature('Boolean', { operation: 'Subtract' | 'Intersect', Tools, Targets })`. |
@@ -97,6 +99,12 @@ Linear pattern, Loft, Sweep, Draft, Boolean subtract, …):
 2. Run it with the labels you saw:
    `await G.feature('Plane', { Entities: 'Top', 'Offset distance': 12, 'Flip normal': true }, { parts: 'same' })`.
    - `selection` takes row names (`'Top'`, `'Part 2'`) and/or viewport points `{ at: [dx, dy] }`.
+     The per-pick checks below are unverified live.
+     Each point must add exactly one nonempty entry and preserve prior picks. When its label
+     is known, use `{ at: [dx, dy], expect: 'Edge of Axle' }` with the exact observed label.
+     A point-only request clears previous entries in that field. An empty list clears the
+     field. Generic feature confirmation checks entry order and names again. A label cannot
+     distinguish different edges that share the same text. Verify geometry independently.
    - A `choice` row with no label (for example Boolean's Union / Subtract / Intersect) can be given any
      key; Ghost Draft finds the row by the option text.
    - `options.parts`: `'more'`, `'fewer'` or `'same'` makes `ok` also check the part count.
@@ -111,6 +119,43 @@ and `await G.dimensionAt([x, y], [px, py], 25)` (one entity) or `dimensionAt([[x
 
 Always check volumes after a feature that changes solids (`massProperties`) against your own arithmetic,
 and re-read `parts()`: Onshape renumbers parts when one is consumed.
+
+## Avoid interrupting an open sketch
+
+Unverified live (offline tests only).
+
+Before starting another feature, check `G.actionInProgress()` and `G.inspectDialog()`.
+A standalone feature, sketch opener, edit opener, rename, tab action or mass measurement
+returns `busy: true` if another such action is in flight. It returns `dialogBlocked: true`
+if a feature dialog was already open. Neither case queues the request. Inspect current
+state before continuing. Never automatically close a user's dialog. Low-level presses
+and in-sketch operations remain available for the active workflow. Avoid concurrent use.
+
+## Diagnose a rejected feature
+
+Unverified live (offline tests only).
+
+Call `G.inspectDialog()` while a feature dialog is open. It reads fields, visible choice
+groups with their active options, duplicate field labels and visible notices without
+clicking. It returns null when no feature dialog is visible. An empty or multi-value
+active list is ambiguous. Notices may predate the current action.
+
+For a failed guarded feature or generic feature, inspect `result.diagnostics` or
+`G.planReport(runId).last.diagnostics` if available. These are observations before
+cleanup. Check `cancelled` and `cleanupError` before continuing. If cleanup failed,
+inspect the current dialog and tree. Never repeat the mutation just to see its fields.
+Diagnostics can contain private part names. Redact them before sharing.
+
+## Numeric dialog checks
+
+Pass lengths as numbers in mm or explicit strings. Use strings for angles and counts.
+For example, use `'30 deg'` for an angle and `'8'` for a pattern count.
+Ghost Draft compares mm, cm, m, in and ft as lengths, deg, degrees with the degree sign
+and rad as angles, and bare numeric strings as unitless values. It reads the current field
+after entry, then checks generic numbers and extrusion depth again before confirmation.
+Relative tolerance is one part per billion. Rounded displays can cause a conservative stop.
+Expressions must remain textually identical after trimming. They are never evaluated by
+Ghost Draft. These checks do not cover sketch canvas dimension boxes. Unverified live.
 
 ## Fully defined sketches
 

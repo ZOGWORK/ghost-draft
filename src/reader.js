@@ -22,12 +22,18 @@ function createReader(doc, SEL) {
   }
 
   function classes(el) {
-    return el && el.classList ? Array.from(el.classList) : [];
+    const value = el.getAttribute('class');
+    // DOM class tokens are separated by ASCII whitespace only.
+    return value ? value.match(/[^\t\n\f\r ]+/g) || [] : [];
   }
 
   function hasClassMatching(el, pattern) {
-    const all = [el].concat(Array.from(el.querySelectorAll('*')));
-    return all.some((node) => classes(node).some((c) => pattern.test(c)));
+    // Walk just this subtree, stopping at the first matching class.
+    const walker = doc.createTreeWalker(el, 1); // NodeFilter.SHOW_ELEMENT
+    do {
+      if (classes(walker.currentNode).some((c) => pattern.test(c))) return true;
+    } while (walker.nextNode());
+    return false;
   }
 
   /** Tool label without its shortcut: "Extrude (shift+e)" -> "Extrude". */
@@ -55,19 +61,31 @@ function createReader(doc, SEL) {
   }
 
   /** Feature rows and part rows, split at the "Parts (n)" heading. */
-  function rows() {
-    const all = Array.from(doc.querySelectorAll(SEL.listItem)).filter(
-      (el) =>
-        !el.classList.contains(SEL.rollbackBarClass) &&
-        // Only Onshape's own folder: a user feature or part may also be called "Default geometry".
-        !(el.classList.contains(SEL.defaultFeatureClass) && text(el.querySelector(SEL.listItemName)) === SEL.defaultFolderName),
-    );
-    const h = all.findIndex((el) => el.classList.contains(SEL.partsHeadingClass));
-    return {
-      features: h === -1 ? all : all.slice(0, h),
-      heading: h === -1 ? null : all[h],
-      parts: h === -1 ? [] : all.slice(h + 1),
-    };
+  function rows(countOnly = false) {
+    const all = doc.querySelectorAll(SEL.listItem);
+    const features = [];
+    const parts = [];
+    let heading = null;
+    let seen = 0;
+    for (let i = 0, n = all.length; i < n; i++) {
+      const el = all[i];
+      const tokens = classes(el);
+      if (tokens.includes(SEL.rollbackBarClass)) continue;
+      const isDefault = tokens.includes(SEL.defaultFeatureClass);
+      // A user feature or part may also be called "Default geometry".
+      if (isDefault && text(el.querySelector(SEL.listItemName)) === SEL.defaultFolderName) continue;
+      if (heading) parts.push(el);
+      else if (tokens.includes(SEL.partsHeadingClass)) {
+        heading = el;
+        if (countOnly) break;
+      } else {
+        if (!countOnly) features.push(el);
+        // "Features (n)" counts a folder once and never the rows inside it, so an open folder's
+        // nested rows are listed but not counted. Seen live: one folder, Features (12), 13 rows.
+        if ((isDefault || tokens.includes(SEL.userFeatureClass)) && !tokens.includes(SEL.nestedClass)) seen++;
+      }
+    }
+    return { features, heading, parts, seen };
   }
 
   function iconRefs(el) {
@@ -120,11 +138,20 @@ function createReader(doc, SEL) {
   /** True when every feature row is in the page (Onshape renders only those near the visible part). */
   function featuresComplete() {
     const count = featureCount();
-    return count !== null && features().length >= count;
+    if (count === null) return false;
+    // Even including folders, rollback and unrelated elements, there are too few
+    // candidate rows. This upper bound can prove absence only, never completeness.
+    const upper = doc.getElementsByClassName(SEL.defaultFeatureClass).length +
+      doc.getElementsByClassName(SEL.userFeatureClass).length;
+    return upper >= count && rows(true).seen === count;
   }
 
   function parts() {
-    return rows().parts.map((el) => text(el.querySelector(SEL.listItemName)));
+    return partNames(rows().parts);
+  }
+
+  function partNames(elements) {
+    return elements.map((el) => text(el.querySelector(SEL.listItemName)));
   }
 
   function countFrom(label) {
@@ -134,7 +161,10 @@ function createReader(doc, SEL) {
 
   /** The count Onshape prints in "Parts (n)", or null when the heading is not shown. */
   function partCount() {
-    const h = rows().heading;
+    return headingCount(rows().heading);
+  }
+
+  function headingCount(h) {
     return h ? countFrom(text(h.querySelector(SEL.listItemName))) : null;
   }
 
@@ -161,6 +191,19 @@ function createReader(doc, SEL) {
     );
   }
 
+  /** One synchronous pass. No row objects or DOM references are cached across UI work. */
+  function readTree() {
+    const list = rows();
+    const count = featureCount();
+    return {
+      features: list.features.map(rowInfo),
+      featureCount: count,
+      complete: list.seen === count,
+      partCount: headingCount(list.heading),
+      parts: partNames(list.parts),
+    };
+  }
+
   /**
    * Everything an agent needs to compare before and after an action.
    *
@@ -170,13 +213,12 @@ function createReader(doc, SEL) {
    * through the feature list's filter box instead.
    */
   function snapshot() {
-    const f = features();
-    const user = f.filter((x) => x.kind === 'user');
-    const count = featureCount();
+    const tree = readTree();
+    const user = tree.features.filter((x) => x.kind === 'user');
     return {
       tab: activeTab(),
-      featureCount: count,
-      complete: featuresComplete(),
+      featureCount: tree.featureCount,
+      complete: tree.complete,
       features: user.map((x) => {
         const flags = x.states
           .concat(x.error && !x.states.some((st) => SEL.errorStatePattern.test(st)) ? ['error: ' + x.message] : [])
@@ -184,8 +226,8 @@ function createReader(doc, SEL) {
           .concat(x.suppressed ? ['suppressed'] : []);
         return flags.length ? x.name + ' [' + flags.join(', ') + ']' : x.name;
       }),
-      partCount: partCount(),
-      parts: parts(),
+      partCount: tree.partCount,
+      parts: tree.parts,
     };
   }
 
@@ -205,6 +247,7 @@ function createReader(doc, SEL) {
     featureCount,
     tools,
     findTool,
+    readTree,
     snapshot,
   };
 }

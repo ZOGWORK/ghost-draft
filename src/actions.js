@@ -15,7 +15,32 @@
 function createActions(doc, win, SEL, reader) {
   'use strict';
 
-  const sleep = (ms) => new Promise((resolve) => win.setTimeout(resolve, ms));
+  // Pin the original DOM node so even a same-name replacement fails closed.
+  // A lost tab stays lost through error handlers, including dialog cleanup.
+  const tabFailure = 'Active tab changed, missing or ambiguous. Inspect the original tab before retrying.';
+  let pinned = null;
+  function checkTab(full = false) {
+    if (!pinned) return;
+    const { node, name } = pinned;
+    if (!pinned.lost && node && name && node.isConnected && node.classList.contains(SEL.tabActiveClass) &&
+        reader.text(node.querySelector(SEL.tabName)) === name) {
+      if (!full) return;
+      const tabs = reader.tabs();
+      if (tabs.filter((t) => t.active).length === 1 && tabs.filter((t) => t.name === name).length === 1) return;
+    }
+    pinned.lost = true;
+    throw new Error(tabFailure);
+  }
+
+  function dispatch(target, event) {
+    checkTab();
+    target.dispatchEvent(event);
+  }
+
+  async function sleep(ms) {
+    await new Promise((resolve) => win.setTimeout(resolve, ms));
+    checkTab(true);
+  }
 
   async function waitFor(check, timeout = 8000, step = 150) {
     const end = Date.now() + timeout;
@@ -55,11 +80,11 @@ function createActions(doc, win, SEL, reader) {
     const down = Object.assign({}, base, { buttons: opts.button === 2 ? 2 : 1 });
     const up = Object.assign({}, base, { buttons: 0 });
     for (const t of ['pointerover', 'mouseover', 'pointermove', 'mousemove', 'pointerdown', 'mousedown']) {
-      target.dispatchEvent(mouseEvent(t, down));
+      dispatch(target, mouseEvent(t, down));
     }
-    for (const t of ['pointerup', 'mouseup']) target.dispatchEvent(mouseEvent(t, up));
-    if (opts.button === 2) target.dispatchEvent(mouseEvent('contextmenu', up));
-    else target.dispatchEvent(mouseEvent('click', up));
+    for (const t of ['pointerup', 'mouseup']) dispatch(target, mouseEvent(t, up));
+    if (opts.button === 2) dispatch(target, mouseEvent('contextmenu', up));
+    else dispatch(target, mouseEvent('click', up));
     return target;
   }
 
@@ -69,7 +94,7 @@ function createActions(doc, win, SEL, reader) {
     const keyCode = codes[k] || k.toUpperCase().charCodeAt(0);
     const code = k.length === 1 ? (/\d/.test(k) ? 'Digit' + k : 'Key' + k.toUpperCase()) : k;
     for (const t of ['keydown', 'keypress', 'keyup']) {
-      target.dispatchEvent(
+      dispatch(target,
         new win.KeyboardEvent(t, Object.assign({ key: k, code, keyCode, which: keyCode, bubbles: true, cancelable: true }, mods)),
       );
     }
@@ -77,13 +102,15 @@ function createActions(doc, win, SEL, reader) {
 
   /** Type a value into an Angular-bound input and commit it with Enter. */
   async function setField(input, value) {
+    checkTab();
     input.focus();
     const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set;
+    checkTab();
     setter.call(input, value);
-    input.dispatchEvent(new win.Event('input', { bubbles: true }));
-    input.dispatchEvent(new win.Event('change', { bubbles: true }));
+    dispatch(input, new win.Event('input', { bubbles: true }));
+    dispatch(input, new win.Event('change', { bubbles: true }));
     for (const t of ['keydown', 'keypress', 'keyup']) {
-      input.dispatchEvent(new win.KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      dispatch(input, new win.KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
     }
     await sleep(600);
   }
@@ -117,6 +144,7 @@ function createActions(doc, win, SEL, reader) {
     }
     const trigger = doc.querySelector(SEL.toolSearchTrigger);
     if (!trigger) throw new Error('No toolbar tool named "' + name + '" is showing, and there is no tool search');
+    checkTab();
     if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.blur) doc.activeElement.blur();
     press(trigger);
     const input = await waitFor(() =>
@@ -125,9 +153,11 @@ function createActions(doc, win, SEL, reader) {
       ), 3000);
     if (!input) throw new Error('The tool search box did not open');
     const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set;
+    checkTab();
     input.focus();
+    checkTab();
     setter.call(input, name);
-    input.dispatchEvent(new win.Event('input', { bubbles: true }));
+    dispatch(input, new win.Event('input', { bubbles: true }));
     const hit = await waitFor(() =>
       Array.from(doc.querySelectorAll(SEL.toolbarTool.split(' ').pop())).find(
         (t) => visible(t) && reader.text(t.querySelector(SEL.toolLabel)) === name,
@@ -149,9 +179,13 @@ function createActions(doc, win, SEL, reader) {
     );
   }
 
+  class AmbiguousRow extends Error {}
+
   function rowLabel(name) {
     const all = Array.from(doc.querySelectorAll(SEL.listItem));
-    const row = all.find((el) => reader.text(el.querySelector(SEL.listItemName)) === name);
+    const matches = all.filter((el) => reader.text(el.querySelector(SEL.listItemName)) === name);
+    if (matches.length > 1) throw new AmbiguousRow('Multiple rendered rows named "' + name + '"');
+    const row = matches[0];
     if (!row) throw new Error('No row named "' + name + '" in the feature or part list (long lists: filter first)');
     return row.querySelector(SEL.listItemLabel) || row;
   }
@@ -175,15 +209,18 @@ function createActions(doc, win, SEL, reader) {
     try {
       return rowLabel(name);
     } catch (missing) {
+      if (missing instanceof AmbiguousRow) throw missing;
       const box = listScroller();
       if (!box) throw missing;
       for (let top = 0; top <= box.scrollHeight; top += Math.max(100, box.clientHeight * 0.8)) {
+        checkTab();
         box.scrollTop = top;
-        box.dispatchEvent(new win.Event('scroll'));
+        dispatch(box, new win.Event('scroll'));
         await sleep(300);
         try {
           return rowLabel(name);
-        } catch {
+        } catch (e) {
+          if (e instanceof AmbiguousRow) throw e;
           // not rendered at this scroll position yet
         }
       }
@@ -211,16 +248,33 @@ function createActions(doc, win, SEL, reader) {
     const d = openDialog();
     if (!d) throw new Error('No feature dialog is open');
     const wanted = [].concat(label);
-    const l = Array.from(d.querySelectorAll(SEL.dialogLabel)).find((e) =>
-      wanted.some((w) => (w instanceof RegExp ? w.test(reader.text(e)) : reader.text(e) === w)),
-    );
-    if (l) return l.closest(SEL.dialogParamItem) || l.parentElement;
-    // A drop-down has no label element: its name is an attribute on the select (Plane type, End type)
-    const named = Array.from(d.querySelectorAll('[' + SEL.listLabelAttr + ']')).find((e) =>
-      wanted.some((w) => (w instanceof RegExp ? w.test(e.getAttribute(SEL.listLabelAttr)) : e.getAttribute(SEL.listLabelAttr) === w)),
-    );
-    if (named) return named.closest(SEL.dialogParamItem) || named.parentElement;
-    throw new Error('No field labelled ' + wanted.join(' / ') + ' in the open dialog');
+    // Clone stateful predicates once so a successful match cannot hide a duplicate.
+    const tests = wanted.map((w) => {
+      if (!(w instanceof RegExp)) return (text) => w === text;
+      const pattern = new RegExp(w.source, w.flags);
+      return (text) => {
+        pattern.lastIndex = 0;
+        return pattern.test(text);
+      };
+    });
+    const matches = new Set();
+    function collect(el, text) {
+      const row = el.closest(SEL.dialogParamItem) || el.parentElement;
+      if (visible(row) && tests.some((test) => test(text))) matches.add(row);
+    }
+    for (const el of d.querySelectorAll(SEL.dialogLabel)) collect(el, reader.text(el));
+    for (const el of d.querySelectorAll('[' + SEL.listLabelAttr + ']')) collect(el, el.getAttribute(SEL.listLabelAttr));
+    if (matches.size > 1) throw new Error('Multiple visible fields labelled ' + wanted.join(' / '));
+    if (matches.size === 1) return matches.values().next().value;
+    throw new MissingField('No field labelled ' + wanted.join(' / ') + ' in the open dialog');
+  }
+
+  class MissingField extends Error {}
+
+  function uniqueOption(options, value) {
+    const matches = Array.from(options).filter((o) => visible(o) && reader.text(o) === value);
+    if (matches.length > 1) throw new Error('Multiple visible options named "' + value + '"');
+    return matches[0];
   }
 
   function viewport() {
@@ -234,16 +288,17 @@ function createActions(doc, win, SEL, reader) {
 
   function move(vp, x, y) {
     const init = { bubbles: true, cancelable: true, view: win, clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', isPrimary: true };
-    vp.el.dispatchEvent(mouseEvent('pointermove', init));
-    vp.el.dispatchEvent(mouseEvent('mousemove', init));
+    dispatch(vp.el, mouseEvent('pointermove', init));
+    dispatch(vp.el, mouseEvent('mousemove', init));
   }
 
   /** Press the viewport at a point given in px from its centre, moving the pointer there first. */
-  async function pressCanvas(vp, dx, dy) {
+  async function pressCanvas(vp, dx, dy, beforePress) {
     const x = vp.cx + dx;
     const y = vp.cy + dy;
     move(vp, x, y);
     await sleep(120);
+    if (beforePress) beforePress();
     press(vp.el, { x, y, target: vp.el });
     await sleep(250);
   }
@@ -268,6 +323,7 @@ function createActions(doc, win, SEL, reader) {
     // selection readout shows them. Escape, sent with nothing focused, clears a Part Studio selection.
     const readout = () => reader.text(doc.querySelector(SEL.selectionReadout));
     for (let i = 0; i < 2 && readout(); i++) {
+      checkTab();
       if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.blur) doc.activeElement.blur();
       key('Escape');
       await sleep(400);
@@ -275,12 +331,17 @@ function createActions(doc, win, SEL, reader) {
     return !doc.querySelector(SEL.listItem + '.' + SEL.selectedClass) && !readout();
   }
 
+  function selectionFailure() {
+    return { ok: false, reason: 'Previous selection could not be cleared', selectionBlocked: true };
+  }
+
   /** Scroll the feature list to its end, where Onshape adds new features, and let it render. */
   async function scrollListToEnd() {
     const box = listScroller();
     if (!box) return;
+    checkTab();
     box.scrollTop = box.scrollHeight;
-    box.dispatchEvent(new win.Event('scroll'));
+    dispatch(box, new win.Event('scroll'));
     await sleep(400);
   }
 
@@ -299,6 +360,12 @@ function createActions(doc, win, SEL, reader) {
    * checks the part count, because a feature can regenerate without error and still do nothing useful.
    */
   async function settle(before, expectPrefix, extra = {}, expectParts = null, partsBefore = null) {
+    // confirmDialog already waited for closure. Let guarded report the fields and cancel
+    // its own rejected dialog instead of polling for a feature that cannot exist yet.
+    if (openDialog()) {
+      return { ...extra, ok: false, reason: 'Dialog still open', made: [], partsBefore,
+        partsAfter: reader.partCount(), snapshot: reader.snapshot() };
+    }
     let fresh;
     let added;
     if (before.count !== null && before.count !== undefined) {
@@ -320,7 +387,7 @@ function createActions(doc, win, SEL, reader) {
     const bad = fresh.filter((f) => f.error || f.warning);
     const named = fresh.filter((f) => !expectPrefix || f.name.indexOf(expectPrefix) === 0);
     const partsAfter = reader.partCount();
-    const partsOk = !expectParts || expectParts(partsBefore, partsAfter);
+    const partsOk = !expectParts || (Number.isInteger(partsBefore) && Number.isInteger(partsAfter) && expectParts(partsBefore, partsAfter));
     const ok = added === 1 && fresh.length === 1 && named.length === 1 && !bad.length && !openDialog() && partsOk;
     return Object.assign(
       {
@@ -388,7 +455,7 @@ function createActions(doc, win, SEL, reader) {
 
   /** Start a sketch on a plane picked by name from the feature list (Top, Front, Right or any plane). */
   async function newSketch(plane) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     press(await revealRow(plane));
     await sleep(300);
     await activate(SEL.tools.newSketch);
@@ -413,9 +480,10 @@ function createActions(doc, win, SEL, reader) {
       return;
     }
     // Sent to a focused field the key would be typed into it; blur first so Onshape takes it as a shortcut.
+    checkTab();
     if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.blur) doc.activeElement.blur();
     for (const t of ['keydown', 'keyup']) {
-      doc.body.dispatchEvent(
+      dispatch(doc.body,
         new win.KeyboardEvent(t, { key: v.key, code: v.code, keyCode: v.keyCode, which: v.keyCode, shiftKey: true, bubbles: true, cancelable: true }),
       );
     }
@@ -656,11 +724,14 @@ function createActions(doc, win, SEL, reader) {
     // The view does not move while sketching, so this scale lets a later viewport pick (an edge for a
     // fillet, say) be computed from the typed sizes instead of guessed from a screenshot.
     const scale = dims[0] && dims[0].ok ? pxPerMm(2 * radiusPx, dims[0].measured) : null;
+    const state = await sketchState();
+    // As in rectangle: an origin anchor that left the sketch underdefined missed, whatever
+    // constrain reported. Seen live: the centre pick hit a part, and constrain still said ok.
     return {
-      ok: dims.every((d) => d.ok) && (!anchored || anchored.ok),
+      ok: dims.every((d) => d.ok) && (!anchored || anchored.ok) && (anchor !== 'origin' || state === 'defined'),
       dimensions: dims,
       anchored,
-      state: await sketchState(),
+      state,
       pxPerMm: scale,
     };
   }
@@ -821,6 +892,9 @@ function createActions(doc, win, SEL, reader) {
    */
   async function pickInto(label, rows) {
     const want = [].concat(rows);
+    if (want.some((r) => typeof r !== 'string' || !r.trim()) || new Set(want).size !== want.length) {
+      throw new Error('Expected distinct nonempty row names');
+    }
     const param = dialogParam(label);
     const list = param.querySelector(SEL.selectionList) || param;
     const focused = () => !!param.querySelector('.' + SEL.selectionFocusClass) || param.classList.contains(SEL.selectionFocusClass);
@@ -838,18 +912,68 @@ function createActions(doc, win, SEL, reader) {
     for (const r of want) {
       const has = () => entries(param).some((e) => e === r || e === r + ' plane');
       if (has()) continue;
-      press(await revealRow(r));
+      if (!focused()) throw new Error('Selection field did not receive focus');
+      const target = await revealRow(r);
+      if (!focused() || !param.isConnected) throw new Error('Selection field lost focus');
+      press(target);
       if (!(await waitFor(has, 3000))) throw new Error('Picking "' + r + '" into ' + [].concat(label).join(' / ') + ' did not land');
     }
-    return entries(param);
+    // Re-read the current field: a pick can replace the control or displace a previous pick.
+    const picked = entries(dialogParam(label));
+    const unmatched = picked.slice();
+    for (const r of want) {
+      const index = unmatched.findIndex((e) => e === r || e === r + ' plane');
+      if (index < 0) throw new Error('Selection lost "' + r + '"');
+      unmatched.splice(index, 1);
+    }
+    if (unmatched.length) throw new Error('Unexpected selections: ' + unmatched.join(', '));
+    return picked;
+  }
+
+  function scalar(text) {
+    const match = SEL.quantityPattern.exec(text.trim());
+    if (!match) return null;
+    const [kind, scale] = SEL.unitFactors[match[2] || ''];
+    const amount = Number(match[1]) * scale;
+    if (!Number.isFinite(amount) || (amount === 0 && /[1-9]/.test(match[1].split(/[eE]/)[0]))) {
+      throw new Error('Dimension outside numeric range');
+    }
+    return { kind, amount };
+  }
+
+  function checkNumber(label, value) {
+    // Read the current field. Changing the operation or scope can replace the original input.
+    const input = dialogParam(label).querySelector(SEL.numberField);
+    if (!input) throw new Error('Missing number field: ' + label);
+    const raw = input.getAttribute(SEL.automationText) || input.value;
+    const expected = withUnits(value).trim();
+    const prefix = label + ':';
+    const actual = raw.trim().startsWith(prefix) ? raw.trim().slice(prefix.length).trim() : raw.trim();
+    const a = scalar(expected);
+    const b = scalar(actual);
+    // Expressions are never evaluated. Only an unchanged literal can pass in that case.
+    // A plain number is typed in the document's own unit, which Onshape then shows: compare the
+    // shown number itself.
+    const shown = a && b && a.kind === 'unitless' && b.kind !== 'unitless'
+      ? Number(SEL.quantityPattern.exec(actual)[1]) : null;
+    const same = shown !== null ? Math.abs(a.amount - shown) <= Math.abs(a.amount) * 1e-9
+      : a && b ? a.kind === b.kind &&
+      Math.abs(a.amount - b.amount) <= Math.abs(a.amount) * 1e-9 : expected === actual;
+    if (!same) throw new Error('Field "' + label + '" did not retain ' + expected + ' (saw ' + raw + ')');
+    return raw;
   }
 
   async function setNumber(label, value) {
+    if (!(Number.isFinite(value) || (typeof value === 'string' && value.trim()))) {
+      throw new Error('Expected a dimension for ' + label);
+    }
+    if (/^[+-]?(?:NaN|Infinity)\b/i.test(withUnits(value).trim())) throw new Error('Non-finite dimension');
+    scalar(withUnits(value));
     const input = dialogParam(label).querySelector(SEL.numberField);
     if (!input) throw new Error('Field "' + label + '" has no number box');
     await setField(input, withUnits(value));
     // Onshape's read-back of the committed value, e.g. "Radius: 2 mm"
-    return input.getAttribute(SEL.automationText) || input.value;
+    return checkNumber(label, value);
   }
 
   /** Onshape's preview notices that are showing now, as text. */
@@ -876,6 +1000,46 @@ function createActions(doc, win, SEL, reader) {
     await sleep(1200);
   }
 
+  async function selectSketch(sketch) {
+    press(await revealRow(sketch));
+    await sleep(300);
+    const selected = doc.querySelectorAll(SEL.listItem + '.' + SEL.selectedClass);
+    if (selected.length !== 1 || !selected[0].classList.contains(SEL.userFeatureClass) ||
+        reader.text(selected[0].querySelector(SEL.listItemName)) !== sketch) {
+      return { ok: false, reason: 'Expected only the requested sketch to be selected', selectionBlocked: true };
+    }
+    return null;
+  }
+
+  function checkExtrusion(sketch, operation, scopePicked) {
+    const dialog = openDialog();
+    if (!dialog) throw new Error('Extrude dialog closed during preview');
+    if (operation) {
+      const groups = Array.from(dialog.querySelectorAll(SEL.paramTabs)).filter(visible)
+        .map((group) => Array.from(group.querySelectorAll(SEL.paramOption)).filter(visible))
+        .filter((options) => options.some((option) => reader.text(option) === operation));
+      const active = groups.length === 1 ? groups[0].filter((o) => o.classList.contains(SEL.activeOptionClass)) : [];
+      if (active.length !== 1 || reader.text(active[0]) !== operation) {
+        throw new Error('Extrude operation did not stay ' + operation);
+      }
+    }
+    const field = dialogParam(SEL.extrudeProfiles);
+    const profile = entries(field);
+    if (!visible(field) || profile.length !== 1 ||
+        (profile[0] !== sketch && profile[0] !== SEL.sketchFacesPrefix + sketch)) {
+      throw new Error('Expected only the requested extrusion profile "' + sketch + '", saw ' + profile.join(', '));
+    }
+    if (scopePicked.length) {
+      const scope = dialogParam(SEL.labels.mergeScope);
+      const current = entries(scope).sort();
+      if (!visible(scope) || current.length !== scopePicked.length ||
+          scopePicked.slice().sort().some((name, i) => current[i] !== name)) {
+        throw new Error('Extrude merge scope changed during preview');
+      }
+    }
+    return profile[0];
+  }
+
   /**
    * Extrude a sketch by name. operation: New, Add, Remove or Intersect. scope: parts the Add/Remove/Intersect
    * acts on (Onshape: "Merge scope"); a Remove without one fails with "No merge scope selected."
@@ -884,17 +1048,17 @@ function createActions(doc, win, SEL, reader) {
    * part cuts away from it by default); ok stays false if the notice is still there.
    */
   async function extrude({ sketch, depth, operation, scope, flip }) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = reader.partCount();
     const seen = noticeMark();
-    press(await revealRow(sketch));
-    await sleep(300);
+    const blocked = await selectSketch(sketch);
+    if (blocked) return blocked;
     await activate(SEL.tools.extrude);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Extrude dialog did not open' };
     await sleep(500);
     if (operation) await chooseOption(operation);
-    const set = await setNumber(SEL.labels.depth, depth);
+    await setNumber(SEL.labels.depth, depth);
     const scopePicked = scope ? await pickInto(SEL.labels.mergeScope, scope) : [];
     let flipped = false;
     if (flip) {
@@ -909,11 +1073,13 @@ function createActions(doc, win, SEL, reader) {
     }
     const notice = notices(seen);
     const missed = misses();
+    const set = checkNumber(SEL.labels.depth, depth);
+    const profilePicked = checkExtrusion(sketch, operation, scopePicked);
     await confirmDialog();
     // "New" must add a part. With no operation given Onshape picks one itself (Add when the extrude
     // touches an existing part), so the part count is not checked then.
     const result = await settle(
-      before, 'Extrude', { depth: set, scopePicked, flipped, notice },
+      before, 'Extrude', { depth: set, profilePicked, scopePicked, flipped, notice },
       operation === 'New' ? (b, a) => a > b : null, partsBefore,
     );
     if (missed) result.ok = false;
@@ -924,25 +1090,37 @@ function createActions(doc, win, SEL, reader) {
    * Revolve a sketch a full turn about an axis picked in the viewport (px from centre), for example a
    * construction line drawn in the same sketch. Onshape's default revolve type is a full turn.
    */
-  async function revolve({ sketch, axisAt }) {
-    await clearSelection();
+  async function revolve({ sketch, axisAt, axisLabel, operation }) {
+    if (operation !== undefined && operation !== SEL.operations.newSolid) {
+      return { ok: false, reason: 'Only a new solid can be explicitly requested for revolve' };
+    }
+    if (!Array.isArray(axisAt) || axisAt.length !== 2 || !Number.isFinite(axisAt[0]) || !Number.isFinite(axisAt[1]) ||
+        (axisLabel !== undefined && (typeof axisLabel !== 'string' || !axisLabel.trim()))) {
+      return { ok: false, reason: 'Expected a finite revolve axis point and optional nonempty axis label' };
+    }
+    const point = { at: axisAt.slice(), expect: axisLabel };
+    if (!(await clearSelection())) return selectionFailure();
     const before = mark();
-    press(await revealRow(sketch));
-    await sleep(300);
+    const partsBefore = reader.partCount();
+    if (operation && !Number.isInteger(partsBefore)) return { ok: false, reason: 'Cannot verify starting part count' };
+    const blocked = await selectSketch(sketch);
+    if (blocked) return blocked;
     await activate(SEL.tools.revolve);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Revolve dialog did not open' };
-    const axis = dialogParam(SEL.labels.revolveAxis);
-    press(axis.querySelector(SEL.selectionList) || axis);
-    await sleep(300);
-    await pressCanvas(viewport(), axisAt[0], axisAt[1]);
-    const axisPicked = entries(axis);
+    // Onshape sets its own defaults just after the dialog opens; choose after that, as extrude does.
+    await sleep(500);
+    if (operation) await chooseOption(operation);
+    const axisPicked = await fill(SEL.labels.revolveAxis, point);
+    await sleep(400);
+    checkControl(SEL.labels.revolveAxis, axisPicked, 'selection');
+    if (operation) checkControl('operation', operation, 'choice');
     await confirmDialog();
-    return settle(before, 'Revolve', { axisPicked });
+    return settle(before, SEL.tools.revolve, { axisPicked }, operation ? (b, a) => a === b + 1 : null, partsBefore);
   }
 
   /** Mirror parts about a plane, both picked from the lists by name. */
   async function mirror({ parts, plane }) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = reader.partCount();
     await activate(SEL.tools.mirror);
@@ -955,7 +1133,7 @@ function createActions(doc, win, SEL, reader) {
 
   /** Split parts with a plane, both picked from the lists by name. */
   async function split({ parts, plane }) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = reader.partCount();
     await activate(SEL.tools.split);
@@ -968,7 +1146,7 @@ function createActions(doc, win, SEL, reader) {
 
   /** Boolean the named parts. operation: Union, Subtract or Intersect. */
   async function boolean({ parts, operation = 'Union', targets }) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = reader.partCount();
     await activate(SEL.tools.boolean);
@@ -985,7 +1163,7 @@ function createActions(doc, win, SEL, reader) {
 
   /** Fillet edges picked in the viewport (px from centre) with a typed radius. */
   async function fillet({ edgesAt, radius }) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     await activate(SEL.tools.fillet);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Fillet dialog did not open' };
@@ -1001,7 +1179,7 @@ function createActions(doc, win, SEL, reader) {
    * with `faceAt` it removes the face under that viewport point (px from centre).
    */
   async function shell({ parts, faceAt, thickness }) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     await activate(SEL.tools.shell);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Shell dialog did not open' };
@@ -1055,7 +1233,7 @@ function createActions(doc, win, SEL, reader) {
     if (item.querySelector(SEL.selectionList)) return 'selection';
     if (item.querySelector(SEL.numberField)) return 'number';
     if (item.querySelector(SEL.checkboxInput)) return 'checkbox';
-    if (item.querySelector(SEL.paramTabs)) return 'choice';
+    if (item.matches(SEL.paramTabs) || item.querySelector(SEL.paramTabs)) return 'choice';
     if (item.querySelector(SEL.selectToggle)) return 'list';
     return 'other';
   }
@@ -1075,8 +1253,8 @@ function createActions(doc, win, SEL, reader) {
         const kind = fieldKind(item);
         const labelEl = item.querySelector(SEL.dialogLabel);
         const named = item.querySelector('[' + SEL.listLabelAttr + ']');
-      const label = labelEl ? reader.text(labelEl) : named ? named.getAttribute(SEL.listLabelAttr) : '';
-      const field = { label, kind };
+        const label = labelEl ? reader.text(labelEl) : named ? named.getAttribute(SEL.listLabelAttr) : '';
+        const field = { label, kind };
         if (kind === 'selection') field.value = entries(item);
         if (kind === 'number') {
           const input = item.querySelector(SEL.numberField);
@@ -1090,19 +1268,94 @@ function createActions(doc, win, SEL, reader) {
       .filter((f) => f.label || f.kind === 'choice');
   }
 
+  // Read-only, serializable evidence. Some operation tabs sit outside parameter rows.
+  function inspectDialog() {
+    const d = openDialog();
+    if (!d) return null;
+    const fields = describeDialog();
+    const choices = Array.from(d.querySelectorAll(SEL.paramTabs)).filter(visible).map((group) => {
+      const options = Array.from(group.querySelectorAll(SEL.paramOption)).filter(visible);
+      return {
+        options: options.map(reader.text),
+        active: options.filter((o) => o.classList.contains(SEL.activeOptionClass)).map(reader.text),
+      };
+    });
+    const seen = new Set();
+    const duplicateLabels = new Set();
+    for (const { label } of fields) {
+      if (!label) continue;
+      if (seen.has(label)) duplicateLabels.add(label);
+      seen.add(label);
+    }
+    return { fields, choices, duplicateLabels: Array.from(duplicateLabels), notices: notices() };
+  }
+
+  // Preserve the first failure even if the page cannot be read or Cancel stops working.
+  async function failedDialog(reason, extra = {}) {
+    checkTab(true);
+    const result = { ...extra, ok: false, reason, cancelled: false };
+    const dialog = openDialog();
+    if (!dialog) return result;
+    try {
+      result.diagnostics = inspectDialog();
+      result.dialog = result.diagnostics.fields;
+    } catch (e) {
+      result.diagnosticError = e.message;
+    }
+    if (openDialog() !== dialog || !dialog.querySelector(SEL.dialogCancel)) {
+      result.cleanupError = 'Original dialog or its Cancel button is unavailable';
+      return result;
+    }
+    try {
+      await cancelDialog();
+      result.cancelled = !openDialog();
+      if (!result.cancelled) result.cleanupError = 'A feature dialog is still open after Cancel';
+    } catch (e) {
+      result.cleanupError = e.message;
+    }
+    return result;
+  }
+
   /** The dialog row for a label, or for a choice row that offers `option`. */
   function fieldFor(label, value) {
     try {
       return dialogParam(label);
     } catch (missing) {
-      // Choice rows (New / Add / Remove) have no label: find the row that offers the value instead.
-      const d = openDialog();
-      const item = d && Array.from(d.querySelectorAll(SEL.paramTabs)).find((t) =>
-        Array.from(t.querySelectorAll(SEL.paramOption)).some((o) => reader.text(o) === value),
-      );
-      if (item) return item.closest(SEL.dialogParamItem) || item;
+      if (!(missing instanceof MissingField)) throw missing;
+      // Only a genuinely missing label may fall back to one unlabelled option group.
+      const groups = Array.from(openDialog().querySelectorAll(SEL.paramTabs)).filter((group) => {
+        const row = group.closest(SEL.dialogParamItem);
+        if (!visible(group) || (row && row.querySelector(SEL.dialogLabel))) return false;
+        return !!uniqueOption(group.querySelectorAll(SEL.paramOption), value);
+      });
+      if (groups.length > 1) throw new Error('Multiple choice groups offer "' + value + '"');
+      if (groups.length) return groups[0];
       throw missing;
     }
+  }
+
+  // Resolve the current control again because changing one option can rebuild the dialog.
+  function checkControl(label, value, kind) {
+    const item = fieldFor(label, value);
+    let actual;
+    if (fieldKind(item) !== kind) throw new Error('Field changed type: ' + label);
+    if (kind === 'selection') {
+      const current = entries(item);
+      if (current.length !== value.length || current.some((entry, i) => entry !== value[i])) {
+        throw new Error('Selection changed before confirmation: ' + label);
+      }
+      return current;
+    }
+    if (kind === 'number') return checkNumber(label, value);
+    if (kind === 'checkbox') actual = item.querySelector(SEL.checkboxInput).checked;
+    if (kind === 'list') actual = reader.text(item.querySelector(SEL.selectValue));
+    if (kind === 'choice') {
+      const active = Array.from(item.querySelectorAll(SEL.paramOption))
+        .filter((o) => visible(o) && o.classList.contains(SEL.activeOptionClass));
+      if (active.length === 1) actual = reader.text(active[0]);
+    }
+    if (actual !== value) throw new Error('Field "' + label + '" did not retain ' + value + ' (saw ' + actual + ')');
+    return actual;
   }
 
   /**
@@ -1116,46 +1369,88 @@ function createActions(doc, win, SEL, reader) {
     const kind = fieldKind(item);
     if (kind === 'number') return setNumber(label, value);
     if (kind === 'checkbox') {
+      if (typeof value !== 'boolean') throw new Error('Expected a boolean for ' + label);
       const box = item.querySelector(SEL.checkboxInput);
       if (!!box.checked !== !!value) {
         press(box);
         await sleep(500);
       }
-      return !!item.querySelector(SEL.checkboxInput).checked;
+      return checkControl(label, value, kind);
     }
     if (kind === 'choice') {
-      const option = Array.from(item.querySelectorAll(SEL.paramOption)).find((o) => reader.text(o) === value);
+      const option = uniqueOption(item.querySelectorAll(SEL.paramOption), value);
       if (!option) throw new Error('No option "' + value + '" in ' + label);
       press(option);
       await sleep(500);
-      return value;
+      return checkControl(label, value, kind);
     }
     if (kind === 'list') {
       press(item.querySelector(SEL.selectToggle));
       const option = await waitFor(() =>
-        Array.from(doc.querySelectorAll(SEL.selectOption)).find((o) => visible(o) && reader.text(o) === value),
+        uniqueOption(doc.querySelectorAll(SEL.selectOption), value),
       3000);
       if (!option) throw new Error('No choice "' + value + '" in the ' + label + ' list');
       press(option);
       await sleep(600);
-      return reader.text(item.querySelector(SEL.selectValue));
+      return checkControl(label, value, kind);
     }
     if (kind === 'selection') {
-      const wanted = [].concat(value);
-      const rows = wanted.filter((v) => typeof v === 'string');
-      // A string has its own .at() method, so test for an object with an `at` array, not for `.at`
-      const points = wanted.filter((v) => v && typeof v === 'object' && Array.isArray(v.at));
-      let picked = rows.length ? await pickInto(label, rows) : entries(item);
-      if (points.length) {
-        const list = item.querySelector(SEL.selectionList) || item;
-        if (!item.querySelector('.' + SEL.selectionFocusClass)) {
-          press(list);
+      const rows = [];
+      const points = [];
+      for (const pick of [].concat(value)) {
+        if (typeof pick === 'string') rows.push(pick);
+        else if (pick && Array.isArray(pick.at) && pick.at.length === 2 &&
+            Number.isFinite(pick.at[0]) && Number.isFinite(pick.at[1]) &&
+            (pick.expect === undefined || (typeof pick.expect === 'string' && pick.expect.trim()))) {
+          points.push({ at: pick.at.slice(), expect: pick.expect });
+        } else throw new Error('Invalid selection for ' + label);
+      }
+      const vp = points.length && viewport();
+      const bounds = vp && vp.el.getBoundingClientRect();
+      if (vp) {
+        for (const { at: [dx, dy] } of points) {
+          if (!(Math.abs(dx) < bounds.width / 2 && Math.abs(dy) < bounds.height / 2)) {
+            throw new Error('Selection outside viewport for ' + label);
+          }
+        }
+      }
+      // Even a point-only request must remove stale rows before adding picks.
+      let picked = await pickInto(label, rows);
+      for (const { at: [dx, dy], expect } of points) {
+        const focused = () => {
+          const field = dialogParam(label);
+          return field.classList.contains(SEL.selectionFocusClass) || !!field.querySelector('.' + SEL.selectionFocusClass);
+        };
+        if (!focused()) {
+          press(dialogParam(label).querySelector(SEL.selectionList));
           await sleep(300);
         }
-        const vp = viewport();
-        for (const p of points) await pressCanvas(vp, p.at[0], p.at[1]);
-        await sleep(400);
-        picked = entries(item);
+        const guardPick = () => {
+          if (!focused()) throw new Error('Selection field did not receive focus');
+          const now = viewport();
+          const size = now.el.getBoundingClientRect();
+          if (now.el !== vp.el || now.cx !== vp.cx || now.cy !== vp.cy ||
+              size.width !== bounds.width || size.height !== bounds.height) {
+            throw new Error('Viewport changed during selection');
+          }
+        };
+        guardPick();
+        await pressCanvas(vp, dx, dy, guardPick);
+        let after = entries(dialogParam(label));
+        if (after.length === picked.length) {
+          await sleep(400);
+          after = entries(dialogParam(label));
+        }
+        const added = after.slice();
+        for (const prior of picked) {
+          const index = added.indexOf(prior);
+          if (index === -1) throw new Error('Viewport pick displaced an earlier selection in ' + label);
+          added.splice(index, 1);
+        }
+        if (added.length !== 1 || !added[0] || (expect !== undefined && added[0] !== expect)) {
+          throw new Error('Unexpected viewport selection in ' + label + ': ' + added.join(', '));
+        }
+        picked = after;
       }
       return picked;
     }
@@ -1178,7 +1473,7 @@ function createActions(doc, win, SEL, reader) {
    * feature name start (defaults to the tool name's first word).
    */
   async function feature(toolName, fields = {}, options = {}) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = reader.partCount();
     const seen = noticeMark();
@@ -1186,21 +1481,22 @@ function createActions(doc, win, SEL, reader) {
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: toolName + ' dialog did not open' };
     await sleep(300);
     const set = {};
-    for (const [label, value] of Object.entries(fields)) {
-      try {
+    const checks = [];
+    try {
+      for (const [label, value] of Object.entries(fields)) {
+        const kind = fieldKind(fieldFor(label, value));
         set[label] = await fill(label, value);
-      } catch (e) {
-        await cancelDialog();
-        return { ok: false, reason: e.message, set };
+        checks.push({ label, value: kind === 'selection' ? set[label] : value, kind });
       }
+      await sleep(800);
+      for (const { label, value, kind } of checks) checkControl(label, value, kind);
+    } catch (e) {
+      return failedDialog(e.message, { set });
     }
-    await sleep(800);
     const notice = notices(seen);
     await confirmDialog();
     if (openDialog()) {
-      const dialog = describeDialog();
-      await cancelDialog();
-      return { ok: false, reason: 'Onshape did not accept the feature (dialog still open)', set, dialog, notice };
+      return failedDialog('Onshape did not accept the feature (dialog still open)', { set, notice });
     }
     const prefix = options.prefix !== undefined ? options.prefix : toolName.split(' ')[0];
     return settle(before, prefix, { set, notice }, partChecks[options.parts] || null, partsBefore);
@@ -1208,7 +1504,7 @@ function createActions(doc, win, SEL, reader) {
 
   /** Open an existing feature's dialog for editing (right press on its row, then Edit). */
   async function editFeature(name) {
-    await clearSelection();
+    if (!(await clearSelection())) return selectionFailure();
     press(await revealRow(name), { button: 2 });
     const item = await waitFor(() =>
       Array.from(doc.querySelectorAll(SEL.contextMenuItem)).find((e) => visible(e) && reader.text(e) === SEL.menu.edit),
@@ -1281,43 +1577,111 @@ function createActions(doc, win, SEL, reader) {
    * it from the measured set).
    */
   async function massProperties(part) {
-    // The first read right after a feature regenerates can come back empty, so try twice.
+    // Only a missing reading after regeneration merits another attempt.
     const first = await readMassProperties(part);
-    return first.ok ? first : readMassProperties(part);
+    return first.retryable ? readMassProperties(part) : first;
   }
 
   async function readMassProperties(part) {
-    const dlg = () => doc.querySelector(SEL.massDialog);
-    const shown = () => visible(dlg());
+    const panels = () => Array.from(doc.querySelectorAll(SEL.massDialog)).filter(visible);
+    const blocked = (reason) => ({ ok: false, part, reason, selectionBlocked: true });
     const close = async () => {
-      if (!shown()) return;
-      press(dlg().querySelector(SEL.dialogCancel));
-      await waitFor(() => !shown(), 3000);
+      const open = panels();
+      if (!open.length) return true;
+      if (open.length !== 1) return false;
+      const button = open[0].querySelector(SEL.dialogCancel);
+      if (!button) return false;
+      press(button);
+      return waitFor(() => panels().length === 0, 3000);
     };
-    await close();
-    // Only this part may be selected: other selected parts would be measured together with it
-    await clearSelection();
-    press(await revealRow(part));
+    const panelError = () => ({ ok: false, part, reason: 'Could not close the mass properties panel' });
+    if (!(await close())) return panelError();
+    if (!(await clearSelection())) return { ...selectionFailure(), part };
+    const target = await revealRow(part);
+    if (!reader.parts().includes(part)) return blocked('Requested row is not a rendered part');
+    press(target);
     await sleep(300);
+    // Never trust the requested name alone. Re-read the current row after a render.
+    const selectedTarget = () => {
+      const selected = doc.querySelectorAll(SEL.listItem + '.' + SEL.selectedClass);
+      if (selected.length !== 1) return false;
+      const row = selected[0];
+      const heading = doc.querySelector(SEL.listItem + '.' + SEL.partsHeadingClass);
+      return !!heading && !!(heading.compareDocumentPosition(row) & win.Node.DOCUMENT_POSITION_FOLLOWING) &&
+        reader.text(row.querySelector(SEL.listItemName)) === part;
+    };
+    if (!selectedTarget()) return blocked('Requested part is not the sole selected row');
     press(byTooltip(SEL.massPropertiesTooltip));
-    await waitFor(shown, 5000);
+    if (!(await waitFor(() => panels().length, 5000))) {
+      return { ok: false, part, reason: 'Mass properties panel did not open' };
+    }
     const read = await waitFor(() => {
-      if (!shown()) return null;
+      const open = panels();
+      if (open.length !== 1) return blocked('Expected one mass properties panel');
+      if (!selectedTarget()) return blocked('Selected part changed during measurement');
       const out = {};
-      for (const e of dlg().querySelectorAll('[' + SEL.automationText + ']')) {
-        const m = /^(Volume|Surface area|Mass):\s*(.*\S)\s*$/.exec(e.getAttribute(SEL.automationText));
-        if (m) out[m[1] === 'Surface area' ? 'area' : m[1].toLowerCase()] = m[2];
+      for (const e of open[0].querySelectorAll('[' + SEL.automationText + ']')) {
+        const m = SEL.massValuePattern.exec(e.getAttribute(SEL.automationText));
+        if (!m) continue;
+        const key = SEL.massKeys[m[1]];
+        if (key === 'volume' && out.volume) return blocked('Multiple volumes shown');
+        out[key] = m[2];
       }
-      return out.volume ? out : null;
+      return out.volume ? { ok: true, part, ...out } : null;
     }, 10000);
-    await close();
-    return read ? Object.assign({ ok: true, part }, read) : { ok: false, part, reason: 'No volume shown' };
+    if (!(await close())) return panelError();
+    return read || { ok: false, part, reason: 'No volume shown', retryable: true };
   }
 
   /** Parse "7999.999 mm³" into a number in the unit shown. */
   function quantity(s) {
     const m = /(-?[\d.]+)/.exec(String(s).replace(/,/g, ''));
     return m ? Number(m[1]) : NaN;
+  }
+
+  // Starting a tool can clear an unfinished sketch or operate on the wrong dialog.
+  // Reserve the UI before the first await. Never queue a stale request for later.
+  let activeAction = null;
+  function actionInProgress() {
+    return activeAction;
+  }
+
+  function standalone(action, guardDialog = false) {
+    return reserve(action, guardDialog ? guarded(action) : action, false);
+  }
+
+  function inDialog(action) {
+    return reserve(action, action, true);
+  }
+
+  function reserve(action, run, allowDialog) {
+    return async (...args) => {
+      if (activeAction) {
+        return { ok: false, reason: 'Action already running: ' + activeAction, busy: true };
+      }
+      if (!allowDialog && openDialog()) {
+        return { ok: false, reason: 'A feature dialog is already open', dialogBlocked: true, cancelled: false };
+      }
+      activeAction = action.name;
+      try {
+        if (action !== createPartStudio && action !== renameTab) {
+          const name = reader.activeTab();
+          pinned = { name, node: name && reader.findTab(name) };
+          checkTab(true);
+        }
+        const result = await run(...args);
+        checkTab(true);
+        return result;
+      } catch (error) {
+        if (pinned && pinned.lost) {
+          return { ok: false, tabLost: true, cancelled: false, reason: tabFailure };
+        }
+        throw error;
+      } finally {
+        pinned = null;
+        activeAction = null;
+      }
+    };
   }
 
   /**
@@ -1334,17 +1698,13 @@ function createActions(doc, win, SEL, reader) {
         // Onshape rejected the feature (for example a Remove with no merge scope): OK left the dialog open
         const left = openDialog();
         if (left && left !== prior) {
-          const dialog = describeDialog();
-          await cancelDialog();
-          return Object.assign(result || {}, {
-            ok: false, reason: 'Onshape did not accept the feature (dialog still open)', dialog, cancelled: true,
-          });
+          return failedDialog('Onshape did not accept the feature (dialog still open)', result);
         }
         return result;
       } catch (e) {
         const d = openDialog();
-        if (d && d !== prior) await cancelDialog();
-        return { ok: false, reason: e.message, cancelled: !!d && d !== prior };
+        if (d && d !== prior) return failedDialog(e.message);
+        return { ok: false, reason: e.message, cancelled: false };
       }
     };
   }
@@ -1353,13 +1713,17 @@ function createActions(doc, win, SEL, reader) {
     // Building blocks for features without their own action (see skill/SKILL.md, "Any other feature")
     press, key, setField, waitFor, sleep, clearSelection,
     tool, activate, rowLabel, revealRow, openDialog, dialogParam, pickInto, setNumber, chooseOption, confirmDialog,
-    createPartStudio, renameTab,
-    newSketch, viewFor, constrain, sketchState, pointAt, locateOrigin, rectangle, circle, line, arc, spline, closeSketch,
-    extrude: guarded(extrude), revolve: guarded(revolve), mirror: guarded(mirror), split: guarded(split),
-    boolean: guarded(boolean), fillet: guarded(fillet), shell: guarded(shell), renameFeature,
-    massProperties, quantity, dialogText, cancelDialog, notices, flipDirection,
+    actionInProgress, createPartStudio: standalone(createPartStudio), renameTab: standalone(renameTab),
+    newSketch: standalone(newSketch), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
+    rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
+    arc: inDialog(arc), spline: inDialog(spline), closeSketch: inDialog(closeSketch),
+    extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
+    split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true),
+    shell: standalone(shell, true), renameFeature: standalone(renameFeature),
+    massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, notices, flipDirection,
     // Any feature or sketch tool
-    describeDialog, fill, feature, editFeature, finishEdit, draw, dimensionAt,
+    describeDialog, inspectDialog, fill, feature: standalone(feature), editFeature: standalone(editFeature),
+    finishEdit: inDialog(finishEdit), draw: inDialog(draw), dimensionAt: inDialog(dimensionAt),
   };
 }
 
