@@ -16,6 +16,28 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Profiles of lines and tangent arcs (0.19.0)
+
+**Verified live 2026-12-17** in the "Ghost Draft" Part Studio, at about 3 px/mm in a small window.
+Each profile was closed, extruded 5 mm (New) and measured.
+
+| Plane | Profile | Constraints | Dimensions | Corners read back | State | Volume (expected area × 5) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Top | 40 × 20 slot, half-round end | H, H, V | 5 | 4 of 4 exact | defined | 4785.39764 mm³ (4785.398) |
+| Front | 7 points, a quarter-round tail, a clockwise arc into the roof | H, V, H, V | 9, 1 skipped as already held by tangency | 7 of 7 exact | defined | 7443.8003 mm³ (7443.800) |
+| Right | 4 points closed by a tangent arc | H, V, H | 5 | 4 of 4 exact | defined | 4052.45994 mm³ (4052.460) |
+
+What the live runs taught:
+
+- Onshape infers some Horizontal and Vertical constraints while drawing, but not all: a five-sided
+  profile stayed underdefined until all three were added. Adding one it already has did no harm.
+- The Tangent arc tool takes two presses (on the previous end, then at the arc's end) with the
+  pointer moved along the arc in between.
+- A point read by pressing it twice deselects with a double press, which left a selection behind and
+  spoiled the next read. Reads now deselect with Escape.
+- A tangency icon drawn over an arc's end takes the press at 3 px/mm. Reads now try a press 3 px
+  aside, and the exact coordinates in the readout still decide.
+
 ## Placing sketch geometry (0.18.0)
 
 **Verified live 2026-12-17** in the "Ghost Draft" Part Studio. Each sketch was cancelled afterwards.

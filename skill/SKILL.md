@@ -57,6 +57,20 @@ const m = await G.massProperties(plate);
 // expected: 30*20*5 - π*4²*5 = 2748.673
 ```
 
+A part's outline is one `profile`, not a set of boxes joined later. For a side view on Front:
+
+```js
+await G.newSketch('Front');
+const body = await G.profile({ points: [
+  [20, 15], [90, 15], [90, 25],                 // floor and tail
+  { to: [80, 35], arc: 'tangent' },             // rounded rear
+  [60, 35],                                     // rear deck
+  { to: [40, 45], arc: 'tangent' },             // rising into the roof
+  [20, 30],                                     // windscreen down to the nose
+] });
+// body.ok, body.state === 'defined', body.area === 1488.76 mm²
+```
+
 `center: [u, v]` is in mm along the sketch plane's world axes: Top (X, Y), Front (X, Z), Right (Y, Z).
 Ghost Draft first measures the view (`sketchFrame`), then draws the shape where it belongs. Typing
 the sizes therefore barely moves it. It places the shape with a dimension from each default plane,
@@ -81,6 +95,8 @@ part count changed the way the operation should.
 | `circle({ diameter, center: [u, v] })` | Circle centred at `[u, v]` mm, placed and checked the same way. |
 | `rectangle({ width, height, at, size, anchor })` | Older form: corner rectangle at screen px. `anchor: 'origin'` pins the bottom-left corner to the Origin. |
 | `circle({ diameter, at, radiusPx, anchor })` | Older form: centre-point circle at screen px; leave `diameter` out to size it with a constraint. |
+| `profile({ points, close })` | Closed profile of lines and tangent arcs at mm points: `[u, v]` is a line to that point, `{ to: [u, v], arc: 'tangent' }` an arc leaving the previous segment smoothly; `close: 'tangent'` closes with an arc. Drawn as one chain, level and upright lines get Horizontal and Vertical, every other freedom a dimension from a default plane. ok only when the sketch is fully defined and every corner reads back exactly. Returns the enclosed `area` in mm². |
+| `planProfile({ points, close })` | The same profile worked out without drawing: arc centres and radii, the area, or the reason it cannot be drawn. |
 | `sketchFrame()` | The open sketch's measured view: Origin on screen and px per mm, from a throwaway line read back and undone. |
 | `mateConnector({ name, at: [x, y, z], rotate: { axis, deg }, owner })` | Named mate connector at typed offsets from the Origin, for mating by name in an assembly. |
 | `line({ from, to, length })`, `arc({ from, to, through, radius })`, `spline({ points })` | |

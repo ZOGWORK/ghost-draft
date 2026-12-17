@@ -2,6 +2,17 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.19.0
+
+- `profile({ points, close })` draws a closed chain of lines and tangent arcs at mm points in the open
+  sketch and fully defines it: Horizontal and Vertical on level and upright lines, a dimension from a
+  default plane for every other freedom, and any dimension Onshape finds redundant undone. ok only
+  when the sketch is defined and every corner reads back exactly.
+- `planProfile()` works a profile out without drawing it: arc centres and radii, the enclosed area,
+  or why it cannot be drawn.
+- Reading a sketch point deselects with Escape rather than a second press, which could be taken as a
+  double press, and nudges the press a few px when a constraint icon sits on the point.
+
 ## 0.18.0
 
 - `rectangle` and `circle` take `center: [u, v]` in mm and are placed anywhere by dimensions from the

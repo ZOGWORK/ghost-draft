@@ -619,14 +619,35 @@ function createActions(doc, win, SEL, reader) {
    * point.
    */
   async function pointAt(vp, x, y) {
-    await pressCanvas(vp, x, y);
     const readout = () => reader.text(doc.querySelector(SEL.selectionReadout));
-    const text = await waitFor(() => (/^Point:/.test(readout()) ? readout() : null), 2500);
     await pressCanvas(vp, x, y);
-    await sleep(300);
+    const text = await waitFor(() => (/^Point:/.test(readout()) ? readout() : null), 2500);
+    // Deselect with Escape: a second press on the same spot within half a second is a double press,
+    // which can leave a selection behind and spoil the next read (seen live: one corner in a row of
+    // profile corners read nothing). A press is the fallback where Escape leaves the readout showing.
+    key('Escape');
+    if (!(await waitFor(() => !readout(), 1000))) {
+      await sleep(400);
+      await pressCanvas(vp, x, y);
+    }
+    await sleep(200);
     if (!text) return null;
     const nums = (text.match(/-?[\d.]+(?=\s*mm)/g) || []).map(Number);
     return nums.length === 3 ? nums : null;
+  }
+
+  /**
+   * pointAt, nudged a few px when the exact spot reads nothing: a constraint icon or a dimension's
+   * witness line can sit on a point and take the press (seen live: a tangency icon over an arc's end at
+   * 3 px/mm). The readout gives the selected point's exact coordinates, so callers that compare them
+   * with what they expect are not fooled by a nudge.
+   */
+  async function pointNear(vp, x, y) {
+    for (const [dx, dy] of [[0, 0], [0, -3], [-3, 0], [3, 0], [0, 3]]) {
+      const read = await pointAt(vp, x + dx, y + dy);
+      if (read) return read;
+    }
+    return null;
   }
 
   /**
@@ -703,7 +724,7 @@ function createActions(doc, win, SEL, reader) {
   async function checkPoint(frame, uv) {
     const vp = viewport();
     const [x, y] = toPx(frame, uv);
-    const read = await pointAt(vp, x, y);
+    const read = await pointNear(vp, x, y);
     const got = read && [read[frame.axes[0]], read[frame.axes[1]]];
     const ok = !!got && Math.abs(got[0] - uv[0]) <= 1e-3 && Math.abs(got[1] - uv[1]) <= 1e-3;
     return { ok, expected: uv, read: got };
@@ -1064,6 +1085,202 @@ function createActions(doc, win, SEL, reader) {
     key('Escape');
     return { ok: true };
   }
+
+  /**
+   * The geometry of a closed profile, worked out before anything is drawn. points: the first vertex as
+   * [u, v] mm, then each next vertex as [u, v] (a line to it) or { to: [u, v], arc: 'tangent' } (an arc
+   * leaving the previous segment tangentially). The profile closes back to the first vertex with a line,
+   * or with a tangent arc when close is 'tangent'. Returns the segments (each arc with its centre and
+   * radius), the enclosed area in mm², and the unit tangent where each segment ends.
+   */
+  function planProfile({ points, close } = {}) {
+    if (!Array.isArray(points) || points.length < 3) return { ok: false, reason: 'A profile needs at least 3 points' };
+    const verts = [];
+    const kinds = [];
+    for (const [i, p] of points.entries()) {
+      const to = Array.isArray(p) ? p : p && p.to;
+      const arc = !Array.isArray(p) && p && p.arc;
+      if (!Array.isArray(to) || to.length !== 2 || !finiteMm(...to)) return { ok: false, reason: 'Point ' + i + ' needs [u, v] in mm' };
+      if (arc && arc !== 'tangent') return { ok: false, reason: 'Point ' + i + ': arc must be "tangent"' };
+      if (i === 0 && arc) return { ok: false, reason: 'The first point starts the profile: it cannot end an arc' };
+      verts.push(to);
+      if (i) kinds.push(arc ? 'tangent' : 'line');
+    }
+    if (close && close !== 'tangent') return { ok: false, reason: 'close must be "tangent" or left out' };
+    kinds.push(close ? 'tangent' : 'line');
+    const n = verts.length;
+    const unit = ([x, y]) => {
+      const l = Math.hypot(x, y);
+      return [x / l, y / l];
+    };
+    const segs = [];
+    let area = 0;
+    let dir = null;
+    for (let i = 0; i < n; i++) {
+      const S = verts[i];
+      const E = verts[(i + 1) % n];
+      const d = [E[0] - S[0], E[1] - S[1]];
+      if (Math.hypot(...d) < 1e-6) return { ok: false, reason: 'Points ' + i + ' and ' + ((i + 1) % n) + ' are the same' };
+      area += (S[0] * E[1] - E[0] * S[1]) / 2;
+      if (kinds[i] === 'line') {
+        dir = unit(d);
+        segs.push({ kind: 'line', from: S, to: E, endDir: dir });
+        continue;
+      }
+      if (!dir) return { ok: false, reason: 'A tangent arc needs a segment before it' };
+      // Centre on the left normal at signed distance r: |C - E| = |r| gives r = |d|² / (2 d·n).
+      const nrm = [-dir[1], dir[0]];
+      const dn = d[0] * nrm[0] + d[1] * nrm[1];
+      if (Math.abs(dn) < 1e-6 * Math.hypot(...d)) return { ok: false, reason: 'Point ' + ((i + 1) % n) + ' lies straight ahead: no tangent arc reaches it' };
+      const r = (d[0] * d[0] + d[1] * d[1]) / (2 * dn);
+      const C = [S[0] + r * nrm[0], S[1] + r * nrm[1]];
+      const a0 = Math.atan2(S[1] - C[1], S[0] - C[0]);
+      let sweep = Math.atan2(E[1] - C[1], E[0] - C[0]) - a0;
+      // Counter-clockwise when the centre is on the left (r > 0), clockwise otherwise.
+      if (r > 0) while (sweep <= 0) sweep += 2 * Math.PI;
+      else while (sweep >= 0) sweep -= 2 * Math.PI;
+      area += (r * r * (sweep - Math.sin(sweep))) / 2;
+      const s = Math.sign(r);
+      dir = unit([-(E[1] - C[1]) * s, (E[0] - C[0]) * s]);
+      segs.push({ kind: 'tangent', from: S, to: E, center: C, radius: Math.abs(r), sweep, endDir: dir });
+    }
+    return { ok: true, vertices: verts, segments: segs, area: Math.abs(area) };
+  }
+
+  /**
+   * A closed profile of lines and tangent arcs (see planProfile for points and close), drawn as one chain
+   * in the open sketch so its ends are coincident, then fully defined the way a drafter would: lines
+   * drawn level or upright keep Onshape's Horizontal and Vertical constraints, and every other freedom
+   * is taken by a dimension from a default plane to a vertex (or a Coincident constraint at 0). A
+   * dimension that Onshape finds redundant (the sketch turns over-defined) is undone and skipped. Every
+   * vertex is read back from Onshape, and the sketch must end fully defined.
+   */
+  async function drawProfile(options) {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    const plan = planProfile(options);
+    if (!plan.ok) return plan;
+    const frame = await sketchFrame();
+    if (!frame.ok) return frame;
+    const vp = viewport();
+    const px = (uv) => toPx(frame, uv);
+    const P = plan.vertices.map(px);
+    if (!onCanvas(frame, P.concat([frame.origin]), 40)) return { ok: false, reason: 'Profile or Origin off screen: zoom out', frame };
+    for (const sg of plan.segments) {
+      const l = Math.hypot(...[0, 1].map((k) => px(sg.to)[k] - px(sg.from)[k]));
+      if (l < 30) return { ok: false, reason: 'A segment is under 30 px on screen: zoom in', frame };
+    }
+    const glide = (pts) => {
+      for (const q of pts) move(vp, vp.cx + q[0], vp.cy + q[1]);
+    };
+    let drawing = false;
+    for (const sg of plan.segments) {
+      const a = px(sg.from);
+      const b = px(sg.to);
+      if (sg.kind === 'line') {
+        if (!drawing) {
+          await activate(SEL.sketchTools.line);
+          await sleep(300);
+          await pressCanvas(vp, a[0], a[1]);
+          drawing = true;
+        }
+        glide([1, 2, 3, 4].map((k) => [a[0] + ((b[0] - a[0]) * k) / 5, a[1] + ((b[1] - a[1]) * k) / 5]));
+        await pressCanvas(vp, b[0], b[1]);
+        continue;
+      }
+      if (drawing) {
+        key('Escape');
+        await sleep(300);
+        drawing = false;
+      }
+      await activate(SEL.sketchTools.tangentArc);
+      await sleep(300);
+      await pressCanvas(vp, a[0], a[1]);
+      const a0 = Math.atan2(sg.from[1] - sg.center[1], sg.from[0] - sg.center[0]);
+      const r = sg.radius;
+      glide([1, 2, 3, 4, 5, 6, 7].map((k) => px([sg.center[0] + r * Math.cos(a0 + (sg.sweep * k) / 8),
+        sg.center[1] + r * Math.sin(a0 + (sg.sweep * k) / 8)])));
+      await pressCanvas(vp, b[0], b[1]);
+      key('Escape');
+      await sleep(300);
+    }
+    key('Escape');
+    await sleep(300);
+    key('Escape');
+    await sleep(300);
+    // Read every vertex before placing anything: a missing one means the chain did not draw.
+    const drawn = [];
+    for (const uv of plan.vertices) drawn.push(await pointNear(vp, ...px(uv)));
+    if (drawn.some((d) => !d)) {
+      return { ok: false, reason: 'Some profile vertices did not draw', missing: plan.vertices.filter((_, i) => !drawn[i]), frame };
+    }
+    // Level and upright lines get Horizontal and Vertical constraints, as a drafter would add them:
+    // Onshape infers some while drawing but not all (seen live: a five-sided profile stayed
+    // underdefined until all three were added). Adding one it already has is harmless.
+    const relations = [];
+    for (const sg of plan.segments) {
+      if (sg.kind !== 'line') continue;
+      const w = [0, 1].find((k) => Math.abs(sg.from[k] - sg.to[k]) < 1e-9);
+      if (w === undefined) continue;
+      const pick = px([0, 1].map((k) => sg.from[k] + 0.3 * (sg.to[k] - sg.from[k])));
+      const c = await constrain(w === 1 ? 'Horizontal' : 'Vertical', [pick]);
+      relations.push({ constraint: c.constraint, from: sg.from, to: sg.to, ok: c.ok || !!c.undone });
+    }
+    // Vertices joined by a level line share v, by an upright line share u: one dimension per group.
+    const groups = [0, 1].map(() => plan.vertices.map((_, i) => i));
+    const root = (g, i) => (g[i] === i ? i : (g[i] = root(g, g[i])));
+    plan.segments.forEach((sg, i) => {
+      if (sg.kind !== 'line') return;
+      const j = (i + 1) % plan.vertices.length;
+      for (const w of [0, 1]) if (Math.abs(sg.from[w] - sg.to[w]) < 1e-9) groups[w][root(groups[w], j)] = root(groups[w], i);
+    });
+    const xs = P.map((q) => q[0]).concat(frame.origin[0]);
+    const ys = P.map((q) => q[1]).concat(frame.origin[1]);
+    const below = Math.max(...ys) + 45;
+    const right = Math.max(...xs) + 45;
+    const placed = [];
+    const skipped = [];
+    let k = 0;
+    for (const which of [0, 1]) {
+      const done = new Set();
+      for (const [i, uv] of plan.vertices.entries()) {
+        const g = root(groups[which], i);
+        if (done.has(g)) continue;
+        done.add(g);
+        const at = P[i];
+        const label = which === 0 ? [(frame.origin[0] + at[0]) / 2, below + 26 * (k % 6)] : [right + 26 * (k % 6), (frame.origin[1] + at[1]) / 2];
+        k++;
+        const d = await placeFrom(frame, at, label, uv[which], which, landedAt(frame, uv, which));
+        const state = await sketchState();
+        // A placement that measured wrong was undone: the coordinate may already be held by tangency.
+        // The read-back of every vertex below decides.
+        if (d && !d.ok && !d.undone) {
+          skipped.push({ vertex: i, axis: which, reason: d.reason });
+          continue;
+        }
+        if (d && d.undone) {
+          skipped.push({ vertex: i, axis: which, reason: 'redundant' });
+          continue;
+        }
+        if (state && state.indexOf('error') === 0) {
+          await activate(SEL.tools.undo);
+          await sleep(900);
+          skipped.push({ vertex: i, axis: which, reason: 'redundant' });
+          continue;
+        }
+        placed.push(Object.assign({ vertex: i, axis: which }, d));
+        if (state === 'defined') break;
+      }
+    }
+    const vertices = [];
+    for (const uv of plan.vertices) vertices.push(await checkPoint(frame, uv));
+    const state = await sketchState();
+    return {
+      ok: vertices.every((v) => v.ok) && state === 'defined',
+      relations, placed, skipped, vertices, state, area: plan.area, pxPerMm: frame.pxPerMm,
+    };
+  }
+
+  const profile = (options) => iconsHidden(() => drawProfile(options));
 
   /**
    * Accept the open sketch and check its row: it must be there without an error. Works for a sketch
@@ -2006,7 +2223,8 @@ function createActions(doc, win, SEL, reader) {
     newSketch: standalone(newSketch), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), closeSketch: inDialog(closeSketch),
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile,
+    closeSketch: inDialog(closeSketch),
     extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
     split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true),
     shell: standalone(shell, true), renameFeature: standalone(renameFeature), mateConnector: standalone(mateConnector),
