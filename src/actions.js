@@ -149,9 +149,13 @@ function createActions(doc, win, SEL, reader) {
     );
   }
 
+  class AmbiguousRow extends Error {}
+
   function rowLabel(name) {
     const all = Array.from(doc.querySelectorAll(SEL.listItem));
-    const row = all.find((el) => reader.text(el.querySelector(SEL.listItemName)) === name);
+    const matches = all.filter((el) => reader.text(el.querySelector(SEL.listItemName)) === name);
+    if (matches.length > 1) throw new AmbiguousRow('Multiple rendered rows named "' + name + '"');
+    const row = matches[0];
     if (!row) throw new Error('No row named "' + name + '" in the feature or part list (long lists: filter first)');
     return row.querySelector(SEL.listItemLabel) || row;
   }
@@ -175,6 +179,7 @@ function createActions(doc, win, SEL, reader) {
     try {
       return rowLabel(name);
     } catch (missing) {
+      if (missing instanceof AmbiguousRow) throw missing;
       const box = listScroller();
       if (!box) throw missing;
       for (let top = 0; top <= box.scrollHeight; top += Math.max(100, box.clientHeight * 0.8)) {
@@ -183,7 +188,8 @@ function createActions(doc, win, SEL, reader) {
         await sleep(300);
         try {
           return rowLabel(name);
-        } catch {
+        } catch (e) {
+          if (e instanceof AmbiguousRow) throw e;
           // not rendered at this scroll position yet
         }
       }
@@ -827,6 +833,9 @@ function createActions(doc, win, SEL, reader) {
    */
   async function pickInto(label, rows) {
     const want = [].concat(rows);
+    if (want.some((r) => typeof r !== 'string' || !r.trim()) || new Set(want).size !== want.length) {
+      throw new Error('Expected distinct nonempty row names');
+    }
     const param = dialogParam(label);
     const list = param.querySelector(SEL.selectionList) || param;
     const focused = () => !!param.querySelector('.' + SEL.selectionFocusClass) || param.classList.contains(SEL.selectionFocusClass);
@@ -844,10 +853,22 @@ function createActions(doc, win, SEL, reader) {
     for (const r of want) {
       const has = () => entries(param).some((e) => e === r || e === r + ' plane');
       if (has()) continue;
-      press(await revealRow(r));
+      if (!focused()) throw new Error('Selection field did not receive focus');
+      const target = await revealRow(r);
+      if (!focused() || !param.isConnected) throw new Error('Selection field lost focus');
+      press(target);
       if (!(await waitFor(has, 3000))) throw new Error('Picking "' + r + '" into ' + [].concat(label).join(' / ') + ' did not land');
     }
-    return entries(param);
+    // Re-read the current field: a pick can replace the control or displace a previous pick.
+    const picked = entries(dialogParam(label));
+    const unmatched = picked.slice();
+    for (const r of want) {
+      const index = unmatched.findIndex((e) => e === r || e === r + ' plane');
+      if (index < 0) throw new Error('Selection lost "' + r + '"');
+      unmatched.splice(index, 1);
+    }
+    if (unmatched.length) throw new Error('Unexpected selections: ' + unmatched.join(', '));
+    return picked;
   }
 
   async function setNumber(label, value) {

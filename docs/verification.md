@@ -29,6 +29,9 @@ matched what was asked (AGENTS.md rule 6). Unit tests do not count.
 
 ## Modelling actions
 
+The 0.7.2 row ambiguity, focus and final selection checks are **unverified** live.
+Recheck multi-row selection in particular on the next approved run.
+
 The plan runner and its block, cylinder and tube recipes are **unverified** live.
 Only offline planning and simulated action sequences have been tested.
 

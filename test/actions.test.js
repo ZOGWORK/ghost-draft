@@ -327,3 +327,40 @@ it('does not treat two missing part counts as proof the count stayed the same', 
   expect(result.made).toEqual(['Extrude 2']);
   expect(result.ok).toBe(false);
 });
+
+describe('selection integrity', () => {
+  it('rejects duplicate rendered names before pressing either one', async () => {
+    const { doc, gd } = setup();
+    const row = gd.findFeature('Top');
+    row.after(row.cloneNode(true));
+    await expect(gd.revealRow('Top')).rejects.toThrow(/Multiple rendered/);
+    expect(doc.querySelector('.selected')).toBeNull();
+  });
+
+  it('refuses an unfocused field without selecting a row', async () => {
+    const { window, gd } = setup(mirrorDialog);
+    window.setTimeout = (fn) => fn();
+    const click = vi.fn();
+    gd.rowLabel('Top').addEventListener('click', click);
+    await expect(gd.pickInto('Mirror plane', 'Top')).rejects.toThrow(/focus/);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('detects an unwanted selection that survived removal', async () => {
+    const { window, doc, gd } = setup(mirrorDialog);
+    window.setTimeout = (fn) => fn();
+    selectionFields(doc);
+    doc.querySelector(SEL.selectionEntryDelete).addEventListener('click', (e) => e.stopPropagation());
+    await expect(gd.pickInto('Entities to mirror', 'Part 1')).rejects.toThrow(/Unexpected selections: Part 2/);
+  });
+
+  it('detects a previous pick displaced by a later one', async () => {
+    const { window, doc, gd } = setup(mirrorDialog);
+    window.setTimeout = (fn) => fn();
+    selectionFields(doc);
+    gd.rowLabel('Right').addEventListener('click', () => {
+      gd.dialogParam('Mirror plane').querySelector(SEL.selectionEntry).remove();
+    });
+    await expect(gd.pickInto('Mirror plane', ['Top', 'Right'])).rejects.toThrow(/lost "Top"/);
+  });
+});

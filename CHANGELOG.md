@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.7.2
+
+- Refuse ambiguous rendered rows, missing selection focus and unexpected final dialog picks.
+
 ## 0.7.1
 
 - Detect obviously incomplete virtualized trees before walking the rows.
