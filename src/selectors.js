@@ -22,6 +22,7 @@ var GD_SELECTORS = {
   defaultFeatureClass: 'ns-default-feature', // Origin, Top, Front, Right
   userFeatureClass: 'ns-user-feature',
   hiddenClass: 'ns-list-item-hidden',
+  nestedClass: 'ns-list-item-nested', // a row shown inside an open folder
   hiddenTooltipPattern: /\(Hidden\)/i,
   suppressedTooltipPattern: /\(Suppressed\)/i,
   suppressedClassPattern: /suppress/i,
@@ -94,7 +95,8 @@ var GD_SELECTORS = {
   flipDirectionIcon: '#svg-icon-flip-direction',
   noticeMessage: '.osx-bubble-message',
   noIntersectPattern: /do not intersect/i,
-  unusableEntitiesPattern: /could not be used/i,
+  // Both seen live when Onshape refuses constraint picks.
+  unusableEntitiesPattern: /could not be used|must involve something from the sketch/i,
   // Bottom-right readout for the current selection: "Point:0.000mm19.060mm-24.919mm" for one point
   selectionReadout: '.primary-measurements',
 

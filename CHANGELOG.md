@@ -2,6 +2,23 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.17.3
+
+Fixes from a review and a live run of the 0.4.1–0.17.2 stack (2026-12-17, Part Studio "Ghost Draft").
+
+- Count a feature folder once and never the rows shown inside it, as Onshape's "Features (n)" does.
+  Before, an open folder made every tree look incomplete, so plans refused to run.
+- `circle` with `anchor: 'origin'` reports failure unless the sketch ends fully defined, as `rectangle`
+  already did. `constrain` also treats Onshape's "A constraint must involve something from the sketch"
+  notice as a refusal.
+- A failed plan cancels the dialog it opened itself (`cancelled` in the report), never one that was
+  open before it started.
+- A plan's bore is judged by the volume it removed, so a missing small bore no longer passes.
+- Sphere volume comparisons allow one part per million for Onshape's own reading error.
+- A plain number typed into a dialog matches the number Onshape shows in the document's unit.
+- `revolve` waits for Onshape's dialog defaults before choosing an operation, as `extrude` does.
+- A reader-only bundle no longer throws on load.
+
 ## 0.17.2
 
 - Count rendered feature rows in one pass, stop at the parts heading for completeness checks and scan suppression flags without building descendant lists.

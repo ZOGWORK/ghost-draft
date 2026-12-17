@@ -1,7 +1,7 @@
 # Ghost Draft
 
-**Let an AI agent model parts in Onshape by using the Onshape page itself: no API, no API keys, no pixel
-guessing.**
+**Let an AI agent model parts in Onshape by using the Onshape page itself: no API and no API keys. Results
+are checked by reading the page back.**
 
 You tell your agent what to build ("a 30 × 20 × 5 mm plate with an 8 mm hole at one corner"). The agent
 injects Ghost Draft into your signed-in Onshape tab and calls it step by step. Ghost Draft presses the

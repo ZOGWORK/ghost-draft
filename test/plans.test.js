@@ -139,6 +139,32 @@ it('does not commit an underdefined sketch or advance on a tab change', async ()
   expect(api.rectangle).toHaveBeenCalledTimes(1);
 });
 
+it('closes the sketch it opened when a step fails, but never a dialog that was open before', async () => {
+  const api = setup();
+  let open = null;
+  api.openDialog = () => open;
+  api.cancelDialog = vi.fn(async () => { open = null; });
+  api.newSketch.mockImplementation(() => { open = {}; return { ok: true }; });
+  api.sketchState = () => 'underdefined';
+  const result = await api.runPlan(plan);
+  expect(result).toMatchObject({ ok: false, cancelled: true });
+  expect(api.cancelDialog).toHaveBeenCalledTimes(1);
+
+  open = {};
+  const blocked = await api.runPlan(plan);
+  expect(blocked).toMatchObject({ ok: false, cancelled: false });
+  expect(api.cancelDialog).toHaveBeenCalledTimes(1);
+});
+
+it('stops when a small bore removed nothing, though the part is within its own tolerance', async () => {
+  const api = setup();
+  const thin = { ...tube, diameter: 20, bore: 0.15, depth: 10 };
+  api.massProperties.mockReturnValue({ ok: true, volume: '3,141.593 mm3' });
+  const result = await api.runPlan({ items: [thin] });
+  expect(result.ok).toBe(false);
+  expect(result.reason).toMatch(/removed/);
+});
+
 it.each(['3 cm3', '30 mm3', '3000', '3,00 mm3', '3000 mm3 extra'])('stops on wrong volume %s', async (volume) => {
   const api = setup();
   api.massProperties.mockReturnValue({ ok: true, volume });

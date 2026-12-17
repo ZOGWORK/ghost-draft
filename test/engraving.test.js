@@ -13,8 +13,10 @@ it('distinguishes a plan, partial evidence and a complete consistent set', () =>
   const result = compare(measured);
   expect(result).toMatchObject({ matches: true, complete: true });
   expect(result.checks.map((c) => c.cuts)).toEqual([0, 1, 8]);
-  expect(result.checks[1].measured[0]).toBeCloseTo(65415.2045, 7);
-  expect(result.checks[1].measured[1]).toBeCloseTo(65415.2055, 7);
+  // Display rounding (half of 0.001) plus one part per million for the kernel's own error.
+  const slack = 0.0005 + 65415.205e-6;
+  expect(result.checks[1].measured[0]).toBeCloseTo(65415.205 - slack, 7);
+  expect(result.checks[1].measured[1]).toBeCloseTo(65415.205 + slack, 7);
 });
 
 it('detects a plausible missing pattern instance', () => {
@@ -46,3 +48,9 @@ it.each([null, [], {}, { afterSeed: measured.afterSeed }, { blank: measured.blan
   'refuses malformed or nonsequential measurements %j', (bad) => {
     expect(() => compare(bad)).toThrow();
   });
+
+it('accepts a blank reading off by the kernel error that display rounding alone would refuse', () => {
+  // A true 65449.847 mm3 sphere read 0.006 mm3 low, as Onshape's kernel can.
+  const result = compare({ blank: '65,449.841 mm3' });
+  expect(result.checks[0].status).not.toBe('mismatch');
+});

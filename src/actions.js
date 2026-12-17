@@ -724,11 +724,14 @@ function createActions(doc, win, SEL, reader) {
     // The view does not move while sketching, so this scale lets a later viewport pick (an edge for a
     // fillet, say) be computed from the typed sizes instead of guessed from a screenshot.
     const scale = dims[0] && dims[0].ok ? pxPerMm(2 * radiusPx, dims[0].measured) : null;
+    const state = await sketchState();
+    // As in rectangle: an origin anchor that left the sketch underdefined missed, whatever
+    // constrain reported. Seen live: the centre pick hit a part, and constrain still said ok.
     return {
-      ok: dims.every((d) => d.ok) && (!anchored || anchored.ok),
+      ok: dims.every((d) => d.ok) && (!anchored || anchored.ok) && (anchor !== 'origin' || state === 'defined'),
       dimensions: dims,
       anchored,
-      state: await sketchState(),
+      state,
       pxPerMm: scale,
     };
   }
@@ -949,7 +952,12 @@ function createActions(doc, win, SEL, reader) {
     const a = scalar(expected);
     const b = scalar(actual);
     // Expressions are never evaluated. Only an unchanged literal can pass in that case.
-    const same = a && b ? a.kind === b.kind &&
+    // A plain number is typed in the document's own unit, which Onshape then shows: compare the
+    // shown number itself.
+    const shown = a && b && a.kind === 'unitless' && b.kind !== 'unitless'
+      ? Number(SEL.quantityPattern.exec(actual)[1]) : null;
+    const same = shown !== null ? Math.abs(a.amount - shown) <= Math.abs(a.amount) * 1e-9
+      : a && b ? a.kind === b.kind &&
       Math.abs(a.amount - b.amount) <= Math.abs(a.amount) * 1e-9 : expected === actual;
     if (!same) throw new Error('Field "' + label + '" did not retain ' + expected + ' (saw ' + raw + ')');
     return raw;
@@ -1099,6 +1107,8 @@ function createActions(doc, win, SEL, reader) {
     if (blocked) return blocked;
     await activate(SEL.tools.revolve);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Revolve dialog did not open' };
+    // Onshape sets its own defaults just after the dialog opens; choose after that, as extrude does.
+    await sleep(500);
     if (operation) await chooseOption(operation);
     const axisPicked = await fill(SEL.labels.revolveAxis, point);
     await sleep(400);

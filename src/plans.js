@@ -110,9 +110,13 @@ function createPlans(api, SEL) {
     progress = { runId: latest, status: 'running', tab, total: steps.length, completed, trace };
     let before;
     let part;
+    let measuredBefore;
+    let expectedBefore;
     let last;
 
     let originalTab;
+    // Set once the plan has seen no dialog open, so a failure only cancels a dialog the plan opened.
+    let ownsDialogs = false;
     function sameTab() {
       const tabs = api.tabs();
       return originalTab && api.findTab(tab) === originalTab &&
@@ -181,6 +185,7 @@ function createPlans(api, SEL) {
       originalTab = api.findTab(tab);
       guard();
       check(!api.openDialog(), 'Close the existing dialog first');
+      ownsDialogs = true;
       before = api.snapshot();
       progress.before = before;
       let prior = tree();
@@ -212,6 +217,15 @@ function createPlans(api, SEL) {
         const measured = Number(match[1].replace(/,/g, ''));
         check(measured > 0 && Math.abs(measured - s.volume) <= s.volume * 0.0001,
           'Volume mismatch for ' + part + ', expected ' + s.volume + ', saw ' + measured);
+        if (s.cut) {
+          // Judge a cut by what it removed: a small bore can be inside the whole part's tolerance.
+          const removed = measuredBefore - measured;
+          const want = expectedBefore - s.volume;
+          check(removed > 0 && Math.abs(removed - want) <= Math.max(want * 0.0001, measuredBefore * 0.000002),
+            'Cut ' + s.name + ' removed ' + removed + ', expected ' + want);
+        }
+        measuredBefore = measured;
+        expectedBefore = s.volume;
         // Refresh once after measuring. All checks through the next preflight are synchronous.
         prior = tree();
         check(sameParts(after, prior) && prior.rows.size === after.rows.size &&
@@ -229,13 +243,21 @@ function createPlans(api, SEL) {
       // A second failure while reading a broken page must not hide the original problem.
       let after = null;
       let readError;
+      let cancelled = false;
       try {
-        if (!(last && last.tabLost) && sameTab()) after = api.snapshot();
+        if (!(last && last.tabLost) && sameTab()) {
+          // A half-made sketch left open blocks the next action and hides the failure in the tree.
+          if (ownsDialogs && api.openDialog() && api.cancelDialog) {
+            await api.cancelDialog();
+            cancelled = !api.openDialog();
+          }
+          after = api.snapshot();
+        }
       } catch (read) {
         readError = read.message;
       }
       return finish({ ok: false, reason: e.message, failed: current, last, completed, trace, before,
-        after, readError });
+        after, readError, cancelled });
     } finally {
       progress = null;
       running = stopping = false;

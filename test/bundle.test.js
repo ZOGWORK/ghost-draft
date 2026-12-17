@@ -117,6 +117,29 @@ it.each(['extrude', 'circle', 'closeSketch'])('stops during %s without sending i
   }
 });
 
+it('does not report an origin-anchored circle as drawn while its sketch stays underdefined', async () => {
+  const { window, api } = cylinderPage(code, { anchor: false });
+  try {
+    expect((await api.newSketch('Top')).ok).toBe(true);
+    const drawn = await api.circle({ diameter: 10, at: [-120, 60], anchor: 'origin' });
+    expect(drawn.state).toBe('underdefined');
+    expect(drawn.ok).toBe(false);
+  } finally {
+    window.close();
+  }
+});
+
+it('closes the sketch a failed plan opened', async () => {
+  const { window, api } = cylinderPage(code, { anchor: false });
+  try {
+    const result = await api.runPlan(plan, { runId: 'cancel-own' });
+    expect(result).toMatchObject({ ok: false, cancelled: true });
+    expect(api.openDialog()).toBeFalsy();
+  } finally {
+    window.close();
+  }
+});
+
 it.each([
   [{ anchor: false }, [], 'circle'],
   [{ depthReset: true }, ['Sketch 2'], 'extrude'],

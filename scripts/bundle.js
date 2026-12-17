@@ -29,11 +29,11 @@ ${body}
   if (window.GhostDraft && window.GhostDraft.actionInProgress && window.GhostDraft.actionInProgress()) throw new Error('An action is running');
   var api = createReader(document, GD_SELECTORS);
   if (typeof createActions === 'function') Object.assign(api, createActions(document, window, GD_SELECTORS, api));
-  Object.assign(api, createPlans(api, GD_SELECTORS));
-  api.spherePattern = (input) => spherePattern(input, GD_SELECTORS);
-  api.sphereProfile = sphereProfile;
-  api.starProfile = starProfile;
-  api.projectPicks = projectPicks;
+  if (typeof createPlans === 'function') Object.assign(api, createPlans(api, GD_SELECTORS));
+  if (typeof spherePattern === 'function') api.spherePattern = (input) => spherePattern(input, GD_SELECTORS);
+  if (typeof sphereProfile === 'function') api.sphereProfile = sphereProfile;
+  if (typeof starProfile === 'function') api.starProfile = starProfile;
+  if (typeof projectPicks === 'function') api.projectPicks = projectPicks;
   api.version = ${JSON.stringify(pkg.version)};
   window.GhostDraft = api;
 })();

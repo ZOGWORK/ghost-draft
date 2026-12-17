@@ -99,6 +99,7 @@ Linear pattern, Loft, Sweep, Draft, Boolean subtract, …):
 2. Run it with the labels you saw:
    `await G.feature('Plane', { Entities: 'Top', 'Offset distance': 12, 'Flip normal': true }, { parts: 'same' })`.
    - `selection` takes row names (`'Top'`, `'Part 2'`) and/or viewport points `{ at: [dx, dy] }`.
+     The per-pick checks below are unverified live.
      Each point must add exactly one nonempty entry and preserve prior picks. When its label
      is known, use `{ at: [dx, dy], expect: 'Edge of Axle' }` with the exact observed label.
      A point-only request clears previous entries in that field. An empty list clears the
@@ -121,6 +122,8 @@ and re-read `parts()`: Onshape renumbers parts when one is consumed.
 
 ## Avoid interrupting an open sketch
 
+Unverified live (offline tests only).
+
 Before starting another feature, check `G.actionInProgress()` and `G.inspectDialog()`.
 A standalone feature, sketch opener, edit opener, rename, tab action or mass measurement
 returns `busy: true` if another such action is in flight. It returns `dialogBlocked: true`
@@ -129,6 +132,8 @@ state before continuing. Never automatically close a user's dialog. Low-level pr
 and in-sketch operations remain available for the active workflow. Avoid concurrent use.
 
 ## Diagnose a rejected feature
+
+Unverified live (offline tests only).
 
 Call `G.inspectDialog()` while a feature dialog is open. It reads fields, visible choice
 groups with their active options, duplicate field labels and visible notices without

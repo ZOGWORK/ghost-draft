@@ -97,6 +97,28 @@ describe('long feature lists', () => {
     expect(s.complete).toBe(false);
   });
 
+  // Seen live: Onshape's count includes a folder once and never the rows inside it.
+  const folder = '<div class="os-list-item ns-user-feature"><div class="os-list-item-label"><span class="os-list-item-name">Folder 1</span></div></div>';
+  const inside = '<div class="os-list-item ns-list-item-nested ns-user-feature"><div class="os-list-item-label"><span class="os-list-item-name">Extrude 1</span></div></div>';
+  const extrudeRow = /<div class="os-list-item ns-user-feature"><div class="os-list-item-inner"><div class="os-list-item-label" data-bs-original-title="Extrude 1">.*?<\/div><\/div><\/div>/;
+
+  it('counts a closed folder as one feature', () => {
+    const page = html.replace(extrudeRow, folder);
+    expect(page).not.toBe(html);
+    const reader = createReader(new JSDOM(page).window.document, SEL);
+    expect(reader.snapshot().complete).toBe(true);
+    expect(reader.featuresComplete()).toBe(true);
+  });
+
+  it('lists an open folder\'s rows without counting them', () => {
+    const page = html.replace(extrudeRow, folder + inside);
+    const reader = createReader(new JSDOM(page).window.document, SEL);
+    const tree = reader.readTree();
+    expect(tree.features.map((f) => f.name)).toContain('Extrude 1');
+    expect(tree.complete).toBe(true);
+    expect(reader.featuresComplete()).toBe(true);
+  });
+
   it('is not complete when the feature count cannot be read', () => {
     const doc = new JSDOM(html.replace('features-title', 'renamed-title')).window.document;
     const s = createReader(doc, SEL).snapshot();
@@ -106,6 +128,12 @@ describe('long feature lists', () => {
 });
 
 describe('selectors file', () => {
+  it('recognises both notices Onshape shows when it refuses constraint picks', () => {
+    expect(SEL.unusableEntitiesPattern.test('Some of the entities could not be used.')).toBe(true);
+    expect(SEL.unusableEntitiesPattern.test('A constraint must involve something from the sketch')).toBe(true);
+    expect(SEL.unusableEntitiesPattern.test('Sketch 1 is fully defined')).toBe(false);
+  });
+
   it('drives hidden and suppressed detection (AGENTS.md rule 17)', () => {
     const custom = { ...SEL, hiddenTooltipPattern: /\(Verborgen\)/, hiddenClass: 'none' };
     const doc = new JSDOM(html.replace('Sketch 1 (Hidden)', 'Sketch 1 (Verborgen)')).window.document;

@@ -232,7 +232,10 @@ function compareEngraving(observed, count, afterCuts, SEL) {
     if (!(value > 0) || !Number.isFinite(value) || value + halfStep === value) {
       throw new Error('Unusable volume or precision for ' + stage);
     }
-    const measured = [value - halfStep, value + halfStep];
+    // Onshape's kernel reading is not exact (a true 8000 mm3 block reads 7999.99929), so allow
+    // one part per million on top of display rounding.
+    const slack = halfStep + value * 1e-6;
+    const measured = [value - slack, value + slack];
     const overlaps = ([lo, hi]) => measured[0] <= hi && measured[1] >= lo;
     const expected = afterCuts(cuts);
     const adjacent = [cuts - 1, cuts + 1].filter((n) => n >= 0 && overlaps(afterCuts(n)));

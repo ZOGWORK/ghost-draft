@@ -18,6 +18,22 @@ No action changes verification status based on this test.
 
 ## Page reader
 
+**0.17.3, verified live 2026-12-17** in a new Part Studio ("Ghost Draft") with the Windows Chrome:
+
+| Check | Result |
+| --- | --- |
+| Tree with one folder, closed | Features (12), `complete: true` |
+| Same folder open (13 rows shown) | Features (12), `complete: true`, nested row listed; 0.17.2 said incomplete |
+| `runPlan` block 20 × 10 × 5 | 999.99986 mm³ (1000 expected) |
+| `runPlan` cylinder Ø10 × 8 | 628.31853 mm³ (628.31853) |
+| `runPlan` tube Ø12 / Ø6 × 4 | 452.38934 then 339.29201 mm³ |
+| `runPlan` tube Ø16 / Ø4 × 6 on Front, folder open | 1206.37158 then 1130.97336 mm³, bore removal check passed |
+| Cylinder whose centre pick hit a part | `constrain` saw "A constraint must involve something from the sketch.", `circle` returned `ok: false`, the plan cancelled its sketch (`cancelled: true`) |
+| `createPartStudio`, `renameTab` | made "Part Studio 1", renamed it "GD verify", then "Ghost Draft" |
+
+Still **unverified** live: the sphere, star and engraving planners, viewport calibration, revolve axis
+checks, dialog diagnostics and the tab guard on a real tab change.
+
 The 0.17.2 tree scanner is **unverified** live. Offline coverage includes nested
 SVG classes, row moves across the parts heading and exact DOM class tokens.
 

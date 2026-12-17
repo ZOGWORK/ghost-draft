@@ -80,8 +80,9 @@ function createReader(doc, SEL) {
         if (countOnly) break;
       } else {
         if (!countOnly) features.push(el);
-        // Folders cannot stand in for a virtualized feature.
-        if (isDefault || tokens.includes(SEL.userFeatureClass)) seen++;
+        // "Features (n)" counts a folder once and never the rows inside it, so an open folder's
+        // nested rows are listed but not counted. Seen live: one folder, Features (12), 13 rows.
+        if ((isDefault || tokens.includes(SEL.userFeatureClass)) && !tokens.includes(SEL.nestedClass)) seen++;
       }
     }
     return { features, heading, parts, seen };

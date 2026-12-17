@@ -404,7 +404,7 @@ describe('numeric dialog read-back', () => {
   it.each([
     [25.4, 'Radius: 1 in'], ['2 ft', '609.6 mm'], ['.5 m', '50 cm'],
     ['180 deg', Math.PI + ' rad'], ['-45 deg', '-45\u00b0'], ['8', '8.0'],
-    ['#thickness / 2', 'Radius: #thickness / 2'],
+    ['#thickness / 2', 'Radius: #thickness / 2'], ['2', '2 mm'], ['2', 'Radius: 2 in'],
   ])('accepts %s when the committed value is %s', async (requested, actual) => {
     const { doc, window, gd } = setup(dialogHtml);
     window.setTimeout = (fn) => fn();
@@ -413,7 +413,7 @@ describe('numeric dialog read-back', () => {
   });
 
   it.each([
-    [2, 'Radius: 3 mm'], [2, '2 deg'], ['2', '2 mm'], [0, '0.00001 mm'],
+    [2, 'Radius: 3 mm'], [2, '2 deg'], ['2', '3 mm'], ['2', '2.5 in'], [0, '0.00001 mm'],
     [2, 'Other: 2 mm'], [1, '1 mm extra'], ['#width', '#height'],
   ])('refuses %s when the page shows %s', async (requested, actual) => {
     const { doc, window, gd } = setup(dialogHtml);
