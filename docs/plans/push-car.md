@@ -27,7 +27,7 @@ In build order. Each item is verified live before the next one starts.
 1. **Done in 0.18.0.** **Place sketch geometry by dimensions, not only at the origin.** Horizontal and vertical
    dimensions from a sketch point to the Origin or to other sketch geometry, so a shape can sit
    anywhere and still be fully defined.
-2. **Profiles.** A connected chain of lines and tangent arcs, closed, with its corners constrained
+2. **Done in 0.19.0.** **Profiles.** A connected chain of lines and tangent arcs, closed, with its corners constrained
    to one another: the car's silhouette. Read back that the sketch is fully defined and that it
    makes one region.
 3. **Sketch on a face** of the part, and on named offset planes.

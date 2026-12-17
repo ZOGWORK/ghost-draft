@@ -784,3 +784,40 @@ describe('sketchFrame calibration', () => {
     expect(doc.querySelector('canvas')).toBeTruthy();
   }, 20000);
 });
+
+describe('planProfile', () => {
+  const { gd } = setup();
+
+  it('works out a tangent arc and the enclosed area', () => {
+    // A 40 x 20 slot with a half-round end: 40*20 + pi*10^2/2.
+    const p = gd.planProfile({ points: [[20, 20], [60, 20], { to: [60, 40], arc: 'tangent' }, [20, 40]] });
+    expect(p.ok).toBe(true);
+    expect(p.area).toBeCloseTo(800 + Math.PI * 50, 9);
+    expect(p.segments[1]).toMatchObject({ kind: 'tangent', center: [60, 30], radius: 10 });
+    expect(p.segments[1].sweep).toBeCloseTo(Math.PI, 9);
+  });
+
+  it('turns clockwise when the arc bends right, and keeps the area positive', () => {
+    const p = gd.planProfile({ points: [[20, 15], [90, 15], [90, 25], { to: [80, 35], arc: 'tangent' }, [60, 35], { to: [40, 45], arc: 'tangent' }, [20, 30]] });
+    expect(p.ok).toBe(true);
+    expect(p.segments[2]).toMatchObject({ center: [80, 25], radius: 10 });
+    expect(p.segments[4].center[0]).toBeCloseTo(60, 9);
+    expect(p.segments[4].center[1]).toBeCloseTo(60, 9);
+    expect(p.segments[4].sweep).toBeLessThan(0);
+    expect(p.area).toBeCloseTo(1488.760060714241, 6);
+  });
+
+  it('refuses profiles that cannot be drawn', () => {
+    expect(gd.planProfile({ points: [[0, 0], [1, 0]] }).reason).toMatch(/at least 3/);
+    expect(gd.planProfile({ points: [[0, 0], { to: [1, 1], arc: 'tangent' }, [0, 1]] }).reason).toMatch(/segment before it|first point/);
+    expect(gd.planProfile({ points: [[0, 0], [10, 0], { to: [20, 0], arc: 'tangent' }, [0, 5]] }).reason).toMatch(/straight ahead/);
+    expect(gd.planProfile({ points: [[0, 0], [10, 0], [10, 0], [0, 5]] }).reason).toMatch(/the same/);
+    expect(gd.planProfile({ points: [[0, 0], [10, 0], { to: [10, 5], arc: 'big' }] }).reason).toMatch(/must be "tangent"/);
+    expect(gd.planProfile({ points: [[0, 0], [10, 'a'], [0, 5]] }).reason).toMatch(/Point 1/);
+  });
+
+  it('needs an open sketch before drawing anything', async () => {
+    const { gd: g } = setup();
+    expect((await g.profile({ points: [[0, 0], [10, 0], [0, 10]] })).reason).toMatch(/Open a sketch/);
+  });
+});

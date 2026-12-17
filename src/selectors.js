@@ -106,6 +106,7 @@ var GD_SELECTORS = {
     rectangle: 'Corner rectangle',
     circle: 'Center point circle',
     arc: '3 point arc',
+    tangentArc: 'Tangent arc',
     spline: 'Spline',
     dimension: 'Dimension',
   },
