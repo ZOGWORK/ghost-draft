@@ -29,6 +29,9 @@ matched what was asked (AGENTS.md rule 6). Unit tests do not count.
 
 ## Modelling actions
 
+The 0.4.2 early exit on rejected dialogs and missing-count guard are **unverified** live.
+The evidence below covers the earlier action paths.
+
 All runs were in the "Agent sandbox" Part Studio of one document, Onshape 1.224.1000707, on 2026-12-08,
 driving the page with synthetic events from the injected script. Volumes come from Ghost Draft's own
 `massProperties()` read-back.

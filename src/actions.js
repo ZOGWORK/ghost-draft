@@ -299,6 +299,12 @@ function createActions(doc, win, SEL, reader) {
    * checks the part count, because a feature can regenerate without error and still do nothing useful.
    */
   async function settle(before, expectPrefix, extra = {}, expectParts = null, partsBefore = null) {
+    // confirmDialog already waited for closure. Let guarded report the fields and cancel
+    // its own rejected dialog instead of polling for a feature that cannot exist yet.
+    if (openDialog()) {
+      return { ...extra, ok: false, reason: 'Dialog still open', made: [], partsBefore,
+        partsAfter: reader.partCount(), snapshot: reader.snapshot() };
+    }
     let fresh;
     let added;
     if (before.count !== null && before.count !== undefined) {
@@ -320,7 +326,7 @@ function createActions(doc, win, SEL, reader) {
     const bad = fresh.filter((f) => f.error || f.warning);
     const named = fresh.filter((f) => !expectPrefix || f.name.indexOf(expectPrefix) === 0);
     const partsAfter = reader.partCount();
-    const partsOk = !expectParts || expectParts(partsBefore, partsAfter);
+    const partsOk = !expectParts || (Number.isInteger(partsBefore) && Number.isInteger(partsAfter) && expectParts(partsBefore, partsAfter));
     const ok = added === 1 && fresh.length === 1 && named.length === 1 && !bad.length && !openDialog() && partsOk;
     return Object.assign(
       {

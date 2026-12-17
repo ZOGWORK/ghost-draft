@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { createRequire } from 'node:module';
@@ -245,7 +245,9 @@ describe('feature actions on failure (Loopy review)', () => {
 
   it('cancel the dialog when Onshape keeps it open after OK', async () => {
     const { window, doc, gd } = setup();
-    window.setTimeout = (fn) => fn();
+    let elapsed = 0;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => elapsed);
+    window.setTimeout = (fn, ms) => { elapsed += ms; fn(); };
     // OK does nothing (a rejected feature); Cancel closes the dialog
     gd.findTool('Boolean').addEventListener('click', () => {
       doc.body.insertAdjacentHTML('beforeend', '<div class="feature-dialog">Boolean 1'
@@ -254,12 +256,13 @@ describe('feature actions on failure (Loopy review)', () => {
         + '<button class="ns-dialog-button-ok"></button><button class="ns-dialog-button-cancel"></button></div>');
       doc.querySelector('.ns-dialog-button-cancel').addEventListener('click', () => doc.querySelector('.feature-dialog').remove());
     });
-    const r = await gd.boolean({ parts: ['Part 1'] });
+    const r = await gd.boolean({ parts: ['Part 1'] }).finally(() => clock.mockRestore());
+    expect(elapsed).toBeLessThan(12000);
     expect(r.ok).toBe(false);
     expect(r.reason).toMatch(/did not accept/);
     expect(r.cancelled).toBe(true);
     expect(gd.openDialog()).toBeFalsy();
-  }, 60000);
+  });
 });
 
 describe('drop-down fields', () => {
@@ -306,4 +309,21 @@ describe('chooseOption (Loopy review)', () => {
     nw.addEventListener('click', () => { add.classList.remove('os-active'); nw.classList.add('os-active'); });
     expect(await gd.chooseOption('New')).toBe('New');
   });
+});
+
+it('does not treat two missing part counts as proof the count stayed the same', async () => {
+  const { window, doc, gd } = setup();
+  window.setTimeout = (fn) => fn();
+  doc.querySelector('.os-parts-heading-item').remove();
+  gd.findTool('Extrude').addEventListener('click', () => {
+    doc.body.insertAdjacentHTML('beforeend', '<div class="feature-dialog"><button class="ns-dialog-button-ok"></button></div>');
+    doc.querySelector('.ns-dialog-button-ok').addEventListener('click', () => {
+      gd.openDialog().remove();
+      doc.querySelector(SEL.featuresTitle).textContent = 'Features (8)';
+      doc.body.insertAdjacentHTML('beforeend', '<div class="os-list-item ns-user-feature"><span class="os-list-item-name">Extrude 2</span></div>');
+    });
+  });
+  const result = await gd.feature('Extrude', {}, { parts: 'same' });
+  expect(result.made).toEqual(['Extrude 2']);
+  expect(result.ok).toBe(false);
 });

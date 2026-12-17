@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.4.2
+
+- Stop waiting for a new feature after dialog rejection. Require readable counts for part comparisons.
+
 ## 0.4.1
 
 - Scan the tree once per snapshot. Check completeness without parsing icons or counting folders as features.
