@@ -262,11 +262,12 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /** Press the viewport at a point given in px from its centre, moving the pointer there first. */
-  async function pressCanvas(vp, dx, dy) {
+  async function pressCanvas(vp, dx, dy, beforePress) {
     const x = vp.cx + dx;
     const y = vp.cy + dy;
     move(vp, x, y);
     await sleep(120);
+    if (beforePress) beforePress();
     press(vp.el, { x, y, target: vp.el });
     await sleep(250);
   }
@@ -1277,6 +1278,13 @@ function createActions(doc, win, SEL, reader) {
     const item = fieldFor(label, value);
     let actual;
     if (fieldKind(item) !== kind) throw new Error('Field changed type: ' + label);
+    if (kind === 'selection') {
+      const current = entries(item);
+      if (current.length !== value.length || current.some((entry, i) => entry !== value[i])) {
+        throw new Error('Selection changed before confirmation: ' + label);
+      }
+      return current;
+    }
     if (kind === 'number') return checkNumber(label, value);
     if (kind === 'checkbox') actual = item.querySelector(SEL.checkboxInput).checked;
     if (kind === 'list') actual = reader.text(item.querySelector(SEL.selectValue));
@@ -1326,21 +1334,62 @@ function createActions(doc, win, SEL, reader) {
       return checkControl(label, value, kind);
     }
     if (kind === 'selection') {
-      const wanted = [].concat(value);
-      const rows = wanted.filter((v) => typeof v === 'string');
-      // A string has its own .at() method, so test for an object with an `at` array, not for `.at`
-      const points = wanted.filter((v) => v && typeof v === 'object' && Array.isArray(v.at));
-      let picked = rows.length ? await pickInto(label, rows) : entries(item);
-      if (points.length) {
-        const list = item.querySelector(SEL.selectionList) || item;
-        if (!item.querySelector('.' + SEL.selectionFocusClass)) {
-          press(list);
+      const rows = [];
+      const points = [];
+      for (const pick of [].concat(value)) {
+        if (typeof pick === 'string') rows.push(pick);
+        else if (pick && Array.isArray(pick.at) && pick.at.length === 2 &&
+            Number.isFinite(pick.at[0]) && Number.isFinite(pick.at[1]) &&
+            (pick.expect === undefined || (typeof pick.expect === 'string' && pick.expect.trim()))) {
+          points.push({ at: pick.at.slice(), expect: pick.expect });
+        } else throw new Error('Invalid selection for ' + label);
+      }
+      const vp = points.length && viewport();
+      const bounds = vp && vp.el.getBoundingClientRect();
+      if (vp) {
+        for (const { at: [dx, dy] } of points) {
+          if (!(Math.abs(dx) < bounds.width / 2 && Math.abs(dy) < bounds.height / 2)) {
+            throw new Error('Selection outside viewport for ' + label);
+          }
+        }
+      }
+      // Even a point-only request must remove stale rows before adding picks.
+      let picked = await pickInto(label, rows);
+      for (const { at: [dx, dy], expect } of points) {
+        const focused = () => {
+          const field = dialogParam(label);
+          return field.classList.contains(SEL.selectionFocusClass) || !!field.querySelector('.' + SEL.selectionFocusClass);
+        };
+        if (!focused()) {
+          press(dialogParam(label).querySelector(SEL.selectionList));
           await sleep(300);
         }
-        const vp = viewport();
-        for (const p of points) await pressCanvas(vp, p.at[0], p.at[1]);
-        await sleep(400);
-        picked = entries(item);
+        const guardPick = () => {
+          if (!focused()) throw new Error('Selection field did not receive focus');
+          const now = viewport();
+          const size = now.el.getBoundingClientRect();
+          if (now.el !== vp.el || now.cx !== vp.cx || now.cy !== vp.cy ||
+              size.width !== bounds.width || size.height !== bounds.height) {
+            throw new Error('Viewport changed during selection');
+          }
+        };
+        guardPick();
+        await pressCanvas(vp, dx, dy, guardPick);
+        let after = entries(dialogParam(label));
+        if (after.length === picked.length) {
+          await sleep(400);
+          after = entries(dialogParam(label));
+        }
+        const added = after.slice();
+        for (const prior of picked) {
+          const index = added.indexOf(prior);
+          if (index === -1) throw new Error('Viewport pick displaced an earlier selection in ' + label);
+          added.splice(index, 1);
+        }
+        if (added.length !== 1 || !added[0] || (expect !== undefined && added[0] !== expect)) {
+          throw new Error('Unexpected viewport selection in ' + label + ': ' + added.join(', '));
+        }
+        picked = after;
       }
       return picked;
     }
@@ -1376,7 +1425,7 @@ function createActions(doc, win, SEL, reader) {
       for (const [label, value] of Object.entries(fields)) {
         const kind = fieldKind(fieldFor(label, value));
         set[label] = await fill(label, value);
-        if (['choice', 'checkbox', 'list', 'number'].includes(kind)) checks.push({ label, value, kind });
+        checks.push({ label, value: kind === 'selection' ? set[label] : value, kind });
       }
       await sleep(800);
       for (const { label, value, kind } of checks) checkControl(label, value, kind);

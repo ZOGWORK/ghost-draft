@@ -99,6 +99,11 @@ Linear pattern, Loft, Sweep, Draft, Boolean subtract, …):
 2. Run it with the labels you saw:
    `await G.feature('Plane', { Entities: 'Top', 'Offset distance': 12, 'Flip normal': true }, { parts: 'same' })`.
    - `selection` takes row names (`'Top'`, `'Part 2'`) and/or viewport points `{ at: [dx, dy] }`.
+     Each point must add exactly one nonempty entry and preserve prior picks. When its label
+     is known, use `{ at: [dx, dy], expect: 'Edge of Axle' }` with the exact observed label.
+     A point-only request clears previous entries in that field. An empty list clears the
+     field. Generic feature confirmation checks entry order and names again. A label cannot
+     distinguish different edges that share the same text. Verify geometry independently.
    - A `choice` row with no label (for example Boolean's Union / Subtract / Intersect) can be given any
      key; Ghost Draft finds the row by the option text.
    - `options.parts`: `'more'`, `'fewer'` or `'same'` makes `ok` also check the part count.

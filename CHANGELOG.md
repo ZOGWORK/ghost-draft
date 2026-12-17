@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.12.3
+
+- Validate generic viewport picks, optionally check the expected entry name, and recheck selection lists before confirmation.
+
 ## 0.12.2
 
 - Refuse ambiguous parameter labels and options. Only resolve a missing choice label against one unlabelled group.

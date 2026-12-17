@@ -42,6 +42,9 @@ No action changes verification status based on this test.
 
 ## Modelling actions
 
+The 0.12.3 generic selection checks in fill and feature are **unverified** live.
+Some tools may group multiple entities into one entry. Such a pick will stop for inspection.
+
 The 0.12.2 parameter and option disambiguation checks are **unverified** live.
 Inspect repeated field names and unlabelled choice groups before retrying a rejected fill.
 

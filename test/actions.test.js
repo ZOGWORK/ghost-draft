@@ -635,3 +635,95 @@ describe('ambiguous dialog controls', () => {
     expect(await gd.fill('operation', 'New')).toBe('New');
   });
 });
+
+describe('generic viewport selection checks', () => {
+  function page() {
+    const { doc, window, gd } = setup(mirrorDialog + '<canvas></canvas>');
+    selectionFields(doc);
+    window.setTimeout = (fn) => fn();
+    const canvas = doc.querySelector('canvas');
+    canvas.getBoundingClientRect = () => ({ left: 10, top: 20, width: 400, height: 200 });
+    const list = gd.dialogParam('Entities to mirror').querySelector(SEL.selectionList);
+    const add = (name) => {
+      const entry = doc.createElement('li');
+      entry.className = 'os-param-selection-list-entry';
+      entry.textContent = name;
+      list.append(entry);
+    };
+    return { doc, window, gd, canvas, list, add };
+  }
+
+  it('clears a stale point-only field, checks the new name and resolves coordinates from the canvas', async () => {
+    const { gd, canvas, add } = page();
+    const clicks = [];
+    canvas.onclick = (event) => {
+      clicks.push([event.clientX, event.clientY]);
+      add('Edge of Axle');
+    };
+    expect(await gd.fill('Entities to mirror', { at: [-5, 12], expect: 'Edge of Axle' })).toEqual(['Edge of Axle']);
+    expect(clicks).toEqual([[205, 132]]);
+  });
+
+  it('keeps named rows and multiple equal labels with separate picks', async () => {
+    const { gd, canvas, add } = page();
+    canvas.onclick = () => add('Edge');
+    const result = await gd.fill('Entities to mirror', ['Part 1', { at: [0, 2] }, { at: [2, 0] }]);
+    expect(result).toEqual(['Part 1', 'Edge', 'Edge']);
+  });
+
+  it.each([null, 4, { at: [0] }, { at: [NaN, 2] }, { at: [200, 0] }, { at: [0, -100] },
+    { at: [0, 0], expect: '' }])('validates all picks before changing the field for %j', async (bad) => {
+    const { gd, doc, list } = page();
+    const click = vi.fn();
+    doc.addEventListener('click', click);
+    await expect(gd.fill('Entities to mirror', ['Part 1', bad])).rejects.toThrow(/selection/i);
+    expect(click).not.toHaveBeenCalled();
+    expect(list.textContent).toContain('Part 2');
+  });
+
+  it.each(['miss', 'wrong', 'multiple', 'displaced'])('refuses a %s pick', async (fault) => {
+    const { gd, canvas, list, add } = page();
+    canvas.onclick = () => {
+      if (fault === 'displaced') list.replaceChildren();
+      if (fault === 'multiple') add('Extra');
+      if (fault !== 'miss') add(fault === 'wrong' ? 'Wrong' : 'Edge');
+    };
+    await expect(gd.fill('Entities to mirror', ['Part 1', { at: [10, 10], expect: 'Edge' }]))
+      .rejects.toThrow(/selection/);
+  });
+
+  it.each(['resize', 'focus'])('stops before clicking if %s changes during hover', async (fault) => {
+    const { gd, canvas, list } = page();
+    const click = vi.fn();
+    canvas.onclick = click;
+    canvas.onmousemove = () => {
+      if (fault === 'focus') list.classList.remove(SEL.selectionFocusClass);
+      else canvas.getBoundingClientRect = () => ({ left: 20, top: 20, width: 380, height: 200 });
+    };
+    await expect(gd.fill('Entities to mirror', { at: [0, 0] })).rejects.toThrow(/focus|Viewport/);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('cancels a generic feature when a previously accepted row changes during preview', async () => {
+    const { doc, window, gd } = setup();
+    const ok = vi.fn();
+    gd.findTool('Mirror').onclick = () => {
+      doc.body.insertAdjacentHTML('beforeend', mirrorDialog);
+      selectionFields(doc);
+      const dialog = gd.openDialog();
+      dialog.querySelector(SEL.dialogOk).onclick = ok;
+      dialog.insertAdjacentHTML('beforeend', '<button class="ns-dialog-button-cancel"></button>');
+      dialog.querySelector(SEL.dialogCancel).onclick = () => dialog.remove();
+    };
+    window.setTimeout = (fn, ms) => {
+      if (ms === 800) doc.querySelector(SEL.selectionEntry).textContent = 'Part 3';
+      fn();
+    };
+    const result = await gd.feature('Mirror', { 'Entities to mirror': 'Part 1', 'Mirror plane': 'Top' });
+    expect(result.reason).toMatch(/Selection changed/);
+    expect(result.cancelled).toBe(true);
+    expect(result.set['Entities to mirror']).toEqual(['Part 1']);
+    expect(result.diagnostics.fields[0].value).toEqual(['Part 3']);
+    expect(ok).not.toHaveBeenCalled();
+  });
+});
