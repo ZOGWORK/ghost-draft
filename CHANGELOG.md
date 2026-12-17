@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.8.0
+
+- Recover in-page plan reports by run ID and reject duplicate submissions during the current injection.
+
 ## 0.7.3
 
 - Read choices, lists and checkboxes back after filling and again before feature confirmation.

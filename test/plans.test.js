@@ -1,4 +1,4 @@
-import { it, expect, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const createPlans = require('../src/plans');
@@ -113,4 +113,63 @@ it('refuses overlapping runs and stops at an action boundary', async () => {
   expect((await first).reason).toMatch(/Stop requested/);
   expect(api.rectangle).not.toHaveBeenCalled();
   expect(api.planStatus().running).toBe(false);
+});
+
+describe('plan result recovery', () => {
+  it('keeps the live report separate from editable caller data and blocks duplicate dispatch', async () => {
+    const api = setup();
+    const opts = { runId: 'hub-01' };
+    const pending = api.runPlan(plan, opts);
+    const active = api.planReport(opts.runId);
+    expect(active).toMatchObject({ status: 'running', total: 1, current: { action: 'newSketch' } });
+    active.current.action = 'tampered';
+    active.trace.push({});
+    expect(api.planReport().current.action).toBe('newSketch');
+    expect((await api.runPlan(plan, opts)).reason).toMatch(/Duplicate/);
+    const result = await pending;
+    expect(result.status).toBe('completed');
+    expect(result.trace).toHaveLength(7);
+    result.completed.length = 0;
+    expect(api.planReport(opts.runId).completed).toHaveLength(1);
+    expect((await api.runPlan({ items: [tube] }, opts)).reason).toMatch(/Duplicate/);
+    expect(api.newSketch).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains partial success and the original error when final read-back breaks', async () => {
+    const api = setup();
+    api.newSketch.mockImplementationOnce(() => ({ ok: true })).mockImplementationOnce(() => {
+      api.snapshot = () => { throw new Error('Reader unavailable'); };
+      throw new Error('Sketch interrupted');
+    });
+    const opts = { runId: 'partial' };
+    await api.runPlan({ items: [block, tube] }, opts);
+    expect(api.planReport('partial')).toMatchObject({
+      status: 'stopped', completed: [{ name: 'Plate' }], failed: { action: 'newSketch', name: 'Hub' },
+      after: null, reason: 'Sketch interrupted', readError: 'Reader unavailable',
+    });
+    expect((await api.runPlan(plan, opts)).reason).toMatch(/Duplicate/);
+    expect(api.extrude).toHaveBeenCalledTimes(1);
+    expect(api.planStatus().running).toBe(false);
+  });
+
+  it('evicts old reports without permitting replay and avoids auto ID collisions', async () => {
+    const api = setup();
+    api.openDialog = () => ({});
+    await api.runPlan(plan, { runId: 'auto-1' });
+    for (let i = 0; i < 5; i++) await api.runPlan(plan);
+    expect(api.planReport('auto-1').status).toBe('expired');
+    expect(api.planReport('auto-2').status).toBe('stopped');
+    expect(api.planReport().runId).toBe('auto-6');
+    expect((await api.runPlan(plan, { runId: 'auto-1' })).reason).toMatch(/Duplicate/);
+    expect(api.planReport('never').status).toBe('unknown');
+  });
+
+  it('refuses malformed options before starting a report or touching the page', async () => {
+    const api = setup();
+    for (const options of [null, 'job', { runId: '' }, { runId: 1 }, { runID: 'typo' }]) {
+      expect((await api.runPlan(plan, options)).ok).toBe(false);
+    }
+    expect(api.planReport().status).toBe('unknown');
+    expect(api.newSketch).not.toHaveBeenCalled();
+  });
 });

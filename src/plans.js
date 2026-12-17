@@ -5,6 +5,27 @@ function createPlans(api, SEL) {
   let running = false;
   let stopping = false;
   let current = null;
+  // Run keys survive report eviction, so even a late duplicate cannot replay a partial edit.
+  const used = new Set();
+  const reports = new Map();
+  let sequence = 0;
+  let latest = null;
+  let progress = null;
+
+  function planReport(runId = latest) {
+    if (progress && progress.runId === runId) return JSON.parse(JSON.stringify(progress));
+    if (reports.has(runId)) return JSON.parse(reports.get(runId));
+    return { runId, status: used.has(runId) ? 'expired' : 'unknown' };
+  }
+
+  function finish(result) {
+    const runId = progress.runId;
+    const status = result.ok ? 'completed' : 'stopped';
+    const report = { runId, status, ...result };
+    reports.set(runId, JSON.stringify(report));
+    if (reports.size > 5) reports.delete(reports.keys().next().value);
+    return report;
+  }
   const positive = (n) => Number.isFinite(n) && n > 0;
   const point = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
   function check(ok, reason) {
@@ -56,7 +77,7 @@ function createPlans(api, SEL) {
   }
 
   function planStatus() {
-    return { running, stopping, current: current && { ...current } };
+    return { running, stopping, runId: latest, current: current && { ...current } };
   }
 
   function stopPlan() {
@@ -64,7 +85,16 @@ function createPlans(api, SEL) {
     return planStatus();
   }
 
-  async function runPlan(plan) {
+  async function runPlan(plan, options = {}) {
+    if (!options || typeof options !== 'object' || Array.isArray(options) ||
+        Object.keys(options).some((key) => key !== 'runId')) {
+      return { ok: false, reason: 'Expected options with only runId' };
+    }
+    const requested = options.runId;
+    if (requested !== undefined && (typeof requested !== 'string' || !/^[A-Za-z0-9_-]{1,96}$/.test(requested))) {
+      return { ok: false, reason: 'Invalid runId' };
+    }
+    if (used.has(requested)) return { ok: false, runId: requested, reason: 'Duplicate runId. Inspect planReport before continuing.' };
     if (running) return { ok: false, reason: 'A plan is already running' };
     const preview = previewPlan(plan);
     if (!preview.ok) return preview;
@@ -72,6 +102,12 @@ function createPlans(api, SEL) {
     const { tab, steps } = preview;
     const completed = [];
     const trace = [];
+    latest = requested;
+    if (latest === undefined) {
+      do { latest = 'auto-' + (++sequence); } while (used.has(latest));
+    }
+    used.add(latest);
+    progress = { runId: latest, status: 'running', tab, total: steps.length, completed, trace };
     let before;
     let part;
     let last;
@@ -129,12 +165,14 @@ function createPlans(api, SEL) {
       guard();
       check(!api.openDialog(), 'Close the existing dialog first');
       before = api.snapshot();
+      progress.before = before;
       const initial = tree();
       for (const s of steps) {
         check(!initial.names.includes(s.name) && !initial.names.includes(s.profile), 'Name already exists for ' + s.name);
       }
       for (const s of steps) {
         current = { name: s.name, action: 'preflight' };
+        progress.current = current;
         const prior = tree();
         check(!api.openDialog() && !prior.names.includes(s.profile) && !prior.names.includes(s.name), 'Unexpected dialog or name conflict');
         if (s.cut) check(prior.parts.includes(part), 'Bore target disappeared');
@@ -163,16 +201,25 @@ function createPlans(api, SEL) {
         healthy(s.name);
         completed.push({ name: s.name, profile: s.profile, part, expected: s.volume, measured });
       }
-      return { ok: true, completed, trace, before, after: api.snapshot() };
+      return finish({ ok: true, completed, trace, before, after: api.snapshot() });
     } catch (e) {
-      return { ok: false, reason: e.message, failed: current, last, completed, trace, before,
-        after: api.activeTab() === tab ? api.snapshot() : null };
+      // A second failure while reading a broken page must not hide the original problem.
+      let after = null;
+      let readError;
+      try {
+        if (api.activeTab() === tab) after = api.snapshot();
+      } catch (read) {
+        readError = read.message;
+      }
+      return finish({ ok: false, reason: e.message, failed: current, last, completed, trace, before,
+        after, readError });
     } finally {
+      progress = null;
       running = stopping = false;
       current = null;
     }
   }
-  return { previewPlan, runPlan, planStatus, stopPlan };
+  return { previewPlan, runPlan, planStatus, planReport, stopPlan };
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = createPlans;
