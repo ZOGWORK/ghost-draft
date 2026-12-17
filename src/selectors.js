@@ -133,11 +133,14 @@ var GD_SELECTORS = {
     boolean: 'Boolean',
     fillet: 'Fillet',
     shell: 'Shell',
+    mateConnector: 'Mate connector',
   },
 
   // Candidate whole-sketch labels for solid extrusion. Synthetic fixtures only.
   extrudeProfiles: ['Faces and sketch regions to extrude', 'Faces to extrude'],
   sketchFacesPrefix: 'Faces of ',
+  entryPrefixPattern: /^Vertex of /,
+  entryPlaneSuffixPattern: / plane$/,
 
   // Field labels in feature dialogs, exactly as shown (seen 1.224.1000707)
   labels: {
@@ -155,6 +158,13 @@ var GD_SELECTORS = {
     partsToHollow: 'Parts to hollow',
     shellThickness: 'Shell thickness',
     showConstraints: 'Show constraints',
+    // Mate connector dialog (read live 2026-12-17)
+    mateOrigin: 'Origin entity',
+    mateMove: 'Move',
+    mateOwner: 'Select owner entity',
+    translationSuffix: ' translation',
+    rotationAxis: 'Rotation axis',
+    rotationAngle: 'Rotation angle',
   },
 
   // Field controls inside a dialog row (seen 1.224.1000707): a row of buttons (New / Add / Remove) is an

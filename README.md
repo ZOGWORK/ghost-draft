@@ -33,7 +33,7 @@ result back. Calls marked *(unverified)* exist but have not been run live yet.
 | Area | Calls |
 | --- | --- |
 | [Batch plans](docs/plans.md) *(unverified)* | Preview and run blocks, cylinders and tubes. Check sketch constraints, rename features, compare volumes and stop on failure. |
-| Sketches | `newSketch('Top' \| 'Front' \| 'Right')`, `rectangle`, `circle`, `line`, `arc`, typed dimensions, `spline`, `closeSketch` |
+| Sketches | `newSketch('Top' \| 'Front' \| 'Right')`, `rectangle` and `circle` placed anywhere by dimensions (`center: [u, v]` mm), `line`, `arc`, typed dimensions, `spline`, `closeSketch` |
 | Constraints | `constrain(name, picks)` for the sketch toolbar's constraint tools (Coincident, Horizontal, Vertical, Perpendicular, Parallel, Equal, Tangent, Concentric, Fix, Midpoint, Normal, Symmetric, Curvature; Pierce *(unverified)*); `anchor: 'origin'` for fully defined sketches; `sketchState()` → `defined` / `underdefined` / `error` |
 | Features | `extrude` (New, Add, Remove, Intersect with scope, auto direction flip), `revolve`, `fillet`, `shell` (hollow or open), `split`, `boolean` (union, subtract, intersect), `mirror`, `renameFeature` |
 | **Any other feature** | `describeDialog()` reads any open feature dialog; `feature(toolName, fields)` fills and confirms it, drop-downs included; `editFeature` / `finishEdit` change an existing one |

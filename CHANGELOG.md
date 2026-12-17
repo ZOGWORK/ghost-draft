@@ -2,6 +2,20 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.18.0
+
+- `rectangle` and `circle` take `center: [u, v]` in mm and are placed anywhere by dimensions from the
+  default planes, fully defined and read back from Onshape. This replaces pinning shapes to the
+  Origin.
+- `sketchFrame()` measures the open sketch's view (Origin on screen, px per mm) from a throwaway line
+  that is read back and undone.
+- `mateConnector()` makes a named mate connector at typed offsets, for mating by name.
+- Dialog numbers are committed by leaving the field, not with Enter, which could commit the whole
+  dialog early. Number labels that show their value ("X translation: 0 mm") are found by name.
+- Lengths are read in the document's own unit, and an inch document no longer breaks rectangle sizes.
+- Selection checks accept Onshape relabelling a pick ("Origin" to "Vertex of Origin"). Renaming a part
+  is recognised.
+
 ## 0.17.3
 
 Fixes from a review and a live run of the 0.4.1–0.17.2 stack (2026-12-17, Part Studio "Ghost Draft").
