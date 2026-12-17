@@ -29,6 +29,8 @@ matched what was asked (AGENTS.md rule 6). Unit tests do not count.
 
 ## Modelling actions
 
+The 0.7.3 control read-back changes in fill and feature are **unverified** live.
+
 The 0.7.2 row ambiguity, focus and final selection checks are **unverified** live.
 Recheck multi-row selection in particular on the next approved run.
 

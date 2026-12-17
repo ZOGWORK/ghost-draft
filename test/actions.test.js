@@ -200,7 +200,10 @@ describe('describeDialog and fill', () => {
     window.setTimeout = (fn) => fn();
     // A dispatched click toggles a checkbox by itself, as in a browser
     const chosen = [];
-    for (const o of doc.querySelectorAll('.option')) o.addEventListener('click', () => chosen.push(o.textContent));
+    for (const o of doc.querySelectorAll('.option')) o.addEventListener('click', () => {
+      o.classList.add(SEL.activeOptionClass);
+      chosen.push(o.textContent);
+    });
     expect(await gd.fill('Radius', 2)).toBe('2 mm');
     expect(await gd.fill('Tangent propagation', true)).toBe(true);
     expect(await gd.fill('type', 'Full round')).toBe('Full round');
@@ -362,5 +365,37 @@ describe('selection integrity', () => {
       gd.dialogParam('Mirror plane').querySelector(SEL.selectionEntry).remove();
     });
     await expect(gd.pickInto('Mirror plane', ['Top', 'Right'])).rejects.toThrow(/lost "Top"/);
+  });
+});
+
+describe('generic dialog read-back', () => {
+  it('rejects inactive choices, ignored checkbox changes and nonboolean input', async () => {
+    const { window, doc, gd } = setup(dialogHtml);
+    window.setTimeout = (fn) => fn();
+    await expect(gd.fill('type', 'Edge')).rejects.toThrow(/did not retain/);
+    doc.querySelector(SEL.checkboxInput).addEventListener('click', (e) => e.preventDefault());
+    await expect(gd.fill('Tangent propagation', true)).rejects.toThrow(/did not retain/);
+    await expect(gd.fill('Tangent propagation', 'false')).rejects.toThrow(/boolean/);
+  });
+
+  it('cancels before OK if a later update resets a verified control', async () => {
+    const { window, doc, gd } = setup();
+    const ok = vi.fn();
+    gd.findTool('Fillet').addEventListener('click', () => {
+      doc.body.insertAdjacentHTML('beforeend', dialogHtml);
+      const dialog = gd.openDialog();
+      dialog.insertAdjacentHTML('beforeend', '<button class="ns-dialog-button-ok"></button><button class="ns-dialog-button-cancel"></button>');
+      dialog.querySelector(SEL.dialogOk).addEventListener('click', ok);
+      dialog.querySelector(SEL.dialogCancel).addEventListener('click', () => dialog.remove());
+    });
+    window.setTimeout = (fn, ms) => {
+      if (ms === 800) doc.querySelector(SEL.checkboxInput).checked = false;
+      fn();
+    };
+    const result = await gd.feature('Fillet', { 'Tangent propagation': true });
+    expect(result.ok).toBe(false);
+    expect(result.reason).toMatch(/did not retain/);
+    expect(ok).not.toHaveBeenCalled();
+    expect(gd.openDialog()).toBeFalsy();
   });
 });

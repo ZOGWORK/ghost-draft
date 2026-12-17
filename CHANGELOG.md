@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.7.3
+
+- Read choices, lists and checkboxes back after filling and again before feature confirmation.
+
 ## 0.7.2
 
 - Refuse ambiguous rendered rows, missing selection focus and unexpected final dialog picks.

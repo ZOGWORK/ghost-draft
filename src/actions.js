@@ -1132,6 +1132,22 @@ function createActions(doc, win, SEL, reader) {
     }
   }
 
+  // Resolve the current control again because changing one option can rebuild the dialog.
+  function checkControl(label, value, kind) {
+    const item = fieldFor(label, value);
+    let actual;
+    if (fieldKind(item) !== kind) throw new Error('Field changed type: ' + label);
+    if (kind === 'checkbox') actual = item.querySelector(SEL.checkboxInput).checked;
+    if (kind === 'list') actual = reader.text(item.querySelector(SEL.selectValue));
+    if (kind === 'choice') {
+      const active = Array.from(item.querySelectorAll(SEL.paramOption))
+        .filter((o) => o.classList.contains(SEL.activeOptionClass));
+      if (active.length === 1) actual = reader.text(active[0]);
+    }
+    if (actual !== value) throw new Error('Field "' + label + '" did not retain ' + value + ' (saw ' + actual + ')');
+    return actual;
+  }
+
   /**
    * Set one field of the open dialog by its label. value by kind:
    * number: 5 (mm) or '30 deg' or '2 in'; checkbox: true / false; choice and list: the option's text;
@@ -1143,19 +1159,20 @@ function createActions(doc, win, SEL, reader) {
     const kind = fieldKind(item);
     if (kind === 'number') return setNumber(label, value);
     if (kind === 'checkbox') {
+      if (typeof value !== 'boolean') throw new Error('Expected a boolean for ' + label);
       const box = item.querySelector(SEL.checkboxInput);
       if (!!box.checked !== !!value) {
         press(box);
         await sleep(500);
       }
-      return !!item.querySelector(SEL.checkboxInput).checked;
+      return checkControl(label, value, kind);
     }
     if (kind === 'choice') {
       const option = Array.from(item.querySelectorAll(SEL.paramOption)).find((o) => reader.text(o) === value);
       if (!option) throw new Error('No option "' + value + '" in ' + label);
       press(option);
       await sleep(500);
-      return value;
+      return checkControl(label, value, kind);
     }
     if (kind === 'list') {
       press(item.querySelector(SEL.selectToggle));
@@ -1165,7 +1182,7 @@ function createActions(doc, win, SEL, reader) {
       if (!option) throw new Error('No choice "' + value + '" in the ' + label + ' list');
       press(option);
       await sleep(600);
-      return reader.text(item.querySelector(SEL.selectValue));
+      return checkControl(label, value, kind);
     }
     if (kind === 'selection') {
       const wanted = [].concat(value);
@@ -1213,15 +1230,20 @@ function createActions(doc, win, SEL, reader) {
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: toolName + ' dialog did not open' };
     await sleep(300);
     const set = {};
-    for (const [label, value] of Object.entries(fields)) {
-      try {
+    const checks = [];
+    try {
+      for (const [label, value] of Object.entries(fields)) {
+        const kind = fieldKind(fieldFor(label, value));
         set[label] = await fill(label, value);
-      } catch (e) {
-        await cancelDialog();
-        return { ok: false, reason: e.message, set };
+        if (['choice', 'checkbox', 'list'].includes(kind)) checks.push({ label, value, kind });
       }
+      await sleep(800);
+      for (const { label, value, kind } of checks) checkControl(label, value, kind);
+    } catch (e) {
+      const dialog = describeDialog();
+      await cancelDialog();
+      return { ok: false, reason: e.message, set, dialog };
     }
-    await sleep(800);
     const notice = notices(seen);
     await confirmDialog();
     if (openDialog()) {
