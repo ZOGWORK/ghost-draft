@@ -669,10 +669,15 @@ function createActions(doc, win, SEL, reader) {
     key('Escape');
     await sleep(300);
     const a = await pointAt(vp, p[0], p[1]);
-    const b = a && (await pointAt(vp, q[0], q[1]));
+    const b = await pointAt(vp, q[0], q[1]);
+    // Undo only a line that is known to exist: with nothing drawn, Undo would remove the user's
+    // previous edit instead.
+    if (!a && !b) return { ok: false, reason: 'Could not read the calibration line; nothing was undone' };
     await activate(SEL.tools.undo);
     await sleep(900);
-    if (await pointAt(vp, p[0], p[1])) return { ok: false, reason: 'The calibration line was not undone' };
+    if ((await pointAt(vp, p[0], p[1])) || (await pointAt(vp, q[0], q[1]))) {
+      return { ok: false, reason: 'The calibration line was not undone' };
+    }
     if (!a || !b) return { ok: false, reason: 'Could not read the calibration line' };
     const moved = [0, 1, 2].filter((i) => Math.abs(b[i] - a[i]) > 1e-6);
     if (moved.length !== 2) return { ok: false, reason: 'The sketch plane is not one of Top, Front or Right' };

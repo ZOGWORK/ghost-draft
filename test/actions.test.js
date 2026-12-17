@@ -767,3 +767,20 @@ describe('dialog numbers and placement (0.18.0)', () => {
     expect(await gd.sketchFrame()).toMatchObject({ ok: false, reason: expect.stringMatching(/Open a sketch/) });
   });
 });
+
+describe('sketchFrame calibration', () => {
+  it('presses Undo only for a calibration line that read back, never for the user\'s earlier edit', async () => {
+    const page = '<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>' +
+      '<div class="tool" data-bs-original-title="Line (l)"></div><canvas></canvas>';
+    const { doc, window, gd } = setup(page);
+    window.setTimeout = (fn) => fn();
+    const undo = gd.findTool('Undo');
+    const undone = [];
+    undo.addEventListener('click', () => undone.push(1));
+    // No point readout ever appears: the line cannot be confirmed as drawn.
+    const result = await gd.sketchFrame();
+    expect(result).toMatchObject({ ok: false, reason: expect.stringMatching(/nothing was undone/) });
+    expect(undone).toEqual([]);
+    expect(doc.querySelector('canvas')).toBeTruthy();
+  }, 20000);
+});
