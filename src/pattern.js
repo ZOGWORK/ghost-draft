@@ -1,4 +1,4 @@
-/* exported spherePattern, sphereProfile */
+/* exported spherePattern, sphereProfile, starProfile */
 // Pure construction plan. The observations must come from independent measurements.
 function sphereProfile({ radius, name = 'Sphere', observed }) {
   const blank = 4 * Math.PI * radius ** 3 / 3;
@@ -58,6 +58,82 @@ function sphereProfile({ radius, name = 'Sphere', observed }) {
   return plan;
 }
 
+function starVertices(starOuter, starInner, points) {
+  const star = Array.from({ length: 2 * points }, (_, i) => {
+    const a = Math.PI * i / points;
+    const r = i % 2 ? starInner : starOuter;
+    return [r * Math.sin(a), r * Math.cos(a)];
+  });
+  star.push(star[0].slice());
+  return star;
+}
+
+// Plan a closed, upright star and annulus on a local sketch plane. The origin
+// represents the independently located center of the pocket, not the camera center.
+function starProfile({ starOuter, starInner, ringOuter, ringInner, points = 5, name = 'Star', observed }) {
+  const radii = [starInner, starOuter, ringInner, ringOuter];
+  if (!radii.every((r, i) => Number.isFinite(r) && Number.isFinite(2 * r) && r > 0 && (!i || r > radii[i - 1]))) {
+    throw new Error('Expected positive nested radii with representable diameters');
+  }
+  if (!Number.isInteger(points) || points < 3 || points > 64) throw new Error('Expected 3-64 star points');
+  const valleyDepth = starOuter * Math.cos(Math.PI / points) - starInner;
+  if (valleyDepth <= 8 * Number.EPSILON * starOuter) throw new Error('Star must have concave valleys');
+  if (typeof name !== 'string' || !name || name !== name.trim() || /[\r\n\t]|\s\s/.test(name)) {
+    throw new Error('Expected a nonempty feature name');
+  }
+  const vertices = starVertices(starOuter, starInner, points);
+  const n = 2 * points;
+  const pitch = 180 / points;
+  const roles = ['valleys', 'tips', 'grooveInner', 'grooveOuter'];
+  const circles = radii.map((r, i) => ({
+    role: roles[i], center: [0, 0], diameter: 2 * r, construction: i < 2,
+  }));
+  const spokes = Array.from({ length: n }, (_, i) => ({
+    vertex: i, guide: i % 2 ? 'valleys' : 'tips',
+    direction: i ? { clockwiseFrom: i - 1, degrees: pitch } : { vertical: 'up' },
+  }));
+  const plan = {
+    units: 'mm', names: { sketch: name + ' profile', cut: name + ' pocket' },
+    circles, constructionSpokes: spokes, vertices,
+    edges: spokes.map(({ vertex }) => [vertex, (vertex + 1) % n]),
+    regions: ['starInterior', 'grooveAnnulus'],
+  };
+  if (observed === undefined) return plan;
+  const pair = (p) => Array.isArray(p) && p.length === 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+  const distance = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  if (!observed || !Array.isArray(observed.vertices) || observed.vertices.length !== n + 1 ||
+      !Array.from(observed.vertices).every(pair)) throw new Error('Expected an ordered loop including the closing point');
+  if (!Array.isArray(observed.rings) || observed.rings.length !== 2 ||
+      !Array.from(observed.rings).every((r) => r && pair(r.center) && Number.isFinite(r.radius) && r.radius > 0)) {
+    throw new Error('Expected two measured ring centers and radii');
+  }
+  // Avoid accepting the wrong vertex, a convex polygon or overlapping rings on tiny profiles.
+  const toleranceMm = Math.min(0.002, valleyDepth / 8, (ringInner - starOuter) / 8,
+    (ringOuter - ringInner) / 8, starInner * Math.sin(Math.PI / points) / 8);
+  if (!(toleranceMm > 0)) throw new Error('Insufficient numerical precision');
+  const failures = [];
+  if (observed.state !== 'defined') failures.push('state');
+  const actual = observed.vertices;
+  if (distance(actual[0], actual[n]) > toleranceMm) failures.push('closure');
+  // Traversal may start at any corner, in either direction. Do not rotate or
+  // translate the measured points to force agreement with the intended profile.
+  let matches = false;
+  for (let start = 0; start < n && !matches; start++) {
+    if (distance(actual[0], vertices[start]) > toleranceMm) continue;
+    matches = [1, -1].some((direction) => actual.every((v, i) =>
+      distance(v, vertices[(start + direction * i + n) % n]) <= toleranceMm));
+  }
+  if (!matches) failures.push('vertices');
+  const rings = observed.rings.slice().sort((a, b) => a.radius - b.radius);
+  rings.forEach((ring, i) => {
+    if (distance(ring.center, [0, 0]) > toleranceMm || Math.abs(ring.radius - radii[i + 2]) > toleranceMm) {
+      failures.push(roles[i + 2]);
+    }
+  });
+  plan.comparison = { matches: !failures.length, failures, toleranceMm };
+  return plan;
+}
+
 // Plan a flat-bottom radial engraving. Coordinates are millimeters in the tangent plane.
 // No browser dependency or CAD side effects.
 function spherePattern({ radius, count, depth, ringOuter, ringInner, starOuter, starInner, points = 5 }) {
@@ -70,19 +146,14 @@ function spherePattern({ radius, count, depth, ringOuter, ringInner, starOuter, 
       !Number.isInteger(points) || points < 3 || points > 64) {
     throw new Error('Expected 2-360 instances and 3-64 star points');
   }
-  if (starInner >= starOuter * Math.cos(Math.PI / points)) throw new Error('Star must have concave valleys');
+  if (starOuter * Math.cos(Math.PI / points) - starInner <= 8 * Number.EPSILON * starOuter) throw new Error('Star must have concave valleys');
   const floor = radius - depth;
   // A cut stays within its angular sector even at the bottom of the pocket.
   if (Math.atan2(ringOuter, floor) >= Math.PI / count) throw new Error('Adjacent pockets could overlap');
   const sag = (r) => r * (r / radius) / (1 + Math.sqrt(1 - (r / radius) ** 2));
   if (depth <= sag(ringOuter)) throw new Error('Cut does not reach the surface across the entire ring');
 
-  const star = Array.from({ length: 2 * points }, (_, i) => {
-    const a = Math.PI * i / points;
-    const r = i % 2 ? starInner : starOuter;
-    return [r * Math.sin(a), r * Math.cos(a)];
-  });
-  star.push(star[0].slice());
+  const star = starVertices(starOuter, starInner, points);
   const instances = Array.from({ length: count }, (_, i) => {
     const angle = 2 * Math.PI * i / count;
     const c = Math.cos(angle);
@@ -139,3 +210,4 @@ function spherePattern({ radius, count, depth, ringOuter, ringInner, starOuter, 
 
 if (typeof module !== 'undefined' && module.exports) module.exports = spherePattern;
 if (typeof module !== 'undefined' && module.exports) module.exports.sphereProfile = sphereProfile;
+if (typeof module !== 'undefined' && module.exports) module.exports.starProfile = starProfile;

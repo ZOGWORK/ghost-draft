@@ -19,7 +19,7 @@ it('the bundle loads in a page, exposes window.GhostDraft and makes no network c
   expect(result).toMatch(/^Ghost Draft \d+\.\d+\.\d+ loaded$/);
   expect(dom.window.GhostDraft.snapshot().tab).toBe('Agent sandbox');
   // Shortening the source must not lose code: every action is still there
-  for (const name of ['projectPicks', 'spherePattern', 'sphereProfile', 'previewPlan', 'runPlan', 'planStatus', 'planReport', 'stopPlan', 'newSketch', 'rectangle', 'constrain', 'closeSketch', 'extrude', 'feature', 'describeDialog', 'inspectDialog', 'actionInProgress', 'fill', 'editFeature', 'massProperties']) {
+  for (const name of ['projectPicks', 'spherePattern', 'sphereProfile', 'starProfile', 'previewPlan', 'runPlan', 'planStatus', 'planReport', 'stopPlan', 'newSketch', 'rectangle', 'constrain', 'closeSketch', 'extrude', 'feature', 'describeDialog', 'inspectDialog', 'actionInProgress', 'fill', 'editFeature', 'massProperties']) {
     expect(typeof dom.window.GhostDraft[name]).toBe('function');
   }
 });

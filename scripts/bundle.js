@@ -32,6 +32,7 @@ ${body}
   Object.assign(api, createPlans(api, GD_SELECTORS));
   api.spherePattern = spherePattern;
   api.sphereProfile = sphereProfile;
+  api.starProfile = starProfile;
   api.projectPicks = projectPicks;
   api.version = ${JSON.stringify(pkg.version)};
   window.GhostDraft = api;

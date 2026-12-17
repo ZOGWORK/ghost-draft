@@ -61,6 +61,16 @@ register('sphere_profile', 'Plan a constrained semicircle and diameter for a ful
     }).optional(),
   }), spherePattern.sphereProfile);
 
+const ring = z.strictObject({ center: pair, radius: size });
+register('star_profile', 'Plan a constrained star and concentric annulus. Optionally compare independently measured local vertices and rings in mm. No document access.',
+  z.strictObject({
+    ringOuter: size, ringInner: size, starOuter: size, starInner: size,
+    points: z.number().int().min(3).max(64).optional(), name: z.string().min(1).max(120).optional(),
+    observed: z.strictObject({
+      state: z.string(), vertices: z.array(pair).min(7).max(129), rings: z.tuple([ring, ring]),
+    }).optional(),
+  }), spherePattern.starProfile);
+
 register('sphere_pattern', 'Calculate a sphere with flat-bottom star and ring pockets around its equator. Sizes in mm. Planning only.',
   z.strictObject({
     radius: size, count: z.number().int().min(2).max(360), depth: size,
