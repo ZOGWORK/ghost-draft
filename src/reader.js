@@ -129,7 +129,13 @@ function createReader(doc, SEL) {
   }
 
   function featuresComplete() {
-    return isComplete(rows(), featureCount());
+    const count = featureCount();
+    if (count === null) return false;
+    // Even including folders, rollback and unrelated elements, there are too few
+    // candidate rows. This upper bound can prove absence only, never completeness.
+    const upper = doc.getElementsByClassName(SEL.defaultFeatureClass).length +
+      doc.getElementsByClassName(SEL.userFeatureClass).length;
+    return upper >= count && isComplete(rows(), count);
   }
 
   function parts() {

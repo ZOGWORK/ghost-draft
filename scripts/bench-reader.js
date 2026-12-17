@@ -23,9 +23,16 @@ function median(fn) {
   }
   return times.sort((a, b) => a - b)[25];
 }
-for (const key of ['featuresComplete', 'snapshot']) {
+function compare(key) {
   if (previous) require('node:assert/strict').deepEqual(previous[key](), reader[key]());
   const old = previous && median(previous[key]);
   const ms = median(reader[key]);
   console.log(key, ms.toFixed(3), 'ms', old ? (old / ms).toFixed(2) + 'x vs ' + old.toFixed(3) + ' ms' : '');
 }
+compare('featuresComplete');
+compare('snapshot');
+const visible = Array.from(doc.querySelectorAll(selectors.listItem))
+  .filter((el) => el.classList.contains(selectors.userFeatureClass) && !el.classList.contains(selectors.rollbackBarClass));
+for (const el of visible.slice(24)) el.remove();
+console.log('28 of 161 features rendered');
+compare('featuresComplete');

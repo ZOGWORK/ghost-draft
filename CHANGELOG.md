@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.7.1
+
+- Detect obviously incomplete virtualized trees before walking the rows.
+
 ## 0.7.0
 
 - Expose preview_plan and sphere_pattern as local read-only MCP tools over stdio.

@@ -176,3 +176,16 @@ it('a folder cannot mask a virtualized feature and snapshots read the tree once 
   expect(reader.snapshot().complete).toBe(true);
   expect(scans).toBe(2);
 });
+
+it('rejects a sparse tree before scanning rows and sees later renders', () => {
+  const doc = new JSDOM(html).window.document;
+  const reader = createReader(doc, SEL);
+  const title = doc.querySelector(SEL.featuresTitle);
+  title.textContent = 'Features (161)';
+  const query = doc.querySelectorAll.bind(doc);
+  doc.querySelectorAll = () => { throw new Error('Unexpected scan'); };
+  expect(reader.featuresComplete()).toBe(false);
+  doc.querySelectorAll = query;
+  title.textContent = 'Features (7)';
+  expect(reader.featuresComplete()).toBe(true);
+});
