@@ -19,7 +19,7 @@ it('the bundle loads in a page, exposes window.GhostDraft and makes no network c
   expect(result).toMatch(/^Ghost Draft \d+\.\d+\.\d+ loaded$/);
   expect(dom.window.GhostDraft.snapshot().tab).toBe('Agent sandbox');
   // Shortening the source must not lose code: every action is still there
-  for (const name of ['projectPicks', 'spherePattern', 'sphereProfile', 'previewPlan', 'runPlan', 'planStatus', 'planReport', 'stopPlan', 'newSketch', 'rectangle', 'constrain', 'closeSketch', 'extrude', 'feature', 'describeDialog', 'fill', 'editFeature', 'massProperties']) {
+  for (const name of ['projectPicks', 'spherePattern', 'sphereProfile', 'previewPlan', 'runPlan', 'planStatus', 'planReport', 'stopPlan', 'newSketch', 'rectangle', 'constrain', 'closeSketch', 'extrude', 'feature', 'describeDialog', 'inspectDialog', 'fill', 'editFeature', 'massProperties']) {
     expect(typeof dom.window.GhostDraft[name]).toBe('function');
   }
 });
@@ -192,7 +192,13 @@ it.each([
     expect(result.after.parts).toEqual(['Part 1']);
     expect(api.openDialog()).toBeFalsy();
     if (fault === 'missed sketch') expect(log.extruded).toBeUndefined();
-    else expect(result.last.cancelled).toBe(true);
+    else {
+      expect(result.last.cancelled).toBe(true);
+      const evidence = api.planReport().last.diagnostics;
+      expect(evidence.choices[0].options).toEqual(['New', 'Add']);
+      if (fault === 'changed operation') expect(evidence.choices[0].active).toEqual(['Add']);
+      if (fault === 'changed profile') expect(evidence.fields[0].value).toEqual(['Faces of Axle profile 2']);
+    }
   } finally {
     window.close();
   }

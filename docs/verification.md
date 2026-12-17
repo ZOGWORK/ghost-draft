@@ -42,6 +42,9 @@ No action changes verification status based on this test.
 
 ## Modelling actions
 
+The 0.12.0 inspectDialog reader and failure cleanup in guarded features and feature() are **unverified** live.
+Offline tests cover active options, duplicate labels and missing or ineffective Cancel controls.
+
 The 0.11.3 extrude preflight is **unverified** live. The proposed profile labels and
 whole-sketch entry forms in selectors.js come from synthetic fixtures. A different
 label or multiple entries stops the operation. During the next approved run, check

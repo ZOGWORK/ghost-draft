@@ -497,3 +497,53 @@ describe('stale selection preflight', () => {
     expect(click).not.toHaveBeenCalled();
   });
 });
+
+describe('read-only dialog diagnostics', () => {
+  it('returns null without a visible feature dialog and ignores mass panels', () => {
+    const { gd } = setup('<div class="feature-dialog mass-property-dialog"></div>');
+    expect(gd.inspectDialog()).toBeNull();
+  });
+
+  it('reports active choices, ambiguity, duplicates and notices without dispatching input', () => {
+    const { doc, gd } = setup(dialogHtml + '<div class="osx-bubble-message">Preview warning</div>');
+    const click = vi.fn();
+    doc.addEventListener('click', click);
+    const dialog = gd.openDialog();
+    dialog.querySelector('.option').classList.add('os-active');
+    dialog.insertAdjacentHTML('beforeend', '<div class="os-param-tabs">' +
+      '<div class="option os-active">New</div><div class="option os-active">Add</div></div>' +
+      '<div class="os-parameter-list-item"><span class="os-param-label">Radius</span></div>');
+    const before = doc.body.innerHTML;
+    const report = gd.inspectDialog();
+    expect(report.fields).toEqual(gd.describeDialog());
+    expect(report.choices).toEqual([
+      { options: ['Edge', 'Full round'], active: ['Edge'] },
+      { options: ['New', 'Add'], active: ['New', 'Add'] },
+    ]);
+    expect(report.duplicateLabels).toEqual(['Radius']);
+    expect(report.notices).toEqual(['Preview warning']);
+    expect(JSON.parse(JSON.stringify(report))).toEqual(report);
+    expect(doc.body.innerHTML).toBe(before);
+    expect(click).not.toHaveBeenCalled();
+    dialog.querySelector('.option').classList.remove('os-active');
+    expect(gd.inspectDialog().choices[0].active).toEqual([]);
+    expect(report.choices[0].active).toEqual(['Edge']);
+  });
+
+  it.each(['missing', 'ignored'])('retains the original failure if Cancel is %s', async (mode) => {
+    const { window, doc, gd } = setup();
+    let elapsed = 0;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => elapsed);
+    window.setTimeout = (fn, ms) => { elapsed += ms; fn(); };
+    gd.findTool('Boolean').addEventListener('click', () => {
+      doc.body.insertAdjacentHTML('beforeend', dialogHtml);
+      if (mode === 'ignored') gd.openDialog().insertAdjacentHTML('beforeend', '<button class="ns-dialog-button-cancel"></button>');
+    });
+    const result = await gd.boolean({ parts: ['Part 1'] }).finally(() => clock.mockRestore());
+    expect(result.reason).toMatch(/Tools/);
+    expect(result.cancelled).toBe(false);
+    expect(result.cleanupError).toMatch(/Cancel/);
+    expect(result.diagnostics.fields).toEqual(gd.describeDialog());
+    expect(gd.openDialog()).toBeTruthy();
+  });
+});

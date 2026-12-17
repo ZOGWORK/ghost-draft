@@ -1175,8 +1175,8 @@ function createActions(doc, win, SEL, reader) {
         const kind = fieldKind(item);
         const labelEl = item.querySelector(SEL.dialogLabel);
         const named = item.querySelector('[' + SEL.listLabelAttr + ']');
-      const label = labelEl ? reader.text(labelEl) : named ? named.getAttribute(SEL.listLabelAttr) : '';
-      const field = { label, kind };
+        const label = labelEl ? reader.text(labelEl) : named ? named.getAttribute(SEL.listLabelAttr) : '';
+        const field = { label, kind };
         if (kind === 'selection') field.value = entries(item);
         if (kind === 'number') {
           const input = item.querySelector(SEL.numberField);
@@ -1188,6 +1188,53 @@ function createActions(doc, win, SEL, reader) {
         return field;
       })
       .filter((f) => f.label || f.kind === 'choice');
+  }
+
+  // Read-only, serializable evidence. Some operation tabs sit outside parameter rows.
+  function inspectDialog() {
+    const d = openDialog();
+    if (!d) return null;
+    const fields = describeDialog();
+    const choices = Array.from(d.querySelectorAll(SEL.paramTabs)).filter(visible).map((group) => {
+      const options = Array.from(group.querySelectorAll(SEL.paramOption)).filter(visible);
+      return {
+        options: options.map(reader.text),
+        active: options.filter((o) => o.classList.contains(SEL.activeOptionClass)).map(reader.text),
+      };
+    });
+    const seen = new Set();
+    const duplicateLabels = new Set();
+    for (const { label } of fields) {
+      if (!label) continue;
+      if (seen.has(label)) duplicateLabels.add(label);
+      seen.add(label);
+    }
+    return { fields, choices, duplicateLabels: Array.from(duplicateLabels), notices: notices() };
+  }
+
+  // Preserve the first failure even if the page cannot be read or Cancel stops working.
+  async function failedDialog(reason, extra = {}) {
+    const result = { ...extra, ok: false, reason, cancelled: false };
+    const dialog = openDialog();
+    if (!dialog) return result;
+    try {
+      result.diagnostics = inspectDialog();
+      result.dialog = result.diagnostics.fields;
+    } catch (e) {
+      result.diagnosticError = e.message;
+    }
+    if (openDialog() !== dialog || !dialog.querySelector(SEL.dialogCancel)) {
+      result.cleanupError = 'Original dialog or its Cancel button is unavailable';
+      return result;
+    }
+    try {
+      await cancelDialog();
+      result.cancelled = !openDialog();
+      if (!result.cancelled) result.cleanupError = 'A feature dialog is still open after Cancel';
+    } catch (e) {
+      result.cleanupError = e.message;
+    }
+    return result;
   }
 
   /** The dialog row for a label, or for a choice row that offers `option`. */
@@ -1314,16 +1361,12 @@ function createActions(doc, win, SEL, reader) {
       await sleep(800);
       for (const { label, value, kind } of checks) checkControl(label, value, kind);
     } catch (e) {
-      const dialog = describeDialog();
-      await cancelDialog();
-      return { ok: false, reason: e.message, set, dialog };
+      return failedDialog(e.message, { set });
     }
     const notice = notices(seen);
     await confirmDialog();
     if (openDialog()) {
-      const dialog = describeDialog();
-      await cancelDialog();
-      return { ok: false, reason: 'Onshape did not accept the feature (dialog still open)', set, dialog, notice };
+      return failedDialog('Onshape did not accept the feature (dialog still open)', { set, notice });
     }
     const prefix = options.prefix !== undefined ? options.prefix : toolName.split(' ')[0];
     return settle(before, prefix, { set, notice }, partChecks[options.parts] || null, partsBefore);
@@ -1480,17 +1523,13 @@ function createActions(doc, win, SEL, reader) {
         // Onshape rejected the feature (for example a Remove with no merge scope): OK left the dialog open
         const left = openDialog();
         if (left && left !== prior) {
-          const dialog = describeDialog();
-          await cancelDialog();
-          return Object.assign(result || {}, {
-            ok: false, reason: 'Onshape did not accept the feature (dialog still open)', dialog, cancelled: true,
-          });
+          return failedDialog('Onshape did not accept the feature (dialog still open)', result);
         }
         return result;
       } catch (e) {
         const d = openDialog();
-        if (d && d !== prior) await cancelDialog();
-        return { ok: false, reason: e.message, cancelled: !!d && d !== prior };
+        if (d && d !== prior) return failedDialog(e.message);
+        return { ok: false, reason: e.message, cancelled: false };
       }
     };
   }
@@ -1505,7 +1544,7 @@ function createActions(doc, win, SEL, reader) {
     boolean: guarded(boolean), fillet: guarded(fillet), shell: guarded(shell), renameFeature,
     massProperties, quantity, dialogText, cancelDialog, notices, flipDirection,
     // Any feature or sketch tool
-    describeDialog, fill, feature, editFeature, finishEdit, draw, dimensionAt,
+    describeDialog, inspectDialog, fill, feature, editFeature, finishEdit, draw, dimensionAt,
   };
 }
 

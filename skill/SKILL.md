@@ -114,6 +114,19 @@ and `await G.dimensionAt([x, y], [px, py], 25)` (one entity) or `dimensionAt([[x
 Always check volumes after a feature that changes solids (`massProperties`) against your own arithmetic,
 and re-read `parts()`: Onshape renumbers parts when one is consumed.
 
+## Diagnose a rejected feature
+
+Call `G.inspectDialog()` while a feature dialog is open. It reads fields, visible choice
+groups with their active options, duplicate field labels and visible notices without
+clicking. It returns null when no feature dialog is visible. An empty or multi-value
+active list is ambiguous. Notices may predate the current action.
+
+For a failed guarded feature or generic feature, inspect `result.diagnostics` or
+`G.planReport(runId).last.diagnostics` if available. These are observations before
+cleanup. Check `cancelled` and `cleanupError` before continuing. If cleanup failed,
+inspect the current dialog and tree. Never repeat the mutation just to see its fields.
+Diagnostics can contain private part names. Redact them before sharing.
+
 ## Numeric dialog checks
 
 Pass lengths as numbers in mm or explicit strings. Use strings for angles and counts.

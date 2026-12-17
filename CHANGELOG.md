@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.12.0
+
+- Inspect dialog choices and duplicate labels without clicking. Keep pre-cancel diagnostics and report failed cleanup.
+
 ## 0.11.3
 
 - Stop before confirming an extrusion when the selected sketch, profile, operation or requested scope no longer matches.
