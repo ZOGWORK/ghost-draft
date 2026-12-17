@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.16.1
+
+- Read the tree once per plan checkpoint, index rows by name and check for missing rows after renaming and measurement.
+
 ## 0.16.0
 
 - Add the plan_sphere MCP tool and a runnable offline example with separate front and tangent calibrations.

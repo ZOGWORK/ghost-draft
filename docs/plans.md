@@ -59,3 +59,11 @@ Four blocks generate 28 action calls inside the page in the offline test. One pl
 can replace 28 separate agent dispatches, plus any result collection or polling. The existing
 JavaScript interface also allows hand-written batching. This does not accelerate Onshape's
 own regeneration or imply a 28x reduction in elapsed time.
+
+## Tree checkpoints
+
+Use `G.readTree()` for feature rows, completeness, counts and part names from one scan.
+Each call reads the current DOM. A plan refreshes this view after edits, renames and
+measurement, then checks previously completed features for new warnings or errors.
+The synthetic cylinder test dropped from 77 full list scans to 35. This measures DOM
+queries only. Live regeneration and rendering time remain unmeasured.

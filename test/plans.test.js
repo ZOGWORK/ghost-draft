@@ -20,6 +20,9 @@ function setup() {
     openDialog: () => null, snapshot: () => ({ parts: parts.slice() }),
     features: () => rows.slice(), featuresComplete: () => true,
     parts: () => parts.slice(), partCount: () => parts.length,
+    readTree: vi.fn(() => ({
+      features: api.features(), parts: api.parts(), complete: api.featuresComplete(), partCount: api.partCount(),
+    })),
     newSketch: vi.fn(draw), sketchState: () => 'defined', rectangle: vi.fn(draw), circle: vi.fn(draw),
     closeSketch: vi.fn(() => make('Sketch ' + rows.length)),
     renameFeature: vi.fn((from, to) => {
@@ -53,6 +56,42 @@ it('runs four named solids in one request with independent volume checks', async
   expect(result.trace).toHaveLength(28);
   expect(result.completed[3]).toMatchObject({ part: 'Part 4', measured: 3000 });
   expect(api.features().map((r) => r.name)).toEqual(items.flatMap((i) => [i.name + ' profile', i.name]));
+});
+
+it('refreshes the tree once at each plan checkpoint', async () => {
+  const api = setup();
+  expect((await api.runPlan(plan)).ok).toBe(true);
+  expect(api.readTree).toHaveBeenCalledTimes(6);
+});
+
+it.each(['error', 'parts', 'extra row'])('rejects drift during measurement involving %s', async (change) => {
+  const api = setup();
+  api.massProperties.mockImplementation(() => {
+    if (change === 'error') api.features()[0].error = true;
+    if (change === 'parts') {
+      api.parts = () => [];
+      api.partCount = () => 0;
+    }
+    if (change === 'extra row') {
+      const rows = api.features();
+      api.features = () => [...rows, { name: 'Unexpected' }];
+    }
+    return { ok: true, volume: '3000 mm3' };
+  });
+  expect(await api.runPlan({ items: [block, tube] })).toMatchObject({ ok: false, completed: [] });
+  expect(api.newSketch).toHaveBeenCalledTimes(1);
+});
+
+it('rechecks previous steps when a later feature regenerates the tree', async () => {
+  const api = setup();
+  api.massProperties.mockReturnValueOnce({ ok: true, volume: '3000 mm3' }).mockImplementation(() => {
+    api.features()[0].warning = true;
+    return { ok: true, volume: '3000 mm3' };
+  });
+  const result = await api.runPlan({ items: [block, { ...block, name: 'Second' }] });
+  expect(result.ok).toBe(false);
+  expect(result.reason).toContain('Plate profile');
+  expect(result.completed).toHaveLength(1);
 });
 
 it('checks both tube volumes and scopes the cut to the new part', async () => {

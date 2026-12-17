@@ -14,6 +14,26 @@ beforeEach(() => {
   gd = createReader(new JSDOM(html).window.document, SEL);
 });
 
+it('reads the whole tree once per call and sees later mutations', () => {
+  const doc = new JSDOM(html).window.document;
+  const api = createReader(doc, SEL);
+  const query = doc.querySelectorAll.bind(doc);
+  let scans = 0;
+  doc.querySelectorAll = (selector) => {
+    if (selector === '.os-list-item') scans++;
+    return query(selector);
+  };
+  const view = api.readTree();
+  expect(scans).toBe(1);
+  expect(view).toEqual({
+    features: api.features(), parts: api.parts(), complete: api.featuresComplete(),
+    featureCount: api.featureCount(), partCount: api.partCount(),
+  });
+  doc.querySelectorAll('.os-part-list-name')[1].textContent = 'Replacement';
+  expect(api.readTree().parts).toContain('Replacement');
+  expect(view.parts).not.toContain('Replacement');
+});
+
 describe('tabs', () => {
   it('lists tabs and finds the active one', () => {
     expect(gd.tabs()).toEqual([

@@ -18,6 +18,9 @@ No action changes verification status based on this test.
 
 ## Page reader
 
+The 0.16.1 readTree and plan checkpoint changes are **unverified** live. The offline
+runner reads fresh rows after each feature creation, rename and mass measurement.
+
 | Function | Status | Date | Onshape build | Evidence |
 | --- | --- | --- | --- | --- |
 | `tabs()`, `activeTab()` | verified | 2026-12-08 | 1.224.1000707 | Read 12 tabs and the active one in a 161-feature Part Studio |

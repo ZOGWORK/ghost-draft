@@ -183,6 +183,19 @@ function createReader(doc, SEL) {
     );
   }
 
+  /** One synchronous pass. No row objects or DOM references are cached across UI work. */
+  function readTree() {
+    const list = rows();
+    const count = featureCount();
+    return {
+      features: list.features.map(rowInfo),
+      featureCount: count,
+      complete: isComplete(list, count),
+      partCount: headingCount(list.heading),
+      parts: partNames(list.parts),
+    };
+  }
+
   /**
    * Everything an agent needs to compare before and after an action.
    *
@@ -192,14 +205,12 @@ function createReader(doc, SEL) {
    * through the feature list's filter box instead.
    */
   function snapshot() {
-    const list = rows();
-    const f = list.features.map(rowInfo);
-    const user = f.filter((x) => x.kind === 'user');
-    const count = featureCount();
+    const tree = readTree();
+    const user = tree.features.filter((x) => x.kind === 'user');
     return {
       tab: activeTab(),
-      featureCount: count,
-      complete: isComplete(list, count),
+      featureCount: tree.featureCount,
+      complete: tree.complete,
       features: user.map((x) => {
         const flags = x.states
           .concat(x.error && !x.states.some((st) => SEL.errorStatePattern.test(st)) ? ['error: ' + x.message] : [])
@@ -207,8 +218,8 @@ function createReader(doc, SEL) {
           .concat(x.suppressed ? ['suppressed'] : []);
         return flags.length ? x.name + ' [' + flags.join(', ') + ']' : x.name;
       }),
-      partCount: headingCount(list.heading),
-      parts: partNames(list.parts),
+      partCount: tree.partCount,
+      parts: tree.parts,
     };
   }
 
@@ -228,6 +239,7 @@ function createReader(doc, SEL) {
     featureCount,
     tools,
     findTool,
+    readTree,
     snapshot,
   };
 }

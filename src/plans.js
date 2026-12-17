@@ -119,17 +119,22 @@ function createPlans(api, SEL) {
 
     function tree() {
       guard();
-      const rows = api.features();
-      const parts = api.parts();
-      check(api.featuresComplete() && api.partCount() === parts.length, 'Incomplete tree or part list');
-      const names = rows.map((r) => r.name).concat(parts);
-      check(new Set(names).size === names.length, 'Ambiguous tree names');
+      const { features, parts, complete, partCount } = api.readTree();
+      check(complete && partCount === parts.length, 'Incomplete tree or part list');
+      const rows = new Map(features.map((row) => [row.name, row]));
+      const names = new Set([...rows.keys(), ...parts]);
+      check(names.size === features.length + parts.length, 'Ambiguous tree names');
       return { rows, parts, names };
     }
 
-    function healthy(name) {
-      const f = tree().rows.find((r) => r.name === name && r.kind === 'user');
-      check(f && !f.error && !f.warning && !f.suppressed && !f.states.includes('underdefined'), 'Missing or unhealthy feature ' + name);
+    function sameParts(previous, next) {
+      return previous.parts.length === next.parts.length &&
+        previous.parts.every((name) => next.parts.includes(name));
+    }
+
+    function healthy(view, name) {
+      const f = view.rows.get(name);
+      check(f && f.kind === 'user' && !f.error && !f.warning && !f.suppressed && !f.states.includes('underdefined'), 'Missing or unhealthy feature ' + name);
     }
 
     async function call(action, ...args) {
@@ -151,14 +156,17 @@ function createPlans(api, SEL) {
       check(result.made && result.made.length === 1, 'Expected one new feature');
       const from = result.made[0];
       const after = tree();
-      check(!previous.names.includes(from) && after.rows.length === previous.rows.length + 1 &&
-        previous.rows.every((r) => after.rows.some((a) => a.name === r.name)), 'Unexpected tree change');
-      healthy(from);
-      if (from !== name) {
-        check(!after.names.includes(name), 'Name already exists ' + name);
-        await call('renameFeature', from, name);
-        healthy(name);
-      }
+      check(!previous.names.has(from) && after.rows.size === previous.rows.size + 1 &&
+        Array.from(previous.rows.keys()).every((key) => after.rows.has(key)), 'Unexpected tree change');
+      healthy(after, from);
+      if (from === name) return after;
+      check(!after.names.has(name), 'Name already exists ' + name);
+      await call('renameFeature', from, name);
+      const renamed = tree();
+      check(sameParts(after, renamed) && !renamed.names.has(from) && renamed.rows.size === after.rows.size &&
+        Array.from(previous.rows.keys()).every((key) => renamed.rows.has(key)), 'Unexpected tree change during rename');
+      healthy(renamed, name);
+      return renamed;
     }
 
     try {
@@ -166,28 +174,26 @@ function createPlans(api, SEL) {
       check(!api.openDialog(), 'Close the existing dialog first');
       before = api.snapshot();
       progress.before = before;
-      const initial = tree();
+      let prior = tree();
       for (const s of steps) {
-        check(!initial.names.includes(s.name) && !initial.names.includes(s.profile), 'Name already exists for ' + s.name);
+        check(!prior.names.has(s.name) && !prior.names.has(s.profile), 'Name already exists for ' + s.name);
       }
       for (const s of steps) {
         current = { name: s.name, action: 'preflight' };
         progress.current = current;
-        const prior = tree();
-        check(!api.openDialog() && !prior.names.includes(s.profile) && !prior.names.includes(s.name), 'Unexpected dialog or name conflict');
+        check(!api.openDialog() && !prior.names.has(s.profile) && !prior.names.has(s.name), 'Unexpected dialog or name conflict');
         if (s.cut) check(prior.parts.includes(part), 'Bore target disappeared');
         await call('newSketch', s.plane);
         const drawn = await call(s.shape.width ? 'rectangle' : 'circle', { ...s.shape, at: s.at, anchor: 'origin' });
         check(drawn.state === 'defined' && await api.sketchState() === 'defined', 'Sketch is not fully defined');
         const closed = await call('closeSketch');
         check(closed.state === 'defined', 'Closed sketch is not fully defined');
-        await nameNew(closed, s.profile, prior);
-        const base = tree();
+        const base = await nameNew(closed, s.profile, prior);
+        check(sameParts(prior, base), 'Unexpected part change during sketch');
         const params = { sketch: s.profile, depth: s.depth, operation: SEL.operations.newSolid };
         if (s.cut) Object.assign(params, { operation: SEL.operations.remove, scope: part });
         const solid = await call('extrude', params);
-        await nameNew(solid, s.name, base);
-        const after = tree();
+        const after = await nameNew(solid, s.name, base);
         const added = after.parts.filter((p) => !base.parts.includes(p));
         check(added.length === (s.cut ? 0 : 1) && base.parts.every((p) => after.parts.includes(p)), 'Unexpected part change');
         if (!s.cut) part = added[0];
@@ -197,8 +203,16 @@ function createPlans(api, SEL) {
         const measured = Number(match[1].replace(/,/g, ''));
         check(measured > 0 && Math.abs(measured - s.volume) <= s.volume * 0.0001,
           'Volume mismatch for ' + part + ', expected ' + s.volume + ', saw ' + measured);
-        healthy(s.profile);
-        healthy(s.name);
+        // Refresh once after measuring. All checks through the next preflight are synchronous.
+        prior = tree();
+        check(sameParts(after, prior) && prior.rows.size === after.rows.size &&
+          Array.from(after.rows.keys()).every((key) => prior.rows.has(key)), 'Unexpected tree change during measurement');
+        for (const step of completed) {
+          healthy(prior, step.profile);
+          healthy(prior, step.name);
+        }
+        healthy(prior, s.profile);
+        healthy(prior, s.name);
         completed.push({ name: s.name, profile: s.profile, part, expected: s.volume, measured });
       }
       return finish({ ok: true, completed, trace, before, after: api.snapshot() });

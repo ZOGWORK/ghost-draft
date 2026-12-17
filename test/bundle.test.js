@@ -19,7 +19,7 @@ it('the bundle loads in a page, exposes window.GhostDraft and makes no network c
   expect(result).toMatch(/^Ghost Draft \d+\.\d+\.\d+ loaded$/);
   expect(dom.window.GhostDraft.snapshot().tab).toBe('Agent sandbox');
   // Shortening the source must not lose code: every action is still there
-  for (const name of ['projectPicks', 'spherePattern', 'sphereProfile', 'starProfile', 'previewPlan', 'runPlan', 'planStatus', 'planReport', 'stopPlan', 'newSketch', 'rectangle', 'constrain', 'closeSketch', 'extrude', 'feature', 'describeDialog', 'inspectDialog', 'actionInProgress', 'fill', 'editFeature', 'massProperties']) {
+  for (const name of ['readTree', 'projectPicks', 'spherePattern', 'sphereProfile', 'starProfile', 'previewPlan', 'runPlan', 'planStatus', 'planReport', 'stopPlan', 'newSketch', 'rectangle', 'constrain', 'closeSketch', 'extrude', 'feature', 'describeDialog', 'inspectDialog', 'actionInProgress', 'fill', 'editFeature', 'massProperties']) {
     expect(typeof dom.window.GhostDraft[name]).toBe('function');
   }
 });
@@ -31,11 +31,20 @@ const plan = { items: [
 it('runs a cylinder through the injected bundle, DOM events and independent tree reads', async () => {
   const { window, api, log } = cylinderPage(code);
   try {
+    const doc = window.document;
+    const query = doc.querySelectorAll.bind(doc);
+    let scans = 0;
+    doc.querySelectorAll = (selector) => {
+      if (selector === '.os-list-item') scans++;
+      return query(selector);
+    };
     const run = api.runPlan(plan, { runId: 'fixture' });
     expect(() => window.eval(code)).toThrow(/plan is running/);
     const result = await run;
     expect(log.errors).toEqual([]);
     expect(result.ok, JSON.stringify(result)).toBe(true);
+    // Before shared tree checkpoints this fixture required 77 full list scans.
+    expect(scans).toBeLessThanOrEqual(38);
     expect(result.after.featureCount).toBe(result.before.featureCount + 2);
     expect(result.after.features.slice(-2)).toEqual(['Axle profile', 'Axle']);
     expect(result.after.parts).toEqual(['Part 1', 'Part 2']);
