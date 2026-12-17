@@ -3,6 +3,19 @@
 An action is **verified** only after it ran in a real Onshape Part Studio and Ghost Draft's own read-back
 matched what was asked (AGENTS.md rule 6). Unit tests do not count.
 
+## Offline bundle integration
+
+The cylinder test in test/bundle.test.js runs the built script in jsdom. The event
+handlers in test/fixtures/cylinder-page.js simulate a sketch, dimension, constraint,
+two renames, extrusion and mass panel on top of the sanitized Part Studio fixture.
+The success case checks viewport offsets, typed values, selected rows and the final
+report. Failure cases inspect which dialogs were committed if anchoring failed, depth
+reset or volume disagreed. A duplicate run ID must not commit a second edit.
+
+The test supplies synthetic geometry responses and an accelerated clock. It cannot
+verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
+No action changes verification status based on this test.
+
 ## Page reader
 
 | Function | Status | Date | Onshape build | Evidence |
