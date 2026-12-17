@@ -45,12 +45,12 @@ register('preview_plan', 'Validate origin-anchored solids in mm. Returns input f
   });
 
 const pair = z.tuple([z.number(), z.number()]);
+const view = z.strictObject({
+  viewport: z.tuple([size, size]).describe('Canvas width and height in CSS pixels'),
+  references: z.array(z.strictObject({ mm: pair, px: pair })).min(3).max(32),
+});
 register('project_picks', 'Convert plane-local mm (Y up) to viewport-center CSS pixels (Y down) using two reference pairs and at least one independent check. Calculation only.',
-  z.strictObject({
-    viewport: z.tuple([size, size]).describe('Canvas width and height in CSS pixels'),
-    references: z.array(z.strictObject({ mm: pair, px: pair })).min(3).max(32),
-    targets: z.array(pair).min(1).max(1024),
-  }), projectPicks);
+  view.extend({ targets: z.array(pair).min(1).max(1024) }), projectPicks);
 
 register('sphere_profile', 'Plan a constrained semicircle and diameter for a full revolve. Optionally compare independent sketch measurements in local mm and volume in cubic mm. No document access.',
   z.strictObject({
@@ -71,16 +71,24 @@ register('star_profile', 'Plan a constrained star and concentric annulus. Option
     }).optional(),
   }), spherePattern.starProfile);
 
+const dimensions = z.strictObject({
+  radius: size, count: z.number().int().min(2).max(360), depth: size,
+  ringOuter: size, ringInner: size, starOuter: size, starInner: size,
+  points: z.number().int().min(3).max(64).optional(),
+});
 const displayVolume = z.string().min(1).max(96).describe('Volume text in cubic mm, including units and trailing zeroes');
 register('sphere_pattern', 'Plan equatorial star and ring pockets in mm. Optionally compare displayed volumes starting with the blank, then seed cut, then full pattern. No document access.',
-  z.strictObject({
-    radius: size, count: z.number().int().min(2).max(360), depth: size,
-    ringOuter: size, ringInner: size, starOuter: size, starInner: size,
-    points: z.number().int().min(3).max(64).optional(),
+  dimensions.extend({
     observed: z.strictObject({
       blank: displayVolume, afterSeed: displayVolume.optional(), remaining: displayVolume.optional(),
     }).optional(),
   }), spherePattern);
+
+register('plan_sphere', 'Prepare one offline construction plan for a sphere with star and ring engravings. Optional frontView and tangentView require independent calibration. No CAD execution.',
+  dimensions.extend({
+    name: z.string().min(1).max(100).optional(),
+    frontView: view.optional(), tangentView: view.optional(),
+  }), require('./sphere-workflow'));
 
 server.connect(new StdioServerTransport()).catch((error) => {
   console.error(error.message);

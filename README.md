@@ -67,13 +67,14 @@ to the script. Replace the example checkout path with yours.
 }
 ```
 
+- `plan_sphere` combines the [sphere, sketch and pattern plans](docs/sphere-workflow.md) in one request.
 - `preview_plan` validates a [build plan](docs/plans.md) and returns the plan and expected checks.
 - `sphere_profile` plans a [constrained semicircle](docs/sphere-profile.md) and checks independent measurements.
 - `star_profile` plans a [star and annular groove](docs/star-profile.md) and compares a measured sketch.
 - `sphere_pattern` returns the geometry described below. It cannot be passed to runPlan.
 - `project_picks` calculates [calibrated viewport picks](docs/calibration.md) from known planar points.
 
-All five tools run locally without a browser. For execution, a separate browser tool must already
+All six tools run locally without a browser. For execution, a separate browser tool must already
 support running the bundle in the owner's approved tab. Inspect the preview, get permission,
 then pass only the plan from `preview_plan` to `GhostDraft.runPlan` there. Review the trace and
 measurements before planning any follow-up. Never submit the same plan again on a timeout.

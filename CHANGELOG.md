@@ -2,6 +2,10 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.16.0
+
+- Add the plan_sphere MCP tool and a runnable offline example with separate front and tangent calibrations.
+
 ## 0.15.0
 
 - Compare rounded sphere volume readings at each stage and flag ambiguous or inconsistent cut counts.

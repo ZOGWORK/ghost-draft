@@ -10,7 +10,7 @@ it('discovers planning tools over stdio, previews a cylinder and rejects an impo
       command: process.execPath, args: [resolve('scripts/mcp.js')], env: {},
     }));
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['preview_plan', 'project_picks', 'sphere_pattern', 'sphere_profile', 'star_profile']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['plan_sphere', 'preview_plan', 'project_picks', 'sphere_pattern', 'sphere_profile', 'star_profile']);
     const star = await client.callTool({ name: 'star_profile', arguments: {
       ringOuter: 6, ringInner: 5, starOuter: 4, starInner: 2,
     } });
