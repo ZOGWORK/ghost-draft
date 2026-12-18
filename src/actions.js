@@ -438,6 +438,22 @@ function createActions(doc, win, SEL, reader) {
     return !openDialog();
   }
 
+  /**
+   * Measure the open throwaway sketch with sketchFrame, then cancel it whatever happens: a read that
+   * throws (no viewport, a tool that cannot be found) must not leave the sketch open.
+   */
+  async function frameThenCancel(count) {
+    let frame;
+    try {
+      frame = await sketchFrame();
+    } catch (e) {
+      frame = { ok: false, reason: e.message };
+    } finally {
+      await cancelSketch(count);
+    }
+    return frame;
+  }
+
   // ---------- tabs ----------
 
   /** Insert a new Part Studio tab and rename it. Asks nothing: the agent must have the user's OK first. */
@@ -547,8 +563,7 @@ function createActions(doc, win, SEL, reader) {
     // Read the plane back: a sketch on it reports its fixed coordinate, then is cancelled.
     const count = reader.featureCount();
     const opened = await newSketch(name);
-    const frame = opened.ok ? await sketchFrame() : null;
-    if (opened.ok) await cancelSketch(count);
+    const frame = opened.ok ? await frameThenCancel(count) : null;
     const at = frame && frame.ok ? frame.fixed : null;
     const want = Number.isFinite(offset) ? offset : mmOf(offset);
     const ok = at !== null && !openDialog() && (!Number.isFinite(want) || Math.abs(Math.abs(at) - want) <= 1e-3);
@@ -834,8 +849,8 @@ function createActions(doc, win, SEL, reader) {
     const count = reader.featureCount();
     const opened = await newSketch(view);
     if (!opened.ok) return { ok: false, reason: 'Could not open a sketch on ' + view + ' to calibrate the view' };
-    const look = await sketchFrame();
-    if (!(await cancelSketch(count))) return { ok: false, reason: 'The calibration sketch did not close' };
+    const look = await frameThenCancel(count);
+    if (openDialog()) return { ok: false, reason: 'The calibration sketch did not close' };
     if (!look.ok) return { ok: false, reason: 'Calibration: ' + look.reason };
     const spot = toPx(look, at);
     if (!onCanvas(look, [spot], 40)) return { ok: false, reason: 'That point is off the canvas in the ' + view + ' view' };
@@ -851,7 +866,12 @@ function createActions(doc, win, SEL, reader) {
     }
     viewFor(view);
     await sleep(900);
-    const frame = await sketchFrame();
+    let frame;
+    try {
+      frame = await sketchFrame();
+    } catch (e) {
+      frame = { ok: false, reason: e.message };
+    }
     if (!frame.ok || frame.axes.join() !== look.axes.join()) {
       await cancelDialog();
       return { ok: false, reason: frame.ok ? 'The face is not parallel to the ' + view + ' plane' : frame.reason, dialog };

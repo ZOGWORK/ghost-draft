@@ -845,6 +845,23 @@ describe('sketch on faces and offset planes (0.20.0)', () => {
     expect((await gd.newSketch('')).reason).toMatch(/plane name/);
   });
 
+  it('cancels the calibration sketch when reading the view throws (Loopy review)', async () => {
+    // No canvas: sketchFrame throws "No 3D viewport found" inside the throwaway sketch.
+    const { doc, window, gd } = setup('<div class="tool" data-bs-original-title="Create new sketch"></div>');
+    window.setTimeout = (fn) => fn();
+    for (const c of doc.querySelectorAll('canvas')) c.remove();
+    doc.querySelector('[data-bs-original-title="Create new sketch"]').addEventListener('click', () => {
+      const d = doc.createElement('div');
+      d.className = 'feature-dialog';
+      d.innerHTML = 'Sketch 1 Sketch plane Top plane <button class="ns-dialog-button-cancel">Cancel</button>';
+      d.querySelector('button').addEventListener('click', () => d.remove());
+      doc.body.appendChild(d);
+    });
+    const result = await gd.sketchOnFace({ view: 'Top', at: [10, 10] });
+    expect(result).toMatchObject({ ok: false, reason: expect.stringMatching(/viewport/) });
+    expect(gd.openDialog()).toBeFalsy();
+  }, 20000);
+
   it("presses the Plane dialog's Opposite direction arrow", async () => {
     const page = '<div class="feature-dialog"><span class="os-icon-button" id="arrow"><svg><use href="' +
       SEL.oppositeDirectionIcon + '"></use></svg></span></div>';
