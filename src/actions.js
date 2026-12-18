@@ -508,11 +508,12 @@ function createActions(doc, win, SEL, reader) {
     if (!(await clearSelection())) return selectionFailure();
     press(await revealRow(plane));
     await sleep(300);
+    const count = reader.featureCount();
     await activate(SEL.tools.newSketch);
     const d = await waitFor(() => openDialog());
     const txt = d ? reader.text(d) : '';
     const onPlane = new RegExp('Sketch plane\\s*' + plane.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(txt);
-    if (!onPlane) await cancelDialog();
+    if (!onPlane) await cancelSketch(count);
     else viewFor(view || planeViews.get(plane) || plane);
     await sleep(900);
     return { ok: onPlane, dialog: txt };
@@ -861,7 +862,7 @@ function createActions(doc, win, SEL, reader) {
     const d = await waitFor(() => openDialog());
     const dialog = d ? reader.text(d) : '';
     if (!SEL.sketchOnFacePattern.test(dialog)) {
-      if (d) await cancelDialog();
+      if (d) await cancelSketch(count);
       return { ok: false, reason: 'The press did not pick a face', dialog };
     }
     viewFor(view);
@@ -873,7 +874,7 @@ function createActions(doc, win, SEL, reader) {
       frame = { ok: false, reason: e.message };
     }
     if (!frame.ok || frame.axes.join() !== look.axes.join()) {
-      await cancelDialog();
+      await cancelSketch(count);
       return { ok: false, reason: frame.ok ? 'The face is not parallel to the ' + view + ' plane' : frame.reason, dialog };
     }
     return { ok: true, dialog, offset: frame.fixed, pxPerMm: frame.pxPerMm };

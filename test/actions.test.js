@@ -862,6 +862,21 @@ describe('sketch on faces and offset planes (0.20.0)', () => {
     expect(gd.openDialog()).toBeFalsy();
   }, 20000);
 
+  it('cancelSketch waits until the cancelled sketch leaves the feature count (Loopy review)', async () => {
+    const page = '<div class="feature-dialog">Sketch 8 Sketch plane Face of Extrude 3 ' +
+      '<button class="ns-dialog-button-cancel">Cancel</button></div>';
+    const { doc, gd } = setup(page);
+    const title = doc.querySelector('.features-title');
+    title.textContent = 'Features (8)';
+    // Onshape drops the cancelled sketch from the count a moment after the dialog closes.
+    doc.querySelector('.ns-dialog-button-cancel').addEventListener('click', (e) => {
+      e.target.closest('.feature-dialog').remove();
+      setTimeout(() => { title.textContent = 'Features (7)'; }, 300);
+    });
+    expect(await gd.cancelSketch(7)).toBe(true);
+    expect(gd.featureCount()).toBe(7);
+  });
+
   it("presses the Plane dialog's Opposite direction arrow", async () => {
     const page = '<div class="feature-dialog"><span class="os-icon-button" id="arrow"><svg><use href="' +
       SEL.oppositeDirectionIcon + '"></use></svg></span></div>';
