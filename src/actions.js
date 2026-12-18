@@ -1051,11 +1051,6 @@ function createActions(doc, win, SEL, reader) {
     };
   }
 
-  /**
-   * Centre-point circle. at: centre in px from the viewport centre. diameter: typed value (leave it out to
-   * size the circle by a constraint such as Equal or Tangent instead). anchor: 'origin' makes the centre
-   * coincident with the Origin (applied last).
-   */
   // Press the edge at 45 degrees and drop the label a fixed 40 px further out: a label placed close to
   // a small circle lands back on it and the value box never opens.
   async function circleDiameter(vp, x, y, radiusPx, diameter) {
@@ -1069,6 +1064,11 @@ function createActions(doc, win, SEL, reader) {
     return d;
   }
 
+  /**
+   * Centre-point circle. at: centre in px from the viewport centre. diameter: typed value (leave it out to
+   * size the circle by a constraint such as Equal or Tangent instead). anchor: 'origin' makes the centre
+   * coincident with the Origin (applied last).
+   */
   async function drawCircle({ diameter, at = [0, 0], radiusPx = 60, anchor, center }) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     if (center) return placedCircle({ diameter, center });
@@ -1149,8 +1149,8 @@ function createActions(doc, win, SEL, reader) {
     };
   }
 
-  /** A circle centred at center: [u, v] mm, fully defined by its diameter and its position from the Origin. */
   /**
+   * A circle centred at center: [u, v] mm, fully defined by its diameter and its position from the Origin.
    * equalTo: the centre of an earlier circle of the same diameter in this sketch. The new circle then
    * gets an Equal constraint to it instead of its own diameter, as a CAD user would (one size to edit
    * for a row of holes); if Equal does not take, the diameter is typed after all.

@@ -57,9 +57,6 @@ const m = await G.massProperties(plate);
 // expected: 30*20*5 - π*4²*5 = 2748.673
 ```
 
-A feature on a face is sketched on that face, not on a default plane and moved. A hole in the top of
-a plate seen from above:
-
 A plate with rounded corners and its holes is one sketch and one extrude:
 
 ```js
@@ -74,6 +71,9 @@ await G.shapes([
 const plate = await G.closeSketch();
 await G.extrude({ sketch: plate.made[0], depth: 4, operation: 'New' });
 ```
+
+A feature on a face is sketched on that face, not on a default plane and moved. A hole in the top of
+a plate seen from above:
 
 ```js
 await G.sketchOnFace({ view: 'Top', at: [40, 30] });     // offset: the face's Z
