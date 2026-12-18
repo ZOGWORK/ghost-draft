@@ -888,3 +888,20 @@ describe('sketch on faces and offset planes (0.20.0)', () => {
     expect(pressed.length).toBeGreaterThan(0);
   });
 });
+
+describe('extrude end types (0.21.0)', () => {
+  it('refuses end options that do not fit together before touching the page', async () => {
+    const { gd } = setup();
+    const r = (o) => gd.extrude({ sketch: 'Sketch 1', ...o }).then((x) => x.reason);
+    expect(await r({ depth: 5, end: 'Up to vertex' })).toMatch(/end must be one of/);
+    expect(await r({})).toMatch(/needs a depth/);
+    expect(await r({ end: 'Through all', depth: 5 })).toMatch(/Only a Blind/);
+    expect(await r({ end: 'Up to part' })).toMatch(/Up to part needs upTo/);
+    expect(await r({ end: 'Up to face', upTo: { view: 'Iso', at: [0, 0] } })).toMatch(/Up to face needs upTo/);
+    expect(await r({ end: 'Through all', upTo: 'Part 1' })).toMatch(/upTo is only/);
+    expect(await r({ end: 'Up to next', symmetric: true })).toMatch(/symmetric needs/);
+    expect(await r({ depth: 5, symmetric: true, flip: true })).toMatch(/no direction to flip/);
+    expect(await r({ depth: 5, symmetric: 'yes' })).toMatch(/symmetric must be/);
+    expect(gd.openDialog()).toBeFalsy();
+  });
+});

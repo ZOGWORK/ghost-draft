@@ -16,6 +16,29 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Extrude end types (0.21.0)
+
+**Verified live 2026-12-18** in the "Ghost Draft" Part Studio, in the app's browser pane at a
+1600 × 1000 emulated size (about 5.7 px/mm). Each sketch was fully defined before the extrude.
+
+| Extrude | Result | Read back |
+| --- | --- | --- |
+| Ø6 at (55, 30) on Top, Through all, Remove from Part 6 | flipped by itself, then cut | Part 6 4634.60119 → 4493.70359 mm³: the full 5 mm. The circle is Ø5.99, not 6: its diameter was typed before the page had focus (below) |
+| 10 × 10 at (−80, 40) on Front, Blind 20 symmetric, New | Part 10 | 2000 mm³; its front face read Y −10 by `sketchOnFace`, so 10 mm each side |
+| Ø6 at (−35, −30) on Top, Up to part Part 9, New | Part 11 | 565.48668 mm³ = π·3²·20, up to Part 9's underside at Z 20 |
+| Ø6 at (−45, −30) on Top, Up to face (Top view at (−40, −27)), New | "Face of Extrude 7" picked; Part 12 | 706.85835 mm³ = π·3²·25, up to Part 9's top at Z 25 |
+
+The dialog (read live): End type is a drop-down of Blind, Up to next, Up to face, Up to part, Up to
+vertex and Through all; Symmetric is a checkbox under Blind and Through all; Up to part adds "Up to
+surface or part" and Up to face adds "Up to face".
+
+What the live runs taught:
+
+- Typed values only land while the page has keyboard focus. In an unfocused browser pane the value
+  box closed but Onshape kept the drawn value, so every placement failed its read-back. One press on
+  the page fixed it; the failure now says so.
+- A narrow pane gives too few px per mm to pick small geometry. Emulating a larger window helped.
+
 ## Sketches on faces and offset planes (0.20.0)
 
 **Verified live 2026-12-17** in the "Ghost Draft" Part Studio.
@@ -209,6 +232,7 @@ driving the page with synthetic events from the injected script. Volumes come fr
 | `newSketch(plane)` | verified | Sketches on Top, Front and Right; the dialog's "Sketch plane" was checked each time |
 | `sketchOnFace({ view, at })` | verified | Faces seen from Top (z 5, z 25) and Front (y −5); a press on empty space refused |
 | `offsetPlane({ name, from, offset, flip })` | verified | From Top, Front and Right, both directions, each read back from a sketch on it |
+| `extrude` `end` / `upTo` / `symmetric` | verified | Through all, symmetric Blind, Up to part and Up to face, each checked by volume |
 | `rectangle({ width, height })` | verified | 40 x 20 on Front: extruded 10 mm, volume 7999.999 mm³ (8000 expected) |
 | `rectangle({ ..., anchor: 'origin' })` | verified on Top, **not reliable on Right** | Top: 30 x 20 came out fully defined (no underdefined overlay). Right, in a 38-feature tree, the anchor did not take in three runs (see lessons) |
 | `circle({ diameter })` | verified | Ø30 on Top extruded 15 mm: 10602.875 mm³ exact |

@@ -2,6 +2,14 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.21.0
+
+- `extrude` takes `end`: Blind (the default), Through all, Up to next, Up to part (`upTo: 'Part 3'`)
+  and Up to face (`upTo: { view, at }`, the face pressed in a named view measured before the dialog
+  opens), and `symmetric: true` for Blind and Through all. Option sets that do not fit together are
+  refused before anything is pressed.
+- A placement that fails while the page has no keyboard focus says so: typed values do not land then.
+
 ## 0.20.0
 
 - `sketchOnFace({ view, at })` starts a sketch on a part's flat face, picked by pressing it from a
