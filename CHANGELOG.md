@@ -2,6 +2,20 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.20.0
+
+- `sketchOnFace({ view, at })` starts a sketch on a part's flat face, picked by pressing it from a
+  named view at a point given in mm. The view is calibrated first in a cancelled sketch. A press that
+  gives a plane instead of a face, or a face not parallel to the view, is refused. It returns the face's
+  height.
+- `offsetPlane({ name, from, offset, flip })` makes a named plane parallel to a default plane and
+  reads its position back from a throwaway sketch. `flip` presses the dialog's Opposite direction
+  arrow: Flip normal does not move the plane.
+- `newSketch(plane, { view })` looks at a named plane through its parallel default plane's view.
+- `cancelSketch(count)` waits for a cancelled sketch to leave the feature count, which Onshape keeps
+  counting for a moment and which made the next feature check start one too high.
+- `revealRow` tries a second, slower pass over the feature list when a busy page renders late.
+
 ## 0.19.0
 
 - `profile({ points, close })` draws a closed chain of lines and tangent arcs at mm points in the open

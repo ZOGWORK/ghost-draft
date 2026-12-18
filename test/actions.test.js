@@ -821,3 +821,38 @@ describe('planProfile', () => {
     expect((await g.profile({ points: [[0, 0], [10, 0], [0, 10]] })).reason).toMatch(/Open a sketch/);
   });
 });
+
+describe('sketch on faces and offset planes (0.20.0)', () => {
+  it('refuses an offset plane it cannot make before opening any dialog', async () => {
+    const { gd } = setup();
+    expect((await gd.offsetPlane({ from: 'Top', offset: 10 })).reason).toMatch(/plane name/);
+    expect((await gd.offsetPlane({ name: 'Roof', offset: 10 })).reason).toMatch(/from/);
+    expect((await gd.offsetPlane({ name: 'Roof', from: 'Top', offset: -5 })).reason).toMatch(/positive offset/);
+    expect((await gd.offsetPlane({ name: 'Roof', from: 'Top', offset: 5, flip: 'yes' })).reason).toMatch(/flip/);
+    expect(gd.openDialog()).toBeFalsy();
+  });
+
+  it('refuses a face sketch without a named view or a point in mm', async () => {
+    const { gd } = setup();
+    expect((await gd.sketchOnFace({ view: 'Iso', at: [0, 0] })).reason).toMatch(/view must be/);
+    expect((await gd.sketchOnFace({ view: 'Top', at: [0] })).reason).toMatch(/at: \[u, v\]/);
+    expect((await gd.sketchOnFace({ view: 'Top', at: [0, NaN] })).reason).toMatch(/at: \[u, v\]/);
+  });
+
+  it('refuses a sketch view that is not a default plane', async () => {
+    const { gd } = setup();
+    expect((await gd.newSketch('Roof', { view: 'Iso' })).reason).toMatch(/view must be/);
+    expect((await gd.newSketch('')).reason).toMatch(/plane name/);
+  });
+
+  it("presses the Plane dialog's Opposite direction arrow", async () => {
+    const page = '<div class="feature-dialog"><span class="os-icon-button" id="arrow"><svg><use href="' +
+      SEL.oppositeDirectionIcon + '"></use></svg></span></div>';
+    const { doc, window, gd } = setup(page);
+    window.setTimeout = (fn) => fn();
+    const pressed = [];
+    doc.getElementById('arrow').addEventListener('click', () => pressed.push(1));
+    await gd.flipDirection();
+    expect(pressed.length).toBeGreaterThan(0);
+  });
+});

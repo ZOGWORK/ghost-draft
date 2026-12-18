@@ -57,6 +57,19 @@ const m = await G.massProperties(plate);
 // expected: 30*20*5 - π*4²*5 = 2748.673
 ```
 
+A feature on a face is sketched on that face, not on a default plane and moved. A hole in the top of
+a plate seen from above:
+
+```js
+await G.sketchOnFace({ view: 'Top', at: [40, 30] });     // offset: the face's Z
+await G.circle({ diameter: 8, center: [30, 30] });
+const hole = await G.closeSketch();
+await G.extrude({ sketch: hole.made[0], depth: 3, operation: 'Remove', scope: 'Part 1' });
+```
+
+A sketch above or beside the model goes on a named offset plane:
+`await G.offsetPlane({ name: 'Roof line', from: 'Top', offset: 40 })`, then `newSketch('Roof line')`.
+
 A part's outline is one `profile`, not a set of boxes joined later. For a side view on Front:
 
 ```js
@@ -90,7 +103,10 @@ part count changed the way the operation should.
 
 | Call | Notes |
 | --- | --- |
-| `newSketch(plane)` | `'Top'`, `'Front'` or `'Right'`. Clears the selection, opens the sketch, sets the named view. |
+| `newSketch(plane, { view })` | `'Top'`, `'Front'`, `'Right'` or a named plane. Clears the selection, opens the sketch, sets the named view. `view` is the default plane a named plane is parallel to; planes made by `offsetPlane` in the same page know theirs. |
+| `offsetPlane({ name, from, offset, flip })` | A named plane `offset` mm from a default plane along its normal (Top +Z, Front −Y, Right +X); `flip: true` goes the other way. Read back from a throwaway sketch: `at` is its world coordinate, and ok needs it to match. |
+| `sketchOnFace({ view, at })` | A sketch on the part face seen at `[u, v]` mm from the named view `'Top'`, `'Front'` or `'Right'`, the way a user presses a face. The view is calibrated in a cancelled sketch first; a press that does not land on a face, or a face not parallel to the view, is refused. Returns `offset`: the face's height along the view's normal. Place shapes on it with `center: [u, v]` as on the default plane. |
+| `cancelSketch(count)` | Cancel a throwaway sketch and wait until the feature count is back to `count`. |
 | `rectangle({ width, height, center: [u, v] })` | Rectangle centred at `[u, v]` mm, fully defined by its sizes and two dimensions from the default planes. Its corner is read back from Onshape. |
 | `circle({ diameter, center: [u, v] })` | Circle centred at `[u, v]` mm, placed and checked the same way. |
 | `rectangle({ width, height, at, size, anchor })` | Older form: corner rectangle at screen px. `anchor: 'origin'` pins the bottom-left corner to the Origin. |

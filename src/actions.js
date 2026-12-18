@@ -220,16 +220,20 @@ function createActions(doc, win, SEL, reader) {
       if (missing instanceof AmbiguousRow) throw missing;
       const box = listScroller();
       if (!box) throw missing;
-      for (let top = 0; top <= box.scrollHeight; top += Math.max(100, box.clientHeight * 0.8)) {
-        checkTab();
-        box.scrollTop = top;
-        dispatch(box, new win.Event('scroll'));
-        await sleep(300);
-        try {
-          return rowLabel(name);
-        } catch (e) {
-          if (e instanceof AmbiguousRow) throw e;
-          // not rendered at this scroll position yet
+      // A second, slower pass: a busy page can render the rows at a scroll position later than 300 ms
+      // (seen live twice: "Top" and a just-renamed plane were missed by one pass).
+      for (const wait of [300, 900]) {
+        for (let top = 0; top <= box.scrollHeight; top += Math.max(100, box.clientHeight * 0.8)) {
+          checkTab();
+          box.scrollTop = top;
+          dispatch(box, new win.Event('scroll'));
+          await sleep(wait);
+          try {
+            return rowLabel(name);
+          } catch (e) {
+            if (e instanceof AmbiguousRow) throw e;
+            // not rendered at this scroll position yet
+          }
         }
       }
       throw missing;
@@ -423,6 +427,17 @@ function createActions(doc, win, SEL, reader) {
     await waitFor(() => !openDialog(), 5000);
   }
 
+  /**
+   * Cancel a throwaway sketch and wait for the feature count to drop back to `count`: a cancelled
+   * sketch stays counted for a moment (seen live), and the next action's "one more feature" check
+   * would start from that inflated count and miss its own feature.
+   */
+  async function cancelSketch(count) {
+    await cancelDialog();
+    if (count !== null && count !== undefined) await waitFor(() => reader.featureCount() === count, 5000);
+    return !openDialog();
+  }
+
   // ---------- tabs ----------
 
   /** Insert a new Part Studio tab and rename it. Asks nothing: the agent must have the user's OK first. */
@@ -462,8 +477,18 @@ function createActions(doc, win, SEL, reader) {
 
   // ---------- sketches ----------
 
-  /** Start a sketch on a plane picked by name from the feature list (Top, Front, Right or any plane). */
-  async function newSketch(plane) {
+  // Planes made by offsetPlane in this page, by name, with the default plane each is parallel to.
+  const planeViews = new Map();
+
+  /**
+   * Start a sketch on a plane picked by name from the feature list (Top, Front, Right or any plane).
+   * options.view: the default plane ('Top', 'Front' or 'Right') whose named view to look through, for a
+   * plane parallel to it. Planes made by offsetPlane in this page know theirs; other planes fall back to
+   * "n", whose camera can turn the plane's axes on screen, so sketchFrame may then refuse the view.
+   */
+  async function newSketch(plane, { view } = {}) {
+    if (typeof plane !== 'string' || !plane.trim()) return { ok: false, reason: 'Expected a plane name' };
+    if (view !== undefined && !SEL.namedViews[view]) return { ok: false, reason: 'view must be Top, Front or Right' };
     if (!(await clearSelection())) return selectionFailure();
     press(await revealRow(plane));
     await sleep(300);
@@ -472,9 +497,62 @@ function createActions(doc, win, SEL, reader) {
     const txt = d ? reader.text(d) : '';
     const onPlane = new RegExp('Sketch plane\\s*' + plane.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(txt);
     if (!onPlane) await cancelDialog();
-    else viewFor(plane);
+    else viewFor(view || planeViews.get(plane) || plane);
     await sleep(900);
     return { ok: onPlane, dialog: txt };
+  }
+
+  /**
+   * A named plane parallel to a default plane, offset along its normal: a place for sketches above or
+   * beside the model, such as a roof line or a side face's outline.
+   *   offsetPlane({ name: 'Roof', from: 'Top', offset: 40 })
+   * The offset runs along the plane's normal (seen live: Top +Z, Front -Y); flip: true presses the
+   * dialog's Opposite direction arrow. Made from a default plane, the plane is read back from a
+   * throwaway sketch on it: `at` is its position along the normal's world axis (X, Y or Z), and ok
+   * needs |at| to equal the offset. Sketches on it then use from's named view.
+   */
+  async function offsetPlane({ name, from, offset, flip } = {}) {
+    if (typeof name !== 'string' || !name.trim()) return { ok: false, reason: 'Expected a plane name' };
+    if (typeof from !== 'string' || !from.trim()) return { ok: false, reason: 'Expected from: the plane to offset' };
+    if (!(Number.isFinite(offset) && offset > 0) && !(typeof offset === 'string' && offset.trim())) {
+      return { ok: false, reason: 'Expected a positive offset' };
+    }
+    if (flip !== undefined && typeof flip !== 'boolean') return { ok: false, reason: 'flip must be true or false' };
+    if (reader.features().some((f) => f.name === name)) return { ok: false, reason: 'A feature named "' + name + '" exists' };
+    if (!(await clearSelection())) return selectionFailure();
+    const before = mark();
+    const partsBefore = reader.partCount();
+    await activate(SEL.tools.plane);
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Plane dialog did not open' };
+    await sleep(300);
+    const set = {};
+    try {
+      set.entities = await fill(SEL.labels.planeEntities, from);
+      set.offset = await setNumber(SEL.labels.offsetDistance, offset);
+      if (flip) await flipDirection();
+      await sleep(800);
+      checkControl(SEL.labels.planeEntities, set.entities, 'selection');
+      checkNumber(SEL.labels.offsetDistance, offset);
+    } catch (e) {
+      return failedDialog(e.message, { set });
+    }
+    await confirmDialog();
+    if (openDialog()) return failedDialog('Onshape did not accept the plane (dialog still open)', { set });
+    const made = await settle(before, SEL.tools.plane, { set, flipped: !!flip }, partChecks.same, partsBefore);
+    if (!made.ok) return made;
+    const renamed = await renameFeature(made.made[0], name);
+    if (!renamed.ok) return Object.assign(made, { ok: false, name, renamed, reason: 'The plane was made but not renamed' });
+    if (!SEL.namedViews[from]) return Object.assign(made, { ok: true, name, renamed });
+    planeViews.set(name, from);
+    // Read the plane back: a sketch on it reports its fixed coordinate, then is cancelled.
+    const count = reader.featureCount();
+    const opened = await newSketch(name);
+    const frame = opened.ok ? await sketchFrame() : null;
+    if (opened.ok) await cancelSketch(count);
+    const at = frame && frame.ok ? frame.fixed : null;
+    const want = Number.isFinite(offset) ? offset : mmOf(offset);
+    const ok = at !== null && !openDialog() && (!Number.isFinite(want) || Math.abs(Math.abs(at) - want) <= 1e-3);
+    return Object.assign(made, { ok, name, renamed, at, reason: ok ? undefined : 'The plane did not read back ' + want + ' mm from ' + from });
   }
 
   /**
@@ -738,6 +816,48 @@ function createActions(doc, win, SEL, reader) {
 
   // The default plane through the Origin across one of the sketch's axes: u = 0 or v = 0.
   const zeroPlane = (frame, which) => SEL.planes[[2, 1, 0][frame.axes[which]]];
+
+  /**
+   * Start a sketch on a part's flat face, picked the way a user would: look along a named view and press
+   * the face at a point given in that view's plane mm ([u, v], as for sketches on that plane).
+   *   sketchOnFace({ view: 'Top', at: [40, 30] })  // the face seen from above at x 40, y 30
+   * The view is calibrated first in a throwaway sketch on the default plane (cancelled, so nothing is
+   * left behind), which maps mm to the screen. The press must give a sketch on a face, not on a plane,
+   * and the new sketch must lie parallel to the view: its height along the view's normal is returned as
+   * offset (mm along X, Y or Z for Right, Front and Top).
+   */
+  async function sketchOnFace({ view, at } = {}) {
+    if (!SEL.namedViews[view]) return { ok: false, reason: 'view must be Top, Front or Right' };
+    if (!Array.isArray(at) || at.length !== 2 || !at.every(Number.isFinite)) {
+      return { ok: false, reason: 'Expected at: [u, v] in mm' };
+    }
+    const count = reader.featureCount();
+    const opened = await newSketch(view);
+    if (!opened.ok) return { ok: false, reason: 'Could not open a sketch on ' + view + ' to calibrate the view' };
+    const look = await sketchFrame();
+    if (!(await cancelSketch(count))) return { ok: false, reason: 'The calibration sketch did not close' };
+    if (!look.ok) return { ok: false, reason: 'Calibration: ' + look.reason };
+    const spot = toPx(look, at);
+    if (!onCanvas(look, [spot], 40)) return { ok: false, reason: 'That point is off the canvas in the ' + view + ' view' };
+    if (!(await clearSelection())) return selectionFailure();
+    await pressCanvas(viewport(), spot[0], spot[1]);
+    await sleep(400);
+    await activate(SEL.tools.newSketch);
+    const d = await waitFor(() => openDialog());
+    const dialog = d ? reader.text(d) : '';
+    if (!SEL.sketchOnFacePattern.test(dialog)) {
+      if (d) await cancelDialog();
+      return { ok: false, reason: 'The press did not pick a face', dialog };
+    }
+    viewFor(view);
+    await sleep(900);
+    const frame = await sketchFrame();
+    if (!frame.ok || frame.axes.join() !== look.axes.join()) {
+      await cancelDialog();
+      return { ok: false, reason: frame.ok ? 'The face is not parallel to the ' + view + ' plane' : frame.reason, dialog };
+    }
+    return { ok: true, dialog, offset: frame.fixed, pxPerMm: frame.pxPerMm };
+  }
 
   /**
    * One placement dimension: from the default plane where u = 0 (which 0) or v = 0 (which 1) to an edge
@@ -1458,11 +1578,12 @@ function createActions(doc, win, SEL, reader) {
     return new Map(Array.from(doc.querySelectorAll(SEL.noticeMessage)).filter(visible).map((e) => [e, reader.text(e)]));
   }
 
-  /** Press the open dialog's direction arrow (the one beside the end type). */
+  /** Press the open dialog's direction arrow (beside Extrude's end type, or the Plane's offset). */
   async function flipDirection() {
     const d = openDialog();
+    const arrows = [SEL.flipDirectionIcon, SEL.oppositeDirectionIcon];
     const use = d && Array.from(d.querySelectorAll('use')).find(
-      (u) => (u.getAttribute('href') || u.getAttribute('xlink:href')) === SEL.flipDirectionIcon,
+      (u) => arrows.includes(u.getAttribute('href') || u.getAttribute('xlink:href')),
     );
     if (!use) throw new Error('No direction arrow in the open dialog');
     press(use.parentElement.closest(SEL.iconButton) || use.parentElement);
@@ -2221,7 +2342,7 @@ function createActions(doc, win, SEL, reader) {
     press, key, setField, waitFor, sleep, clearSelection,
     tool, activate, rowLabel, revealRow, openDialog, dialogParam, pickInto, setNumber, chooseOption, confirmDialog,
     actionInProgress, createPartStudio: standalone(createPartStudio), renameTab: standalone(renameTab),
-    newSketch: standalone(newSketch), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
+    newSketch: standalone(newSketch), sketchOnFace: standalone(sketchOnFace), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
     arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile,
@@ -2229,7 +2350,8 @@ function createActions(doc, win, SEL, reader) {
     extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
     split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true),
     shell: standalone(shell, true), renameFeature: standalone(renameFeature), mateConnector: standalone(mateConnector),
-    massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, notices, flipDirection,
+    offsetPlane: standalone(offsetPlane, true),
+    massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection,
     // Any feature or sketch tool
     describeDialog, inspectDialog, fill, feature: standalone(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(draw), dimensionAt: inDialog(dimensionAt),

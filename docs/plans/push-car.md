@@ -30,7 +30,7 @@ In build order. Each item is verified live before the next one starts.
 2. **Done in 0.19.0.** **Profiles.** A connected chain of lines and tangent arcs, closed, with its corners constrained
    to one another: the car's silhouette. Read back that the sketch is fully defined and that it
    makes one region.
-3. **Sketch on a face** of the part, and on named offset planes.
+3. **Done in 0.20.0.** **Sketch on a face** of the part, and on named offset planes.
 4. **Extrude end types and targets.** Symmetric, Through all, and Up to face. Add or Remove into a
    named part's merge scope.
 5. **One fillet for many edges.** Several edge picks into one Fillet feature, with picks
