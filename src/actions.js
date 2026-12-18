@@ -834,6 +834,23 @@ function createActions(doc, win, SEL, reader) {
   const zeroPlane = (frame, which) => SEL.planes[[2, 1, 0][frame.axes[which]]];
 
   /**
+   * Where a model point shows on screen in a named view: the view is measured in a throwaway sketch on
+   * its default plane (cancelled, so nothing is left behind) and keeps that camera afterwards. `at` is
+   * [u, v] in that plane's mm. Returns { ok, look, spot } with spot in px from the viewport's centre.
+   */
+  async function aimAt(view, at) {
+    const count = reader.featureCount();
+    const opened = await newSketch(view);
+    if (!opened.ok) return { ok: false, reason: 'Could not open a sketch on ' + view + ' to calibrate the view' };
+    const look = await frameThenCancel(count);
+    if (openDialog()) return { ok: false, reason: 'The calibration sketch did not close' };
+    if (!look.ok) return { ok: false, reason: 'Calibration: ' + look.reason };
+    const spot = toPx(look, at);
+    if (!onCanvas(look, [spot], 40)) return { ok: false, reason: 'That point is off the canvas in the ' + view + ' view' };
+    return { ok: true, look, spot };
+  }
+
+  /**
    * Start a sketch on a part's flat face, picked the way a user would: look along a named view and press
    * the face at a point given in that view's plane mm ([u, v], as for sketches on that plane).
    *   sketchOnFace({ view: 'Top', at: [40, 30] })  // the face seen from above at x 40, y 30
@@ -848,13 +865,9 @@ function createActions(doc, win, SEL, reader) {
       return { ok: false, reason: 'Expected at: [u, v] in mm' };
     }
     const count = reader.featureCount();
-    const opened = await newSketch(view);
-    if (!opened.ok) return { ok: false, reason: 'Could not open a sketch on ' + view + ' to calibrate the view' };
-    const look = await frameThenCancel(count);
-    if (openDialog()) return { ok: false, reason: 'The calibration sketch did not close' };
-    if (!look.ok) return { ok: false, reason: 'Calibration: ' + look.reason };
-    const spot = toPx(look, at);
-    if (!onCanvas(look, [spot], 40)) return { ok: false, reason: 'That point is off the canvas in the ' + view + ' view' };
+    const aimed = await aimAt(view, at);
+    if (!aimed.ok) return aimed;
+    const { look, spot } = aimed;
     if (!(await clearSelection())) return selectionFailure();
     await pressCanvas(viewport(), spot[0], spot[1]);
     await sleep(400);
@@ -934,7 +947,10 @@ function createActions(doc, win, SEL, reader) {
         await sleep(900);
       }
     }
-    return { ok: false, reason: 'No placement pick measured ' + want + ' mm from ' + plane, value: withUnits(want) };
+    // A typed value only lands while the page has keyboard focus: without it Onshape keeps the drawn
+    // value and the read-back fails (seen live in an unfocused browser pane, 2026-12-18).
+    const unfocused = doc.hasFocus && !doc.hasFocus() ? '; the page does not have keyboard focus: click it once' : '';
+    return { ok: false, reason: 'No placement pick measured ' + want + ' mm from ' + plane + unfocused, value: withUnits(want) };
   }
 
   /**
@@ -1657,8 +1673,33 @@ function createActions(doc, win, SEL, reader) {
    * flip: true to extrude the other way. For Remove and Intersect, when Onshape's preview says the tools
    * and targets do not intersect, the direction is flipped once by itself (a sketch on a plane under a
    * part cuts away from it by default); ok stays false if the notice is still there.
+   *
+   * end: 'Blind' (the default, needs depth), 'Through all', 'Up to next', 'Up to part' or 'Up to face'.
+   * upTo: the part's name for 'Up to part'; for 'Up to face', the face as sketchOnFace takes it,
+   * { view, at: [u, v] }, pressed in that view before the dialog opens. symmetric: true extrudes both
+   * ways about the sketch plane, for Blind (depth is the total) and Through all.
    */
-  async function extrude({ sketch, depth, operation, scope, flip }) {
+  async function extrude({ sketch, depth, operation, scope, flip, end = 'Blind', upTo, symmetric } = {}) {
+    if (!SEL.endTypes.includes(end)) return { ok: false, reason: 'end must be one of ' + SEL.endTypes.join(', ') };
+    if (symmetric !== undefined && typeof symmetric !== 'boolean') return { ok: false, reason: 'symmetric must be true or false' };
+    if (symmetric && end !== 'Blind' && end !== 'Through all') return { ok: false, reason: 'symmetric needs end Blind or Through all' };
+    if (symmetric && flip) return { ok: false, reason: 'A symmetric extrude has no direction to flip' };
+    if (end === 'Blind' && depth === undefined) return { ok: false, reason: 'A Blind extrude needs a depth' };
+    if (end !== 'Blind' && depth !== undefined) return { ok: false, reason: 'Only a Blind extrude takes a depth' };
+    if (end === 'Up to part' && (typeof upTo !== 'string' || !upTo.trim())) return { ok: false, reason: "Up to part needs upTo: the part's name" };
+    if (end === 'Up to face' && !(upTo && SEL.namedViews[upTo.view] && Array.isArray(upTo.at) &&
+        upTo.at.length === 2 && upTo.at.every(Number.isFinite))) {
+      return { ok: false, reason: "Up to face needs upTo: { view: 'Top' | 'Front' | 'Right', at: [u, v] }" };
+    }
+    if (end !== 'Up to part' && end !== 'Up to face' && upTo !== undefined) return { ok: false, reason: 'upTo is only for Up to part and Up to face' };
+    // The face's screen spot is measured first: calibrating opens and cancels a sketch, which would
+    // not survive inside the Extrude dialog.
+    let faceSpot = null;
+    if (end === 'Up to face') {
+      const aimed = await aimAt(upTo.view, upTo.at);
+      if (!aimed.ok) return aimed;
+      faceSpot = aimed.spot;
+    }
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = reader.partCount();
@@ -1669,7 +1710,12 @@ function createActions(doc, win, SEL, reader) {
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Extrude dialog did not open' };
     await sleep(500);
     if (operation) await chooseOption(operation);
-    await setNumber(SEL.labels.depth, depth);
+    if (end !== 'Blind') await fill(SEL.labels.endType, end);
+    let target = [];
+    if (end === 'Up to part') target = await fill(SEL.labels.upToPart, upTo);
+    if (end === 'Up to face') target = await fill(SEL.labels.upToFace, { at: faceSpot });
+    if (depth !== undefined) await setNumber(SEL.labels.depth, depth);
+    if (symmetric) await fill(SEL.labels.symmetric, true);
     const scopePicked = scope ? await pickInto(SEL.labels.mergeScope, scope) : [];
     let flipped = false;
     if (flip) {
@@ -1678,19 +1724,22 @@ function createActions(doc, win, SEL, reader) {
     }
     await sleep(1200);
     const misses = () => notices(seen).some((n) => SEL.noIntersectPattern.test(n));
-    if (!flip && (operation === 'Remove' || operation === 'Intersect') && misses()) {
+    if (!flip && !symmetric && (operation === 'Remove' || operation === 'Intersect') && misses()) {
       await flipDirection();
       flipped = true;
     }
     const notice = notices(seen);
     const missed = misses();
-    const set = checkNumber(SEL.labels.depth, depth);
+    const set = depth !== undefined ? checkNumber(SEL.labels.depth, depth) : null;
+    if (end !== 'Blind') checkControl(SEL.labels.endType, end, 'list');
+    if (symmetric) checkControl(SEL.labels.symmetric, true, 'checkbox');
+    if (target.length) checkControl(end === 'Up to part' ? SEL.labels.upToPart : SEL.labels.upToFace, target, 'selection');
     const profilePicked = checkExtrusion(sketch, operation, scopePicked);
     await confirmDialog();
     // "New" must add a part. With no operation given Onshape picks one itself (Add when the extrude
     // touches an existing part), so the part count is not checked then.
     const result = await settle(
-      before, 'Extrude', { depth: set, profilePicked, scopePicked, flipped, notice },
+      before, 'Extrude', { depth: set, end, upTo: target, symmetric: !!symmetric, profilePicked, scopePicked, flipped, notice },
       operation === 'New' ? (b, a) => a > b : null, partsBefore,
     );
     if (missed) result.ok = false;

@@ -151,6 +151,12 @@ var GD_SELECTORS = {
   // Field labels in feature dialogs, exactly as shown (seen 1.224.1000707)
   labels: {
     depth: 'Depth',
+    // Extrude end (read live 2026-12-18): End type is a drop-down; Symmetric a checkbox for Blind and
+    // Through all; each "Up to" type adds its own selection field.
+    endType: 'End type',
+    symmetric: 'Symmetric',
+    upToPart: 'Up to surface or part',
+    upToFace: 'Up to face',
     mergeScope: 'Merge scope',
     revolveAxis: 'Revolve axis',
     entitiesToMirror: 'Entities to mirror',
@@ -209,6 +215,7 @@ var GD_SELECTORS = {
   },
 
   operations: { newSolid: 'New', remove: 'Remove' },
+  endTypes: ['Blind', 'Up to next', 'Up to face', 'Up to part', 'Through all'],
   volumeMm3: /^\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*mm(?:\u00b3|3)\s*$/,
 
   // Default geometry names

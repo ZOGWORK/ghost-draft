@@ -67,6 +67,10 @@ const hole = await G.closeSketch();
 await G.extrude({ sketch: hole.made[0], depth: 3, operation: 'Remove', scope: 'Part 1' });
 ```
 
+Use as few features as the part allows: put every hole of the same depth in one sketch and cut them
+with one `extrude`, and cut holes `end: 'Through all'` rather than to a guessed depth. A body that is
+symmetric about a default plane is one `symmetric: true` extrude, not two.
+
 A sketch above or beside the model goes on a named offset plane:
 `await G.offsetPlane({ name: 'Roof line', from: 'Top', offset: 40 })`, then `newSketch('Roof line')`.
 
@@ -119,7 +123,7 @@ part count changed the way the operation should.
 | `constrain(name, picks)` | `name` from `SEL.constraints` (Coincident, Concentric, Parallel, Tangent, Horizontal, Vertical, Perpendicular, Equal, Midpoint, Normal, Pierce, Symmetric, Fix, Curvature). `picks`: viewport points `[dx, dy]` on the geometry, or row names such as `'Origin'`. Returns `{ ok, state }`; an unsolvable result is undone. |
 | `sketchState()` | `'defined'`, `'underdefined'` or `'error: …'` for the open sketch. |
 | `closeSketch()` | Confirms the sketch; `made[0]` is its name. |
-| `extrude({ sketch, depth, operation, scope, flip })` | `operation`: New, Add, Remove, Intersect. `scope`: part(s) a Remove/Add/Intersect acts on. Flips by itself when Onshape says the cut misses. |
+| `extrude({ sketch, depth, operation, scope, flip, end, upTo, symmetric })` | `operation`: New, Add, Remove, Intersect. `scope`: part(s) a Remove/Add/Intersect acts on. Flips by itself when Onshape says the cut misses. `end`: `'Blind'` (default, needs `depth`), `'Through all'`, `'Up to next'`, `'Up to part'` (`upTo: 'Part 3'`) or `'Up to face'` (`upTo: { view: 'Top', at: [u, v] }`, the face as `sketchOnFace` takes it). `symmetric: true` for Blind (depth is the total) or Through all. |
 | `revolve({ sketch, axisAt, axisLabel, operation })` | Pick a line at a viewport offset. Optional `axisLabel` requires the exact observed selection text. For a separate solid use `operation: 'New'` to require exactly one additional part. New checks unverified live. |
 | `fillet({ edgesAt, radius })` | `edgesAt`: viewport points on the edges. |
 | `shell({ parts, thickness })`, `shell({ faceAt, thickness })` | Hollow whole parts, or remove the face under a viewport point (open shell). |

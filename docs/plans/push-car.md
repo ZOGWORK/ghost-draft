@@ -31,12 +31,16 @@ In build order. Each item is verified live before the next one starts.
    to one another: the car's silhouette. Read back that the sketch is fully defined and that it
    makes one region.
 3. **Done in 0.20.0.** **Sketch on a face** of the part, and on named offset planes.
-4. **Extrude end types and targets.** Symmetric, Through all, and Up to face. Add or Remove into a
+4. **Done in 0.21.0.** **Extrude end types and targets.** Symmetric, Through all, and Up to face. Add or Remove into a
    named part's merge scope.
-5. **One fillet for many edges.** Several edge picks into one Fillet feature, with picks
+5. **Complex sketches, few features** (asked for 2026-12-17). Several closed shapes in one sketch
+   (an outline with its holes, a row of slots) so one feature makes them all; construction lines,
+   sketch mirror and sketch fillets; and an extrude that picks several regions of one sketch. Parts
+   are recreated with as few features as the shape allows.
+6. **One fillet for many edges.** Several edge picks into one Fillet feature, with picks
    calculated from model mm through a calibration read from the page (known sketch points), not
    guessed from screenshots. Each pick is checked by its selection label before OK.
-6. **Assembly.** Insert parts, then mate by connector name, then read back the mates and their
+7. **Assembly.** Insert parts, then mate by connector name, then read back the mates and their
    error state.
 
 Then the car: a `buildCar()` plan that uses only the features above.
