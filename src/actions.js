@@ -731,6 +731,27 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
+   * Diameter in mm of the circle whose edge is under a viewport press, from Onshape's readout
+   * ("Diameter:8.000mm"). null when the press did not select one circle.
+   */
+  async function diameterAt(vp, x, y) {
+    const readout = () => reader.text(doc.querySelector(SEL.selectionReadout));
+    await pressCanvas(vp, x, y);
+    const text = await waitFor(() => (SEL.diameterReadout.test(readout()) ? readout() : null), 2500);
+    // As in pointAt: Escape first, a second press where Escape leaves the circle selected (seen live:
+    // a circle left selected blocked the next extrude's selection check).
+    key('Escape');
+    if (!(await waitFor(() => !readout(), 1000))) {
+      await sleep(400);
+      await pressCanvas(vp, x, y);
+      await waitFor(() => !readout(), 1000);
+    }
+    await sleep(200);
+    const m = text && SEL.diameterReadout.exec(text);
+    return m ? Number(m[1]) : null;
+  }
+
+  /**
    * pointAt, nudged a few px when the exact spot reads nothing: a constraint icon or a dimension's
    * witness line can sit on a point and take the press (seen live: a tangency icon over an arc's end at
    * 3 px/mm). The readout gives the selected point's exact coordinates, so callers that compare them
@@ -1035,6 +1056,19 @@ function createActions(doc, win, SEL, reader) {
    * size the circle by a constraint such as Equal or Tangent instead). anchor: 'origin' makes the centre
    * coincident with the Origin (applied last).
    */
+  // Press the edge at 45 degrees and drop the label a fixed 40 px further out: a label placed close to
+  // a small circle lands back on it and the value box never opens.
+  async function circleDiameter(vp, x, y, radiusPx, diameter) {
+    const k = radiusPx * Math.SQRT1_2;
+    const out = (radiusPx + 40) * Math.SQRT1_2;
+    let d = null;
+    for (const [sx, sy] of [[1, -1], [-1, -1], [-1, 1], [1, 1]]) {
+      d = await dimension(vp, [x + sx * k, y + sy * k], [x + sx * out, y + sy * out], withUnits(diameter));
+      if (d.ok) break;
+    }
+    return d;
+  }
+
   async function drawCircle({ diameter, at = [0, 0], radiusPx = 60, anchor, center }) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     if (center) return placedCircle({ diameter, center });
@@ -1048,18 +1082,7 @@ function createActions(doc, win, SEL, reader) {
     key('Escape');
     await sleep(300);
     const dims = [];
-    if (diameter !== undefined) {
-      // Press the edge at 45 degrees and drop the label a fixed 40 px further out: a label placed close to
-      // a small circle lands back on it and the value box never opens.
-      const k = radiusPx * Math.SQRT1_2;
-      const out = (radiusPx + 40) * Math.SQRT1_2;
-      let d = null;
-      for (const [sx, sy] of [[1, -1], [-1, -1], [-1, 1], [1, 1]]) {
-        d = await dimension(vp, [x + sx * k, y + sy * k], [x + sx * out, y + sy * out], withUnits(diameter));
-        if (d.ok) break;
-      }
-      dims.push(d);
-    }
+    if (diameter !== undefined) dims.push(await circleDiameter(vp, x, y, radiusPx, diameter));
     key('Escape');
     await sleep(300);
     const anchored = anchor === 'origin' ? await constrain('Coincident', [[x, y], SEL.origin]) : null;
@@ -1090,11 +1113,11 @@ function createActions(doc, win, SEL, reader) {
    * height plus one horizontal and one vertical dimension from the Origin. It is drawn where it belongs
    * at the measured view scale, so typing the sizes barely moves it, and its corner is read back.
    */
-  async function placedRectangle({ width, height, center }) {
+  async function placedRectangle({ width, height, center }, measured) {
     if (!finiteMm(width, height, ...[].concat(center)) || center.length !== 2 || !(width > 0 && height > 0)) {
       return { ok: false, reason: 'center needs [u, v] and numeric width and height in mm' };
     }
-    const frame = await sketchFrame();
+    const frame = measured || (await sketchFrame());
     if (!frame.ok) return frame;
     const [cu, cv] = center;
     const lo = [cu - width / 2, cv - height / 2];
@@ -1127,11 +1150,16 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /** A circle centred at center: [u, v] mm, fully defined by its diameter and its position from the Origin. */
-  async function placedCircle({ diameter, center }) {
+  /**
+   * equalTo: the centre of an earlier circle of the same diameter in this sketch. The new circle then
+   * gets an Equal constraint to it instead of its own diameter, as a CAD user would (one size to edit
+   * for a row of holes); if Equal does not take, the diameter is typed after all.
+   */
+  async function placedCircle({ diameter, center, equalTo }, measured) {
     if (!finiteMm(diameter, ...[].concat(center)) || center.length !== 2 || !(diameter > 0)) {
       return { ok: false, reason: 'center needs [u, v] and a numeric diameter in mm' };
     }
-    const frame = await sketchFrame();
+    const frame = measured || (await sketchFrame());
     if (!frame.ok) return frame;
     const c = toPx(frame, center);
     const radiusPx = (diameter / 2) * frame.pxPerMm;
@@ -1139,8 +1167,29 @@ function createActions(doc, win, SEL, reader) {
     if (!onCanvas(frame, [[c[0] - radiusPx, c[1] - radiusPx], [c[0] + radiusPx, c[1] + radiusPx], frame.origin])) {
       return { ok: false, reason: 'Shape or Origin off screen: zoom out', frame };
     }
-    const drawn = await drawCircle({ diameter, at: c, radiusPx });
-    if (!drawn.ok) return Object.assign(drawn, { frame });
+    let drawn;
+    let equal = null;
+    if (equalTo) {
+      drawn = await drawCircle({ at: c, radiusPx });
+      if (!drawn.ok) return Object.assign(drawn, { frame });
+      // Both circles pressed at their lowest point, clear of the diameter label (45 degrees out) and of
+      // the placement labels (above and beside).
+      const t = toPx(frame, equalTo);
+      equal = await constrain('Equal', [[c[0], c[1] + radiusPx], [t[0], t[1] + radiusPx]]);
+      const vp = viewport();
+      // Equal can pair the circle with the wrong curve and still leave a solvable sketch (seen live: a
+      // hole came out 10 mm for 8): the size read back decides, and a wrong one is undone.
+      const got = equal.ok ? await diameterAt(vp, c[0], c[1] + radiusPx) : null;
+      if (equal.ok && (got === null || Math.abs(got - diameter) > 1e-3)) {
+        await activate(SEL.tools.undo);
+        await sleep(900);
+        equal = Object.assign(equal, { ok: false, undone: true, read: got });
+      }
+      if (!equal.ok) drawn.dimensions = [await circleDiameter(vp, c[0], c[1], radiusPx, diameter)];
+    } else {
+      drawn = await drawCircle({ diameter, at: c, radiusPx });
+      if (!drawn.ok) return Object.assign(drawn, { frame });
+    }
     const placed = [];
     const [cu, cv] = center;
     if (cu === 0 && cv === 0) {
@@ -1153,10 +1202,13 @@ function createActions(doc, win, SEL, reader) {
       placed.push(await placeFrom(frame, c, [beside, (c[1] + frame.origin[1]) / 2], cv, 1, landedAt(frame, center, 1)));
     }
     const centre = await checkPoint(frame, center);
+    // The size is read back like the centre: a typed diameter or an Equal can both miss.
+    const size = await diameterAt(viewport(), c[0], c[1] + radiusPx);
     const state = await sketchState();
     return {
-      ok: placed.every((d) => d && d.ok) && centre.ok && state === 'defined',
-      dimensions: drawn.dimensions, placed, centre, state, pxPerMm: frame.pxPerMm,
+      ok: placed.every((d) => d && d.ok) && centre.ok && state === 'defined' &&
+        (drawn.dimensions || []).every((d) => d && d.ok) && size !== null && Math.abs(size - diameter) <= 1e-3,
+      dimensions: drawn.dimensions, equal, placed, centre, diameter: size, state, pxPerMm: frame.pxPerMm,
     };
   }
 
@@ -1312,11 +1364,11 @@ function createActions(doc, win, SEL, reader) {
    * dimension that Onshape finds redundant (the sketch turns over-defined) is undone and skipped. Every
    * vertex is read back from Onshape, and the sketch must end fully defined.
    */
-  async function drawProfile(options) {
+  async function drawProfile(options, measured) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     const plan = planProfile(options);
     if (!plan.ok) return plan;
-    const frame = await sketchFrame();
+    const frame = measured || (await sketchFrame());
     if (!frame.ok) return frame;
     const vp = viewport();
     const px = (uv) => toPx(frame, uv);
@@ -1439,6 +1491,89 @@ function createActions(doc, win, SEL, reader) {
   }
 
   const profile = (options) => iconsHidden(() => drawProfile(options));
+
+  const SHAPE_KINDS = ['rectangle', 'circle', 'profile'];
+
+  /**
+   * The profile of a rectangle with rounded corners: four lines joined by quarter-round tangent arcs,
+   * drawn and fully defined by profile(). Onshape's own Sketch fillet tool fillets a pressed corner at
+   * its last-used radius and opens no value box (seen live), so the corners are drawn, not filleted.
+   */
+  function roundedRectangle({ width, height, center, cornerRadius: r }) {
+    const [cu, cv] = center;
+    const x0 = cu - width / 2;
+    const x1 = cu + width / 2;
+    const y0 = cv - height / 2;
+    const y1 = cv + height / 2;
+    return {
+      points: [
+        [x0 + r, y0], [x1 - r, y0], { to: [x1, y0 + r], arc: 'tangent' }, [x1, y1 - r],
+        { to: [x1 - r, y1], arc: 'tangent' }, [x0 + r, y1], { to: [x0, y1 - r], arc: 'tangent' }, [x0, y0 + r],
+      ],
+      close: 'tangent',
+    };
+  }
+
+  function roundedOk({ width, height, center, cornerRadius }) {
+    return finiteMm(width, height, cornerRadius, ...[].concat(center)) && [].concat(center).length === 2 &&
+      cornerRadius > 0 && width > 2 * cornerRadius && height > 2 * cornerRadius;
+  }
+
+  /**
+   * Several shapes in the open sketch, drawn the way one sketch feeds one feature: a plate outline and
+   * its holes, a row of slots. The view is measured once for all of them. Each item is one of
+   *   { rectangle: { width, height, center, cornerRadius } }, { circle: { diameter, center } },
+   *   { profile: { points, close } }
+   * cornerRadius rounds all four corners (drawn as one profile of lines and tangent arcs).
+   * A circle with the same diameter as an earlier one gets an Equal constraint to it instead of its own
+   * diameter. Drawing stops at the first shape that fails; ok needs every shape drawn, placed and read
+   * back, and the sketch fully defined.
+   */
+  async function drawShapes(list) {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    if (!Array.isArray(list) || !list.length) return { ok: false, reason: 'Expected a list of shapes' };
+    for (const [i, item] of list.entries()) {
+      const kinds = item && typeof item === 'object' ? Object.keys(item) : [];
+      if (kinds.length !== 1 || !SHAPE_KINDS.includes(kinds[0]) || !item[kinds[0]] || typeof item[kinds[0]] !== 'object') {
+        return { ok: false, reason: 'Shape ' + i + ' must be one of { rectangle }, { circle }, { profile }' };
+      }
+      if (kinds[0] === 'profile') {
+        const plan = planProfile(item.profile);
+        if (!plan.ok) return { ok: false, reason: 'Shape ' + i + ': ' + plan.reason };
+      }
+      if (kinds[0] === 'rectangle' && item.rectangle.cornerRadius !== undefined && !roundedOk(item.rectangle)) {
+        return { ok: false, reason: 'Shape ' + i + ': cornerRadius must be positive and under half of width and height' };
+      }
+    }
+    const frame = await sketchFrame();
+    if (!frame.ok) return frame;
+    const done = [];
+    const circles = [];
+    for (const item of list) {
+      const [kind] = Object.keys(item);
+      const options = item[kind];
+      let r;
+      if (kind === 'rectangle') {
+        r = options.cornerRadius !== undefined ? await drawProfile(roundedRectangle(options), frame)
+          : await placedRectangle(options, frame);
+      }
+      if (kind === 'profile') r = await drawProfile(options, frame);
+      if (kind === 'circle') {
+        const twin = circles.find((c) => c.diameter === options.diameter);
+        r = await placedCircle({ diameter: options.diameter, center: options.center, equalTo: twin && twin.center }, frame);
+        if (r.ok && !twin) circles.push({ diameter: options.diameter, center: options.center });
+      }
+      done.push({ kind, ok: !!r.ok, reason: r.reason, state: r.state, equal: r.equal ? !!r.equal.ok : undefined });
+      if (!r.ok) break;
+    }
+    const state = await sketchState();
+    return {
+      ok: done.length === list.length && done.every((d) => d.ok) && state === 'defined',
+      shapes: done, state, pxPerMm: frame.pxPerMm,
+    };
+  }
+
+  const shapes = (list) => iconsHidden(() => drawShapes(list));
 
   /**
    * Accept the open sketch and check its row: it must be there without an error. Works for a sketch
@@ -2415,7 +2550,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: standalone(newSketch), sketchOnFace: standalone(sketchOnFace), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle,
     closeSketch: inDialog(closeSketch),
     extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
     split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true),

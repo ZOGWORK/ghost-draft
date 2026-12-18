@@ -905,3 +905,28 @@ describe('extrude end types (0.21.0)', () => {
     expect(gd.openDialog()).toBeFalsy();
   });
 });
+
+describe('shapes in one sketch (0.22.0)', () => {
+  it('works out a rounded rectangle as a closed profile with the right area', () => {
+    const { gd } = setup();
+    const plan = gd.planProfile(gd.roundedRectangle({ width: 40, height: 24, center: [50, 60], cornerRadius: 5 }));
+    expect(plan.ok).toBe(true);
+    // 40 x 24 less the four corner squares that the quarter rounds leave out: (4 - pi) r^2.
+    expect(plan.area).toBeCloseTo(960 - (4 - Math.PI) * 25, 9);
+    expect(plan.segments.filter((s) => s.kind === 'tangent').map((s) => s.radius)).toEqual([5, 5, 5, 5]);
+  });
+
+  it('refuses shapes it cannot draw before touching the page', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+    expect((await gd.shapes([])).reason).toMatch(/list of shapes/);
+    expect((await gd.shapes([{ square: { width: 5 } }])).reason).toMatch(/Shape 0 must be/);
+    expect((await gd.shapes([{ circle: { diameter: 5, center: [0, 0] }, rectangle: {} }])).reason).toMatch(/Shape 0 must be/);
+    expect((await gd.shapes([{ rectangle: { width: 10, height: 6, center: [0, 0], cornerRadius: 3 } }])).reason).toMatch(/cornerRadius/);
+    expect((await gd.shapes([{ profile: { points: [[0, 0], [1, 0]] } }])).reason).toMatch(/Shape 0: .*at least 3/);
+  });
+
+  it('needs an open sketch', async () => {
+    const { gd } = setup();
+    expect((await gd.shapes([{ circle: { diameter: 5, center: [0, 0] } }])).reason).toMatch(/Open a sketch/);
+  });
+});

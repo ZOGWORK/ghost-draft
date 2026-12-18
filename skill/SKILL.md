@@ -60,6 +60,21 @@ const m = await G.massProperties(plate);
 A feature on a face is sketched on that face, not on a default plane and moved. A hole in the top of
 a plate seen from above:
 
+A plate with rounded corners and its holes is one sketch and one extrude:
+
+```js
+await G.newSketch('Top');
+await G.shapes([
+  { rectangle: { width: 60, height: 40, center: [0, 0], cornerRadius: 5 } },
+  { circle: { diameter: 6, center: [-22, -12] } },   // typed
+  { circle: { diameter: 6, center: [22, -12] } },    // Equal to the first
+  { circle: { diameter: 6, center: [-22, 12] } },
+  { circle: { diameter: 6, center: [22, 12] } },
+]);
+const plate = await G.closeSketch();
+await G.extrude({ sketch: plate.made[0], depth: 4, operation: 'New' });
+```
+
 ```js
 await G.sketchOnFace({ view: 'Top', at: [40, 30] });     // offset: the face's Z
 await G.circle({ diameter: 8, center: [30, 30] });
@@ -116,6 +131,8 @@ part count changed the way the operation should.
 | `rectangle({ width, height, at, size, anchor })` | Older form: corner rectangle at screen px. `anchor: 'origin'` pins the bottom-left corner to the Origin. |
 | `circle({ diameter, at, radiusPx, anchor })` | Older form: centre-point circle at screen px; leave `diameter` out to size it with a constraint. |
 | `profile({ points, close })` | Closed profile of lines and tangent arcs at mm points: `[u, v]` is a line to that point, `{ to: [u, v], arc: 'tangent' }` an arc leaving the previous segment smoothly; `close: 'tangent'` closes with an arc. Drawn as one chain, level and upright lines get Horizontal and Vertical, every other freedom a dimension from a default plane. ok only when the sketch is fully defined and every corner reads back exactly. Returns the enclosed `area` in mm². |
+| `shapes([...])` | Several shapes in the open sketch, the view measured once: `{ rectangle: { width, height, center, cornerRadius } }`, `{ circle: { diameter, center } }`, `{ profile: { points, close } }`. A circle the same size as an earlier one gets Equal instead of its own diameter; every circle's diameter is read back. `cornerRadius` rounds a rectangle's corners (drawn as a profile). ok only when every shape is placed and read back and the sketch is fully defined. |
+| `roundedRectangle({ width, height, center, cornerRadius })` | The profile `shapes` draws for a rounded rectangle, for `planProfile` to check first. |
 | `planProfile({ points, close })` | The same profile worked out without drawing: arc centres and radii, the area, or the reason it cannot be drawn. |
 | `sketchFrame()` | The open sketch's measured view: Origin on screen and px per mm, from a throwaway line read back and undone. |
 | `mateConnector({ name, at: [x, y, z], rotate: { axis, deg }, owner })` | Named mate connector at typed offsets from the Origin, for mating by name in an assembly. |
