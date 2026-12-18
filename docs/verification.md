@@ -16,6 +16,29 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Several shapes in one sketch (0.22.0)
+
+**Verified live 2026-12-18** in the "Ghost Draft" Part Studio, browser pane at 1600 × 1000 emulated
+(about 5.7 px/mm). Each sketch was one feature, extruded once (New).
+
+| Sketch | Result | Volume |
+| --- | --- | --- |
+| Top: 60 × 40 rectangle and four Ø10 holes (separate calls, before `shapes`) | defined, 10 placements | 10429.20367 mm³ = 60·40·5 − 4·π·5²·5 |
+| Front: `shapes` 50 × 20 rectangle and three Ø8 holes | defined; holes 2 and 3 Equal to hole 1, each read Ø8 | 3396.81421 mm³ = 50·20·4 − 3·π·4²·4 |
+| Right: `shapes` 40 × 24 rectangle with R5 corners and two Ø6 holes | defined; hole 2 Equal | 2645.97345 mm³ = (960 − (4 − π)·25 − 2·π·9)·3 |
+
+What the live runs taught:
+
+- An Equal constraint reported ok and left a solvable, fully defined sketch, yet one hole came out
+  Ø10 for Ø8 (Part 14, 4083.71687 mm³ where 4196.814 was due). Circles are now read back by their
+  "Diameter" readout, and a wrong Equal is undone.
+- Onshape's Sketch fillet fillets a pressed corner at its last-used radius (R5 here) and opens no
+  value box, so rounded corners are drawn as a profile instead.
+- Escape does not deselect a circle outside a sketch: one left selected blocked the next extrude's
+  selection check. Reads now press again when Escape leaves the readout up.
+- A sketch drawn exactly over an existing part's outline picks the part's vertices instead of its own.
+- Drawing is slow: about 3 to 5 minutes for a sketch of four or five shapes, mostly placement presses.
+
 ## Extrude end types (0.21.0)
 
 **Verified live 2026-12-18** in the "Ghost Draft" Part Studio, in the app's browser pane at a
@@ -233,6 +256,7 @@ driving the page with synthetic events from the injected script. Volumes come fr
 | `sketchOnFace({ view, at })` | verified | Faces seen from Top (z 5, z 25) and Front (y −5); a press on empty space refused |
 | `offsetPlane({ name, from, offset, flip })` | verified | From Top, Front and Right, both directions, each read back from a sketch on it |
 | `extrude` `end` / `upTo` / `symmetric` | verified | Through all, symmetric Blind, Up to part and Up to face, each checked by volume |
+| `shapes([...])` | verified | Rectangle, rounded rectangle and Equal holes, each sketch extruded once and checked by volume |
 | `rectangle({ width, height })` | verified | 40 x 20 on Front: extruded 10 mm, volume 7999.999 mm³ (8000 expected) |
 | `rectangle({ ..., anchor: 'origin' })` | verified on Top, **not reliable on Right** | Top: 30 x 20 came out fully defined (no underdefined overlay). Right, in a 38-feature tree, the anchor did not take in three runs (see lessons) |
 | `circle({ diameter })` | verified | Ø30 on Top extruded 15 mm: 10602.875 mm³ exact |

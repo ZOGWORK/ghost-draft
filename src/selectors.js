@@ -101,6 +101,8 @@ var GD_SELECTORS = {
   unusableEntitiesPattern: /could not be used|must involve something from the sketch/i,
   // Bottom-right readout for the current selection: "Point:0.000mm19.060mm-24.919mm" for one point
   selectionReadout: '.primary-measurements',
+  // A selected circle's readout (read live 2026-12-18): "Diameter:8.000mm"
+  diameterReadout: /^Diameter:\s*(-?[\d.]+)\s*mm/,
 
   // Sketch tool names exactly as their tooltips say, without the shortcut
   sketchTools: {

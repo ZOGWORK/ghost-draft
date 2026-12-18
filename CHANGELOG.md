@@ -2,6 +2,16 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.22.0
+
+- `shapes([...])` draws several rectangles, circles and profiles into the open sketch with the view
+  measured once, so a part's outline and its holes are one sketch for one feature. A circle the same
+  size as an earlier one is made Equal to it rather than given its own diameter. A rectangle with
+  `cornerRadius` is drawn as a profile of lines and quarter-round tangent arcs.
+- Every placed circle's diameter is read back from Onshape's selection readout. An Equal that leaves
+  the wrong size is undone and the diameter typed instead.
+- `roundedRectangle()` gives that profile for `planProfile` to check.
+
 ## 0.21.0
 
 - `extrude` takes `end`: Blind (the default), Through all, Up to next, Up to part (`upTo: 'Part 3'`)
