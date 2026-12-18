@@ -923,6 +923,11 @@ describe('shapes in one sketch (0.22.0)', () => {
     expect((await gd.shapes([{ circle: { diameter: 5, center: [0, 0] }, rectangle: {} }])).reason).toMatch(/Shape 0 must be/);
     expect((await gd.shapes([{ rectangle: { width: 10, height: 6, center: [0, 0], cornerRadius: 3 } }])).reason).toMatch(/cornerRadius/);
     expect((await gd.shapes([{ profile: { points: [[0, 0], [1, 0]] } }])).reason).toMatch(/Shape 0: .*at least 3/);
+    // A bad shape late in the list is refused before the first one is drawn (Loopy review).
+    const good = { rectangle: { width: 20, height: 10, center: [0, 0] } };
+    expect((await gd.shapes([good, { circle: { diameter: -2, center: [0, 0] } }])).reason).toMatch(/Shape 1: a circle needs/);
+    expect((await gd.shapes([good, { circle: { diameter: 4, center: [0] } }])).reason).toMatch(/Shape 1: a circle needs/);
+    expect((await gd.shapes([good, { rectangle: { width: 0, height: 5, center: [0, 0] } }])).reason).toMatch(/Shape 1: a rectangle needs/);
   });
 
   it('needs an open sketch', async () => {

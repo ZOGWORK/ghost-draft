@@ -1541,7 +1541,17 @@ function createActions(doc, win, SEL, reader) {
         const plan = planProfile(item.profile);
         if (!plan.ok) return { ok: false, reason: 'Shape ' + i + ': ' + plan.reason };
       }
-      if (kinds[0] === 'rectangle' && item.rectangle.cornerRadius !== undefined && !roundedOk(item.rectangle)) {
+      // Every shape is checked before any is drawn, so a bad one later in the list cannot leave the
+      // sketch half drawn.
+      const o = item[kinds[0]];
+      const at = Array.isArray(o.center) && o.center.length === 2 ? o.center : null;
+      if (kinds[0] === 'circle' && !(at && finiteMm(o.diameter, ...at) && o.diameter > 0)) {
+        return { ok: false, reason: 'Shape ' + i + ': a circle needs diameter > 0 and center: [u, v] in mm' };
+      }
+      if (kinds[0] === 'rectangle' && !(at && finiteMm(o.width, o.height, ...at) && o.width > 0 && o.height > 0)) {
+        return { ok: false, reason: 'Shape ' + i + ': a rectangle needs width and height > 0 and center: [u, v] in mm' };
+      }
+      if (kinds[0] === 'rectangle' && o.cornerRadius !== undefined && !roundedOk(o)) {
         return { ok: false, reason: 'Shape ' + i + ': cornerRadius must be positive and under half of width and height' };
       }
     }
