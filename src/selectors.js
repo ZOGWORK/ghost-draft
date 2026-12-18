@@ -93,6 +93,8 @@ var GD_SELECTORS = {
   // Feature dialog extras (seen 1.224.1000707): the direction arrow beside the end type, and the info
   // bubble Onshape shows while previewing, e.g. "Selected tools and targets do not intersect."
   flipDirectionIcon: '#svg-icon-flip-direction',
+  // The Plane dialog's "Opposite direction" arrow beside Offset distance (read live)
+  oppositeDirectionIcon: '#svg-icon-flip-direction-opposite',
   noticeMessage: '.osx-bubble-message',
   noIntersectPattern: /do not intersect/i,
   // Both seen live when Onshape refuses constraint picks.
@@ -122,6 +124,8 @@ var GD_SELECTORS = {
   iconButton: '[class*="button"]',
   // An open sketch's dialog text starts with its name: "Sketch 3 Sketch plane Top plane ×..."
   sketchDialogPattern: /^(.*?)\s*Sketch plane/,
+  // The sketch dialog once a part's face is its plane
+  sketchOnFacePattern: /Sketch plane\s*Face of /,
 
   // Toolbar tools by tooltip name
   tools: {
@@ -135,6 +139,7 @@ var GD_SELECTORS = {
     fillet: 'Fillet',
     shell: 'Shell',
     mateConnector: 'Mate connector',
+    plane: 'Plane',
   },
 
   // Candidate whole-sketch labels for solid extrusion. Synthetic fixtures only.
@@ -166,6 +171,9 @@ var GD_SELECTORS = {
     translationSuffix: ' translation',
     rotationAxis: 'Rotation axis',
     rotationAngle: 'Rotation angle',
+    // Plane dialog (read live: Entities, Offset distance, Flip normal)
+    planeEntities: 'Entities',
+    offsetDistance: 'Offset distance',
   },
 
   // Field controls inside a dialog row (seen 1.224.1000707): a row of buttons (New / Add / Remove) is an

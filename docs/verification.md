@@ -16,6 +16,34 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Sketches on faces and offset planes (0.20.0)
+
+**Verified live 2026-12-17** in the "Ghost Draft" Part Studio.
+
+| Call | Result | Read back |
+| --- | --- | --- |
+| `sketchOnFace({ view: 'Top', at: [40, 30] })` on Part 6 (5 mm slot) | "Sketch plane Face of Extrude 3" | offset 5 |
+| then `circle({ diameter: 8, center: [30, 30] })`, Remove 3 mm into Part 6 | defined, centre read (30, 30) | Part 6 4785.39764 → 4634.60119 mm³, exactly π·4²·3 less |
+| `sketchOnFace({ view: 'Front', at: [50, 25] })` on Part 7 | "Face of Extrude 4" | offset −5 |
+| `sketchOnFace({ view: 'Top', at: [-40, -30] })` on Part 9 | "Face of Extrude 7" | offset 25 |
+| `sketchOnFace({ view: 'Top', at: [-95, 55] })`, empty space | refused: "The press did not pick a face" | no sketch or dialog left, feature count unchanged |
+| `offsetPlane({ name: 'GD Roof', from: 'Top', offset: 20 })` | plane renamed | Z 20; a 20 × 10 rectangle on it, extruded 5 mm: Part 9, 1000.00028 mm³ |
+| `offsetPlane` from Front 15 / Front 15 flipped | renamed | Y −15 / Y +15 |
+| `offsetPlane` from Right 10 / Right 25 flipped | renamed | X 10 / X −25 |
+| Top 35 flipped | renamed | Z −35 |
+
+What the live runs taught:
+
+- The Plane dialog's Flip normal turns the plane's normal but leaves it where it is: Front 15 with
+  Flip normal still read Y −15. The Opposite direction arrow beside the distance moves it.
+- A cancelled sketch stays in the feature count for a moment. The next plane's "one more feature"
+  check then started one too high and missed its own plane, so throwaway sketches now wait for the
+  count to drop back.
+- Twice the page stopped responding for over a minute during a run and had to be reloaded. A Plane
+  dialog open at that moment was kept by Onshape without its reference ("Offset plane requires a
+  plane..."); it was finished by editing it, not deleted.
+- The feature list once missed rows that were there ("Top", a just-renamed plane) on a single pass.
+
 ## Profiles of lines and tangent arcs (0.19.0)
 
 **Verified live 2026-12-17** in the "Ghost Draft" Part Studio, at about 3 px/mm in a small window.
@@ -179,6 +207,8 @@ driving the page with synthetic events from the injected script. Volumes come fr
 | Action | Status | Evidence |
 | --- | --- | --- |
 | `newSketch(plane)` | verified | Sketches on Top, Front and Right; the dialog's "Sketch plane" was checked each time |
+| `sketchOnFace({ view, at })` | verified | Faces seen from Top (z 5, z 25) and Front (y −5); a press on empty space refused |
+| `offsetPlane({ name, from, offset, flip })` | verified | From Top, Front and Right, both directions, each read back from a sketch on it |
 | `rectangle({ width, height })` | verified | 40 x 20 on Front: extruded 10 mm, volume 7999.999 mm³ (8000 expected) |
 | `rectangle({ ..., anchor: 'origin' })` | verified on Top, **not reliable on Right** | Top: 30 x 20 came out fully defined (no underdefined overlay). Right, in a 38-feature tree, the anchor did not take in three runs (see lessons) |
 | `circle({ diameter })` | verified | Ø30 on Top extruded 15 mm: 10602.875 mm³ exact |

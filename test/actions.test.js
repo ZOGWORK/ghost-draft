@@ -821,3 +821,70 @@ describe('planProfile', () => {
     expect((await g.profile({ points: [[0, 0], [10, 0], [0, 10]] })).reason).toMatch(/Open a sketch/);
   });
 });
+
+describe('sketch on faces and offset planes (0.20.0)', () => {
+  it('refuses an offset plane it cannot make before opening any dialog', async () => {
+    const { gd } = setup();
+    expect((await gd.offsetPlane({ from: 'Top', offset: 10 })).reason).toMatch(/plane name/);
+    expect((await gd.offsetPlane({ name: 'Roof', offset: 10 })).reason).toMatch(/from/);
+    expect((await gd.offsetPlane({ name: 'Roof', from: 'Top', offset: -5 })).reason).toMatch(/positive offset/);
+    expect((await gd.offsetPlane({ name: 'Roof', from: 'Top', offset: 5, flip: 'yes' })).reason).toMatch(/flip/);
+    expect(gd.openDialog()).toBeFalsy();
+  });
+
+  it('refuses a face sketch without a named view or a point in mm', async () => {
+    const { gd } = setup();
+    expect((await gd.sketchOnFace({ view: 'Iso', at: [0, 0] })).reason).toMatch(/view must be/);
+    expect((await gd.sketchOnFace({ view: 'Top', at: [0] })).reason).toMatch(/at: \[u, v\]/);
+    expect((await gd.sketchOnFace({ view: 'Top', at: [0, NaN] })).reason).toMatch(/at: \[u, v\]/);
+  });
+
+  it('refuses a sketch view that is not a default plane', async () => {
+    const { gd } = setup();
+    expect((await gd.newSketch('Roof', { view: 'Iso' })).reason).toMatch(/view must be/);
+    expect((await gd.newSketch('')).reason).toMatch(/plane name/);
+  });
+
+  it('cancels the calibration sketch when reading the view throws (Loopy review)', async () => {
+    // No canvas: sketchFrame throws "No 3D viewport found" inside the throwaway sketch.
+    const { doc, window, gd } = setup('<div class="tool" data-bs-original-title="Create new sketch"></div>');
+    window.setTimeout = (fn) => fn();
+    for (const c of doc.querySelectorAll('canvas')) c.remove();
+    doc.querySelector('[data-bs-original-title="Create new sketch"]').addEventListener('click', () => {
+      const d = doc.createElement('div');
+      d.className = 'feature-dialog';
+      d.innerHTML = 'Sketch 1 Sketch plane Top plane <button class="ns-dialog-button-cancel">Cancel</button>';
+      d.querySelector('button').addEventListener('click', () => d.remove());
+      doc.body.appendChild(d);
+    });
+    const result = await gd.sketchOnFace({ view: 'Top', at: [10, 10] });
+    expect(result).toMatchObject({ ok: false, reason: expect.stringMatching(/viewport/) });
+    expect(gd.openDialog()).toBeFalsy();
+  }, 20000);
+
+  it('cancelSketch waits until the cancelled sketch leaves the feature count (Loopy review)', async () => {
+    const page = '<div class="feature-dialog">Sketch 8 Sketch plane Face of Extrude 3 ' +
+      '<button class="ns-dialog-button-cancel">Cancel</button></div>';
+    const { doc, gd } = setup(page);
+    const title = doc.querySelector('.features-title');
+    title.textContent = 'Features (8)';
+    // Onshape drops the cancelled sketch from the count a moment after the dialog closes.
+    doc.querySelector('.ns-dialog-button-cancel').addEventListener('click', (e) => {
+      e.target.closest('.feature-dialog').remove();
+      setTimeout(() => { title.textContent = 'Features (7)'; }, 300);
+    });
+    expect(await gd.cancelSketch(7)).toBe(true);
+    expect(gd.featureCount()).toBe(7);
+  });
+
+  it("presses the Plane dialog's Opposite direction arrow", async () => {
+    const page = '<div class="feature-dialog"><span class="os-icon-button" id="arrow"><svg><use href="' +
+      SEL.oppositeDirectionIcon + '"></use></svg></span></div>';
+    const { doc, window, gd } = setup(page);
+    window.setTimeout = (fn) => fn();
+    const pressed = [];
+    doc.getElementById('arrow').addEventListener('click', () => pressed.push(1));
+    await gd.flipDirection();
+    expect(pressed.length).toBeGreaterThan(0);
+  });
+});
