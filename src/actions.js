@@ -592,6 +592,28 @@ function createActions(doc, win, SEL, reader) {
     }
   }
 
+  /**
+   * The canvas value box once Onshape has settled it. The box can open with a rounded value
+   * ("49.948 mm") and be replaced a moment later by one with the full value ("49.94771 mm"); a value
+   * typed into the first is lost and the drawn size stays (seen live in Chrome on macOS). So the box is
+   * taken only when the same element holds the same value twice, 250 ms apart.
+   */
+  async function settledBox(timeout = 3000) {
+    const open = () => {
+      const b = doc.querySelector(SEL.canvasValueBox);
+      return visible(b) ? b : null;
+    };
+    let box = await waitFor(open, timeout);
+    for (let i = 0; box && i < 8; i++) {
+      const value = box.value;
+      await sleep(250);
+      const now = open();
+      if (now === box && now.value === value) return box;
+      box = now;
+    }
+    return box;
+  }
+
   // place may be one point or a list of candidates. A label press that lands on other geometry makes
   // Onshape take it as a second entity and wait for a third press, so no value box opens (seen live:
   // a circle's label at 45 degrees fell on a part's corner). Then the next candidate is tried.
@@ -602,10 +624,7 @@ function createActions(doc, win, SEL, reader) {
       await activate(SEL.sketchTools.dimension);
       await pressCanvas(vp, at[0], at[1]);
       await pressCanvas(vp, p[0], p[1]);
-      box = await waitFor(() => {
-        const b = doc.querySelector(SEL.canvasValueBox);
-        return visible(b) ? b : null;
-      }, 3000);
+      box = await settledBox();
       if (box) break;
       key('Escape');
       await sleep(300);
@@ -923,6 +942,24 @@ function createActions(doc, win, SEL, reader) {
    * undone and the Origin point tried instead, for documents with hidden planes. Zero is a Coincident
    * constraint with the plane picked by name, which constraints accept.
    */
+  /**
+   * Deselect rows picked in the open sketch (a plane pressed on its edge-on line), leaving the sketch's own
+   * row alone. Escape does not always drop them (seen live in Chrome on macOS: Top stayed selected), and
+   * a plane left selected joins the next Dimension's picks and makes the wrong dimension.
+   */
+  async function dropPicks() {
+    const own = openSketchName();
+    for (let i = 0; i < 3; i++) {
+      const stray = Array.from(doc.querySelectorAll(SEL.listItem + '.' + SEL.selectedClass))
+        .filter((r) => reader.text(r.querySelector(SEL.listItemName)) !== own);
+      if (!stray.length) return;
+      for (const r of stray) {
+        press(r.querySelector(SEL.listItemLabel) || r);
+        await sleep(200);
+      }
+    }
+  }
+
   async function placeFrom(frame, at, place, distance, which, landed) {
     const plane = zeroPlane(frame, which);
     if (Math.abs(distance) < 1e-9) return constrain('Coincident', [at, plane]);
@@ -932,19 +969,24 @@ function createActions(doc, win, SEL, reader) {
     // (seen live at 598 px).
     const [ox, oy] = frame.origin;
     const side = (which ? at[0] - ox : at[1] - oy) >= 0 ? -1 : 1;
-    const reach = 160;
-    const onLine = which ? [ox + side * reach, oy] : [ox, oy + side * reach];
-    const tries = [{ ref: onLine, via: plane }, { ref: frame.origin, via: SEL.origin }];
+    // A part lying along the plane's line takes a press there instead of the plane (seen live: a
+    // dimension to a part's edge, whose typed value never landed). So the line is tried at several
+    // reaches, the side away from the shape first, then the Origin.
+    const onLine = (reach) => (which ? [ox + reach, oy] : [ox, oy + reach]);
+    const tries = [160 * side, -160 * side, 320 * side, -320 * side]
+      .map((r) => ({ ref: onLine(r), via: plane }))
+      .filter((t) => Math.abs(t.ref[0]) < frame.size[0] / 2 - 20 && Math.abs(t.ref[1]) < frame.size[1] / 2 - 20)
+      .concat([{ ref: frame.origin, via: SEL.origin }]);
     const want = Math.abs(distance);
+    const stateBefore = await sketchState();
     for (const t of tries) {
+      key('Escape');
+      await dropPicks();
       await activate(SEL.sketchTools.dimension);
       await pressCanvas(vp, t.ref[0], t.ref[1]);
       await pressCanvas(vp, at[0], at[1]);
       await pressCanvas(vp, place[0], place[1]);
-      const box = await waitFor(() => {
-        const b = doc.querySelector(SEL.canvasValueBox);
-        return visible(b) ? b : null;
-      }, 3000);
+      const box = await settledBox();
       const measured = box ? box.value : null;
       const mm = mmOf(measured);
       if (box && Math.abs(mm - want) <= Math.max(0.5, 0.03 * want)) {
@@ -952,12 +994,24 @@ function createActions(doc, win, SEL, reader) {
         key('Escape');
         await sleep(200);
         // A measured value can match by coincidence (an edge 20 mm long when the offset is 20 mm):
-        // only a read-back of the moved geometry proves the dimension is the placement.
-        if (!visible(doc.querySelector(SEL.canvasValueBox)) && (await landed())) {
+        // only a read-back of the moved geometry proves the dimension is the placement. The geometry
+        // can take a second or more to move on a slow machine, so the read-back is retried.
+        let ok = false;
+        for (let i = 0; i < 4 && !ok; i++) {
+          if (i) await sleep(600);
+          ok = !visible(doc.querySelector(SEL.canvasValueBox)) && (await landed());
+        }
+        if (ok) {
           return { ok: true, value: withUnits(want), measured, from: t.via };
         }
         await activate(SEL.tools.undo);
         await sleep(900);
+        // Onshape can keep the dimension and undo only the typed value: a sketch that is more defined
+        // than before this try still holds it, so it is undone too.
+        if (stateBefore !== 'defined' && (await sketchState()) === 'defined') {
+          await activate(SEL.tools.undo);
+          await sleep(900);
+        }
         continue;
       }
       // Escape would commit the wrong dimension at its measured value: undo it.
@@ -1142,10 +1196,13 @@ function createActions(doc, win, SEL, reader) {
       await placeFrom(frame, upDown, [right, (frame.origin[1] + upDown[1]) / 2], ev, 1, landedAt(frame, lo, 1)),
     ];
     const corner = await checkPoint(frame, lo);
+    // The opposite corner too: a width or height whose typed value did not land leaves the first
+    // corner right and the sketch fully defined (seen live: a 40 mm side drawn 39.958 mm).
+    const far = await checkPoint(frame, hi);
     const state = await sketchState();
     return {
-      ok: drawn.ok && placed.every((d) => d && d.ok) && corner.ok && state === 'defined',
-      dimensions: drawn.dimensions, placed, corner, state, pxPerMm: frame.pxPerMm,
+      ok: drawn.ok && placed.every((d) => d && d.ok) && corner.ok && far.ok && state === 'defined',
+      dimensions: drawn.dimensions, placed, corner, far, state, pxPerMm: frame.pxPerMm,
     };
   }
 
@@ -1492,7 +1549,131 @@ function createActions(doc, win, SEL, reader) {
 
   const profile = (options) => iconsHidden(() => drawProfile(options));
 
-  const SHAPE_KINDS = ['rectangle', 'circle', 'profile'];
+  const SHAPE_KINDS = ['rectangle', 'circle', 'profile', 'mirror'];
+
+  /**
+   * Where a drawn shape can be pressed to pick it whole (a circle's lowest point, each edge's middle) and
+   * the points that pin it down for a read-back, all in the plane's mm. Pure geometry, for mirror().
+   */
+  function shapeGeometry(item) {
+    const [kind] = Object.keys(item);
+    const o = item[kind];
+    if (kind === 'circle') {
+      const [cu, cv] = o.center;
+      return { picks: [[cu, cv - o.diameter / 2]], points: [o.center], circles: [{ center: o.center, diameter: o.diameter }] };
+    }
+    const plan = planProfile(kind === 'profile' ? o : o.cornerRadius !== undefined ? roundedRectangle(o)
+      : rectangleProfile(o));
+    const picks = plan.segments.map((sg) => {
+      if (sg.kind === 'line') return [(sg.from[0] + sg.to[0]) / 2, (sg.from[1] + sg.to[1]) / 2];
+      const a = Math.atan2(sg.from[1] - sg.center[1], sg.from[0] - sg.center[0]) + sg.sweep / 2;
+      return [sg.center[0] + sg.radius * Math.cos(a), sg.center[1] + sg.radius * Math.sin(a)];
+    });
+    return { picks, points: plan.vertices, circles: [] };
+  }
+
+  function rectangleProfile({ width, height, center: [cu, cv] }) {
+    const x0 = cu - width / 2;
+    const x1 = cu + width / 2;
+    const y0 = cv - height / 2;
+    const y1 = cv + height / 2;
+    return { points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] };
+  }
+
+  // Reflect [u, v] about the line u = 0 (about 'u') or v = 0 (about 'v').
+  const reflect = (about, [u, v]) => (about === 'u' ? [-u, v] : [u, -v]);
+
+  /**
+   * Mirror earlier shapes of this sketch about the plane's axis u = 0 ('u': the upright line through the
+   * Origin) or v = 0 ('v': the level one), the way a CAD user does: a construction line on that axis,
+   * placed from the Origin and fully defined, then Onshape's Mirror tool, which ties each copy to its
+   * original. Every copy's corners, centres and diameters are read back at their reflected places.
+   */
+  async function mirrorShapes(frame, items, about) {
+    const geo = items.map(shapeGeometry);
+    const across = about === 'u' ? 1 : 0; // the coordinate the mirror line runs along
+    const span = geo.flatMap((g) => g.points.concat(g.picks)).map((p) => p[across]);
+    // 6 mm past the shapes: far enough to press, and short of an outline drawn round them.
+    const from = Math.min(...span) - 6;
+    const to = Math.max(...span) + 6;
+    const end = (t) => (about === 'u' ? [0, t] : [t, 0]);
+    const [a, b] = [toPx(frame, end(from)), toPx(frame, end(to))];
+    const along = (f) => toPx(frame, end(from + f * (to - from)));
+    const reflected = geo.flatMap((g) => g.points.map((p) => toPx(frame, reflect(about, p))));
+    if (!onCanvas(frame, [a, b].concat(reflected), 40)) return { ok: false, reason: 'Mirror line or copies off screen: zoom out' };
+    const vp = viewport();
+    await activate(SEL.sketchTools.line);
+    await sleep(300);
+    await pressCanvas(vp, a[0], a[1]);
+    for (let i = 1; i <= 5; i++) move(vp, vp.cx + a[0] + ((b[0] - a[0]) * i) / 5, vp.cy + a[1] + ((b[1] - a[1]) * i) / 5);
+    await pressCanvas(vp, b[0], b[1]);
+    key('Escape');
+    await sleep(300);
+    // A press on the line can land on the Origin or a dimension's text instead: a point is used only
+    // once the readout shows the line's own length.
+    // Picked again once its ends are placed, since their dimension text may now cover the first point.
+    const pickLine = async () => {
+      for (const f of [0.3, 0.15, 0.45, 0.6, 0.75, 0.9, 0.1]) {
+        key('Escape');
+        await sleep(200);
+        const p = along(f);
+        await pressCanvas(vp, p[0], p[1]);
+        await sleep(400);
+        const m = /^Length:\s*(-?[\d.]+)\s*mm/.exec(reader.text(doc.querySelector(SEL.selectionReadout)) || '');
+        key('Escape');
+        await sleep(200);
+        if (m && Math.abs(Number(m[1]) - (to - from)) <= 0.5) return p;
+      }
+      return null;
+    };
+    let mid = await pickLine();
+    if (!mid) return { ok: false, reason: 'Could not pick the mirror line: every press landed on something else' };
+    // On the axis: Coincident with the default plane through it. Its ends: placed along the axis.
+    const onAxis = await constrain('Coincident', [mid, zeroPlane(frame, about === 'u' ? 0 : 1)]);
+    const which = about === 'u' ? 1 : 0;
+    const placed = [];
+    for (const [k, [t, px]] of [[from, a], [to, b]].entries()) {
+      const label = which ? [px[0] + 50 + 26 * k, (frame.origin[1] + px[1]) / 2] : [(frame.origin[0] + px[0]) / 2, px[1] + 50 + 26 * k];
+      placed.push(await placeFrom(frame, px, label, t, which, landedAt(frame, end(t), which)));
+    }
+    // A construction line: pressed, then the Construction toggle.
+    mid = await pickLine();
+    if (!mid) return { ok: false, reason: 'Could not pick the placed mirror line', onAxis: !!onAxis.ok, placed };
+    await pressCanvas(vp, mid[0], mid[1]);
+    await activate(SEL.sketchTools.construction);
+    await sleep(500);
+    key('Escape');
+    await sleep(300);
+    await activate(SEL.sketchTools.mirror);
+    await sleep(400);
+    await pressCanvas(vp, mid[0], mid[1]);
+    await sleep(400);
+    for (const g of geo) {
+      for (const pick of g.picks) {
+        const px = toPx(frame, pick);
+        await pressCanvas(vp, px[0], px[1]);
+        await sleep(300);
+      }
+    }
+    key('Escape');
+    await sleep(500);
+    key('Escape');
+    await sleep(300);
+    const read = [];
+    for (const g of geo) {
+      for (const p of g.points) read.push(await checkPoint(frame, reflect(about, p)));
+      for (const c of g.circles) {
+        const q = toPx(frame, reflect(about, [c.center[0], c.center[1] - c.diameter / 2]));
+        const d = await diameterAt(vp, q[0], q[1]);
+        read.push({ ok: d !== null && Math.abs(d - c.diameter) <= 1e-3, expected: c.diameter, read: d });
+      }
+    }
+    const state = await sketchState();
+    return {
+      ok: !!onAxis.ok && placed.every((d) => d && d.ok) && read.every((r) => r.ok) && state === 'defined',
+      onAxis: !!onAxis.ok, placed, read, state,
+    };
+  }
 
   /**
    * The profile of a rectangle with rounded corners: four lines joined by quarter-round tangent arcs,
@@ -1523,7 +1704,8 @@ function createActions(doc, win, SEL, reader) {
    * Several shapes in the open sketch, drawn the way one sketch feeds one feature: a plate outline and
    * its holes, a row of slots. The view is measured once for all of them. Each item is one of
    *   { rectangle: { width, height, center, cornerRadius } }, { circle: { diameter, center } },
-   *   { profile: { points, close } }
+   *   { profile: { points, close } }, { mirror: { of: [indexes], about: 'u' | 'v' } }
+   * mirror copies earlier shapes across the plane's axis u = 0 or v = 0 (see mirrorShapes).
    * cornerRadius rounds all four corners (drawn as one profile of lines and tangent arcs).
    * A circle with the same diameter as an earlier one gets an Equal constraint to it instead of its own
    * diameter. Drawing stops at the first shape that fails; ok needs every shape drawn, placed and read
@@ -1535,7 +1717,16 @@ function createActions(doc, win, SEL, reader) {
     for (const [i, item] of list.entries()) {
       const kinds = item && typeof item === 'object' ? Object.keys(item) : [];
       if (kinds.length !== 1 || !SHAPE_KINDS.includes(kinds[0]) || !item[kinds[0]] || typeof item[kinds[0]] !== 'object') {
-        return { ok: false, reason: 'Shape ' + i + ' must be one of { rectangle }, { circle }, { profile }' };
+        return { ok: false, reason: 'Shape ' + i + ' must be one of { rectangle }, { circle }, { profile }, { mirror }' };
+      }
+      if (kinds[0] === 'mirror') {
+        const { of, about } = item.mirror;
+        if (about !== 'u' && about !== 'v') return { ok: false, reason: "Shape " + i + ": mirror about must be 'u' or 'v'" };
+        const ids = [].concat(of);
+        if (!ids.length || !ids.every((k) => Number.isInteger(k) && k >= 0 && k < i && !list[k].mirror)) {
+          return { ok: false, reason: 'Shape ' + i + ': mirror of must name earlier shapes (not mirrors) by index' };
+        }
+        continue;
       }
       if (kinds[0] === 'profile') {
         const plan = planProfile(item.profile);
@@ -1568,12 +1759,16 @@ function createActions(doc, win, SEL, reader) {
           : await placedRectangle(options, frame);
       }
       if (kind === 'profile') r = await drawProfile(options, frame);
+      if (kind === 'mirror') r = await mirrorShapes(frame, [].concat(options.of).map((k) => list[k]), options.about);
       if (kind === 'circle') {
         const twin = circles.find((c) => c.diameter === options.diameter);
         r = await placedCircle({ diameter: options.diameter, center: options.center, equalTo: twin && twin.center }, frame);
         if (r.ok && !twin) circles.push({ diameter: options.diameter, center: options.center });
       }
-      done.push({ kind, ok: !!r.ok, reason: r.reason, state: r.state, equal: r.equal ? !!r.equal.ok : undefined });
+      // A failed shape keeps its read-backs (dimensions, placements, corners) so the caller can see which
+      // value did not land.
+      const detail = r.ok ? undefined : Object.fromEntries(Object.entries(r).filter(([k]) => !['ok', 'reason', 'state', 'frame'].includes(k)));
+      done.push({ kind, ok: !!r.ok, reason: r.reason, state: r.state, equal: r.equal ? !!r.equal.ok : undefined, detail });
       if (!r.ok) break;
     }
     const state = await sketchState();

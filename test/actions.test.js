@@ -935,3 +935,19 @@ describe('shapes in one sketch (0.22.0)', () => {
     expect((await gd.shapes([{ circle: { diameter: 5, center: [0, 0] } }])).reason).toMatch(/Open a sketch/);
   });
 });
+
+describe('mirror in shapes (0.23.0)', () => {
+  it('refuses a mirror it cannot make before touching the page', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+    const hole = { circle: { diameter: 8, center: [-20, 5] } };
+    expect((await gd.shapes([hole, { mirror: { of: [0], about: 'x' } }])).reason).toMatch(/Shape 1: mirror about must be 'u' or 'v'/);
+    expect((await gd.shapes([hole, { mirror: { of: [1], about: 'u' } }])).reason).toMatch(/Shape 1: mirror of must name earlier shapes/);
+    expect((await gd.shapes([hole, { mirror: { of: [], about: 'u' } }])).reason).toMatch(/mirror of must name/);
+    expect((await gd.shapes([hole, { mirror: { of: [0.5], about: 'v' } }])).reason).toMatch(/mirror of must name/);
+    // A mirror of a mirror is refused: its copies are already tied to their originals.
+    const twice = [hole, { mirror: { of: 0, about: 'u' } }, { mirror: { of: [1], about: 'v' } }];
+    expect((await gd.shapes(twice)).reason).toMatch(/Shape 2: mirror of must name earlier shapes \(not mirrors\)/);
+    // Refused up front, even after shapes that would draw.
+    expect((await gd.shapes([{ mirror: { of: [0], about: 'u' } }])).reason).toMatch(/Shape 0: mirror of/);
+  });
+});

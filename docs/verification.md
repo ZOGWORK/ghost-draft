@@ -16,6 +16,29 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Sketch mirror in shapes (0.23.0)
+
+**Verified live 2026-12-19** in a new "Ghost Draft 2" Part Studio, in Chrome on macOS (window
+1736 × 899, about 4.7 px/mm).
+
+| Sketch | Result | Volume |
+| --- | --- | --- |
+| Top: `shapes` 100 × 40 rectangle, two Ø8 holes, `mirror` of both about u | defined; both copies read back at [35, ±8], Ø8 | 18973.76868 mm³ (Part 1; the rectangle came out 39.958 high, which the old read-back missed: see below) |
+| Front: `shapes` 100 × 40 rectangle at [0, 30], two Ø8 holes, `mirror` of both about u | defined; copies read back at [35, 38] and [35, 22], Ø8 | 18994.69091 mm³ (Part 2) = 100·40·5 − 4·π·4²·5 = 18994.69035 |
+
+What the live runs taught:
+
+- Onshape's Mirror takes the mirror line first and then each entity, and commits each copy as it is
+  pressed. Linear pattern previews three copies 25 mm apart at once; a double-click on its count or
+  spacing label opens a value box, Escape cancels it and a press on empty canvas accepts it.
+- Onshape's value box can open with a rounded value ("49.948 mm") and be replaced by one with the
+  full value ("49.94771 mm"). A value typed into the first is lost and the drawn size stays, so the
+  box is now used only once it has settled. Part 1's 39.958 mm side came from this.
+- A press on the mirror line can land on a dimension's text; the line is pressed only where the
+  readout shows its own length.
+- In this browser Escape did not drop a plane picked on its edge-on line, and the plane joined the
+  next dimension's picks.
+
 ## Several shapes in one sketch (0.22.0)
 
 **Verified live 2026-12-18** in the "Ghost Draft" Part Studio, browser pane at 1600 × 1000 emulated

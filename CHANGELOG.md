@@ -2,6 +2,21 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.23.0
+
+- `shapes` takes `{ mirror: { of: [indexes], about: 'u' | 'v' } }`: earlier shapes copied across the
+  plane's axis with Onshape's sketch Mirror tool. The mirror line is a construction line drawn on the
+  axis, made Coincident with the default plane there and its ends placed, so the sketch stays fully
+  defined. Every copy's corners, centres and diameters are read back at their reflected places.
+- Typed values wait for Onshape's value box to settle: it can open with a rounded value and be
+  replaced a moment later, and a value typed into the first box was lost.
+- A placement read-back is retried for up to two seconds, and a rectangle's opposite corner is read
+  back too: a side whose typed value did not land had passed before.
+- A placement tries the plane's line at more points (a part lying along it takes the press), drops a
+  plane left selected from an earlier press, and undoes a dimension Onshape kept after an undo of its
+  value.
+- A failed shape in `shapes` returns its read-backs as `detail`.
+
 ## 0.22.0
 
 - `shapes([...])` draws several rectangles, circles and profiles into the open sketch with the view

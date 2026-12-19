@@ -113,6 +113,10 @@ var GD_SELECTORS = {
     tangentArc: 'Tangent arc',
     spline: 'Spline',
     dimension: 'Dimension',
+    // Read live 2026-12-19: Mirror takes the mirror line first, then each entity; Construction toggles the
+    // selected entities to construction geometry.
+    mirror: 'Mirror',
+    construction: 'Construction',
   },
 
   // A toolbar tool that is switched on (Dimension, a constraint tool) carries this class
