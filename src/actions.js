@@ -602,9 +602,9 @@ function createActions(doc, win, SEL, reader) {
    * The canvas value box once Onshape has settled it. The box can open with a rounded value
    * ("49.948 mm") and be replaced a moment later by one with the full value ("49.94771 mm"); a value
    * typed into the first is lost and the drawn size stays (seen live in Chrome on macOS). So the box is
-   * taken only when the same element holds the same value twice, 250 ms apart. A box that never
-   * settles is not typed into: Escape commits the new dimension at its measured value, so it is undone,
-   * and null is returned as when no box opened.
+   * taken only when the same element holds the same value twice, 250 ms apart. Returns { box } with
+   * box null when none opened. A box still open but never settled is not typed into: Escape commits the
+   * new dimension at its measured value, so it is undone, and { box: null, unsettled: true } returned.
    */
   async function settledBox(timeout = 3000) {
     const open = () => {
@@ -612,19 +612,21 @@ function createActions(doc, win, SEL, reader) {
       return visible(b) ? b : null;
     };
     let box = await waitFor(open, timeout);
-    if (!box) return null;
+    if (!box) return { box: null };
     for (let i = 0; i < 8; i++) {
       const value = box && box.value;
       await sleep(250);
       const now = open();
-      if (box && now === box && now.value === value) return box;
+      if (box && now === box && now.value === value) return { box };
       box = now;
     }
+    // A box that closed by itself left nothing of this press open to undo.
+    if (!open()) return { box: null };
     key('Escape');
     await sleep(300);
     await activate(SEL.tools.undo);
     await sleep(900);
-    return null;
+    return { box: null, unsettled: true };
   }
 
   /**
@@ -656,17 +658,23 @@ function createActions(doc, win, SEL, reader) {
   async function dimension(vp, at, place, value) {
     const places = Array.isArray(place[0]) ? place : [place];
     let box = null;
+    let unsettled = false;
     for (const p of places) {
       await activate(SEL.sketchTools.dimension);
       await pressCanvas(vp, at[0], at[1]);
       await pressCanvas(vp, p[0], p[1]);
-      box = await settledBox();
+      const got = await settledBox();
+      box = got.box;
+      unsettled = unsettled || !!got.unsettled;
       if (box) break;
       key('Escape');
       await sleep(300);
     }
     if (!box) {
-      return { ok: false, value, reason: 'No value box opened: the press missed the geometry' };
+      return {
+        ok: false, value, reason: unsettled ? 'The value box kept changing and never settled: the dimension was undone; try again'
+          : 'No value box opened: the press missed the geometry',
+      };
     }
     const measured = box.value;
     await setField(box, value);
@@ -1029,7 +1037,7 @@ function createActions(doc, win, SEL, reader) {
       await pressCanvas(vp, t.ref[0], t.ref[1]);
       await pressCanvas(vp, at[0], at[1]);
       await pressCanvas(vp, place[0], place[1]);
-      const box = await settledBox();
+      const { box } = await settledBox();
       const measured = box ? box.value : null;
       const mm = mmOf(measured);
       if (box && Math.abs(mm - want) <= Math.max(0.5, 0.03 * want)) {
@@ -1716,19 +1724,34 @@ function createActions(doc, win, SEL, reader) {
     await sleep(500);
     key('Escape');
     await sleep(300);
-    const read = [];
-    for (const g of geo) {
-      for (const p of g.points) read.push(await checkPoint(frame, reflect(about, p)));
-      for (const c of g.circles) {
-        const q = toPx(frame, reflect(about, [c.center[0], c.center[1] - c.diameter / 2]));
-        const d = await diameterAt(vp, q[0], q[1]);
-        read.push({ ok: d !== null && Math.abs(d - c.diameter) <= 1e-3, expected: c.diameter, read: d });
+    const readCopies = async () => {
+      const read = [];
+      for (const g of geo) {
+        for (const p of g.points) read.push(await checkPoint(frame, reflect(about, p)));
+        for (const c of g.circles) {
+          const q = toPx(frame, reflect(about, [c.center[0], c.center[1] - c.diameter / 2]));
+          const d = await diameterAt(vp, q[0], q[1]);
+          read.push({ ok: d !== null && Math.abs(d - c.diameter) <= 1e-3, expected: c.diameter, read: d });
+        }
       }
-    }
+      return read;
+    };
+    const read = await readCopies();
     const state = await sketchState();
+    if (read.every((r) => r.ok) && state === 'defined') return { ok: true, onAxis: true, placed, read, state };
+    // Mirror commits one copy per entity pressed, so a pick that missed leaves a partial mirror. A copy
+    // made by Mirror sits exactly at its reflected place, so copies are undone one at a time until none
+    // reads back there (never more undos than entities pressed).
+    const presses = geo.reduce((n, g) => n + g.picks.length, 0);
+    let undone = 0;
+    for (let left = read; undone < presses && left.some((r) => r.ok); undone++) {
+      await activate(SEL.tools.undo);
+      await sleep(900);
+      left = await readCopies();
+    }
     return {
-      ok: !!onAxis.ok && placed.every((d) => d && d.ok) && read.every((r) => r.ok) && state === 'defined',
-      onAxis: !!onAxis.ok, placed, read, state,
+      ok: false, reason: 'Mirror copies did not all read back; ' + undone + ' copied entities undone, the construction line is left',
+      onAxis: true, placed, read, state, undone,
     };
   }
 
@@ -1789,6 +1812,20 @@ function createActions(doc, win, SEL, reader) {
         const again = ids.find((k) => list.slice(0, i).some((m) => m && m.mirror && m.mirror.about === about && [].concat(m.mirror.of).includes(k)));
         if (again !== undefined) {
           return { ok: false, reason: 'Shape ' + i + ': shape ' + again + " is already mirrored about '" + about + "'" };
+        }
+        // A copy whose corner or centre lands on geometry already drawn (a hole centred on the axis, or
+        // reflected onto another hole) would sit on top of it, and its read-back would read the old one.
+        const near = (p, q) => Math.abs(p[0] - q[0]) <= 1e-6 && Math.abs(p[1] - q[1]) <= 1e-6;
+        const earlier = list.slice(0, i).filter((m) => !m.mirror).flatMap((m) => {
+          try {
+            return shapeGeometry(m).points;
+          } catch {
+            return [];
+          }
+        });
+        const lands = ids.find((k) => shapeGeometry(list[k]).points.some((p) => earlier.some((q) => near(reflect(about, p), q))));
+        if (lands !== undefined) {
+          return { ok: false, reason: 'Shape ' + i + ': the copy of shape ' + lands + ' would land on geometry already drawn' };
         }
         continue;
       }

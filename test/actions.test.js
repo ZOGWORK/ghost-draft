@@ -787,9 +787,30 @@ describe('value boxes (Loopy review)', () => {
       doc.body.append(box);
     });
     const result = await gd.dimensionAt([0, 0], [10, 10], 50);
-    expect(result).toMatchObject({ ok: false, reason: expect.stringMatching(/No value box opened/) });
+    expect(result).toMatchObject({ ok: false, reason: expect.stringMatching(/never settled: the dimension was undone/) });
     expect(typed).toEqual([]);
     expect(undone).toEqual([1]);
+  }, 20000);
+
+  it('undoes nothing when the value box closes by itself before settling', async () => {
+    const page = '<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>' +
+      '<div class="tool" data-bs-original-title="Dimension (d)"></div><canvas></canvas>';
+    const { doc, window, gd } = setup(page);
+    window.setTimeout = (fn) => fn();
+    const undone = [];
+    gd.findTool('Undo').addEventListener('click', () => undone.push(1));
+    let reads = 0;
+    doc.querySelector('canvas').addEventListener('click', () => {
+      if (doc.querySelector(SEL.canvasValueBox)) return;
+      const box = doc.createElement('input');
+      box.className = 'os-canvas-text-edit';
+      // Changes once, then Onshape closes it.
+      Object.defineProperty(box, 'value', { get: () => { if (++reads > 1) box.remove(); return reads + ' mm'; } });
+      doc.body.append(box);
+    });
+    const result = await gd.dimensionAt([0, 0], [10, 10], 50);
+    expect(result).toMatchObject({ ok: false, reason: expect.stringMatching(/No value box opened/) });
+    expect(undone).toEqual([]);
   }, 20000);
 
   it('sends a double press as two presses and a dblclick', () => {
@@ -993,6 +1014,11 @@ describe('mirror in shapes (0.23.0)', () => {
     expect((await gd.shapes(again)).reason).toMatch(/Shape 2: shape 0 is already mirrored about 'u'/);
     // The same shape about the other axis is a different copy: it passes the checks and fails only
     // later, for want of a canvas.
+    // A copy landing on geometry already drawn: a hole on the axis, or one reflected onto another hole.
+    const onAxis = { circle: { diameter: 8, center: [0, 5] } };
+    expect((await gd.shapes([onAxis, { mirror: { of: [0], about: 'u' } }])).reason).toMatch(/Shape 1: the copy of shape 0 would land on geometry already drawn/);
+    const pair = [hole, { circle: { diameter: 4, center: [20, 5] } }, { mirror: { of: [0], about: 'u' } }];
+    expect((await gd.shapes(pair)).reason).toMatch(/Shape 2: the copy of shape 0 would land/);
     const other = [hole, { mirror: { of: [0], about: 'u' } }, { mirror: { of: [0], about: 'v' } }];
     await expect(gd.shapes(other)).rejects.toThrow(/No 3D viewport/);
   }, 20000);

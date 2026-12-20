@@ -22,6 +22,9 @@ All notable changes. Versions follow [semver](https://semver.org/).
   front. A value box that never settles is not typed into; its dimension is undone. A placement never
   dimensions while a plane row stays selected. A dimension kept after an undo is found by a double
   click on its label (which opens its value box) and undone, instead of by the sketch's state.
+- Second review round: a mirror whose copies do not all read back is undone copy by copy; a mirror
+  whose copy would land on geometry already drawn is refused up front; a value box that closes by
+  itself undoes nothing, and one that never settles is reported as such, not as a missed press.
 
 ## 0.22.0
 

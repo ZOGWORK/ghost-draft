@@ -28,16 +28,18 @@ No action changes verification status based on this test.
 | Front: `shapes` 100 × 40 rectangle at [0, 30], two Ø8 holes, `mirror` of both about u | defined; copies read back at [35, 38] and [35, 22], Ø8 | 18994.69091 mm³ (Part 2) = 100·40·5 − 4·π·4²·5 = 18994.69035 |
 | Right: `shapes` 80 × 30 rectangle at [0, −30], one Ø6 hole at [−25, −30], `mirror` of the hole about u; extruded 4 mm | `ok: true`, every shape and the sketch defined | 9373.80593 mm³ (Part 3) = 80·30·4 − 2·π·3²·4 = 9373.80533 |
 
-Feature tree after the re-run: `Sketch 1, Extrude 1, Sketch 2, Extrude 2, Sketch 3, Extrude 3`
-(Features 10 with Origin and the three planes); parts `Part 1, Part 2, Part 3`. Part 3's volume
+| Right: `shapes` 40 × 30 rectangle at [50, 0], one Ø5 hole at [45, 8], `mirror` of the hole about v; extruded 4 mm (second review round) | `ok: true`, every shape and the sketch defined | the plate touches Part 3's top edge, so Extrude 4 joined Part 3: 14016.72629 mm³ = 9373.80593 + (40·30·4 − 2·π·2.5²·4 = 4642.92037) = 14016.72630 |
+
+Feature tree after the re-runs: `Sketch 1, Extrude 1, Sketch 2, Extrude 2, Sketch 3, Extrude 3, Sketch 4,
+Extrude 4` (Features 12 with Origin and the three planes); parts `Part 1, Part 2, Part 3`. Part 3's volume
 matching a single region also shows the mirror line was construction: a solid line on the axis would
 have split the plate into two regions.
 
 Read live for the review fixes: sketch dimensions are drawn on the canvas, not in the page, so none
 can be counted from the page; a double click on a dimension's label opens its value box, Escape closes
 it without a change, and a double click on empty canvas opens nothing. The failure paths (a line that
-cannot be picked, a placement that fails, a box that never settles, a kept dimension) did not occur in
-this run and are covered by unit tests only.
+cannot be picked, a placement that fails, a box that never settles, a kept dimension, a partial
+mirror undone copy by copy) did not occur in these runs and are covered by unit tests only.
 
 What the live runs taught:
 
