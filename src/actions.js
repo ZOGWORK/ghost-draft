@@ -301,8 +301,14 @@ function createActions(doc, win, SEL, reader) {
       (a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight,
     )[0];
     if (!c) throw new Error('No 3D viewport found');
-    const r = c.getBoundingClientRect();
-    return { el: c, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+    // The centre is read afresh on every use: Chrome can show or hide a bar above the page during a
+    // run (seen live 2026-12-20: the page lost 40 px of height mid-run), which moves the canvas while
+    // Onshape keeps the model centred in it. Points given from the centre then stay on the model.
+    const centre = () => {
+      const r = c.getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2];
+    };
+    return { el: c, get cx() { return centre()[0]; }, get cy() { return centre()[1]; } };
   }
 
   function move(vp, x, y) {
