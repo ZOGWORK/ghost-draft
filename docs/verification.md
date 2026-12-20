@@ -57,13 +57,20 @@ line would split it into two regions. What the runs showed:
   takes a step of its own (a Redo brought back the last copy undone, so nothing older was undone). Missed
   sides are now pressed again at a quarter and three quarters of their length. In the run with that
   retry, every copy came out complete (four sides, the circle) with the line dashed.
-- Not yet shown live on the final code: a run that returns `ok: true` end to end. In the retry run the
-  view moved part way (while a long browser-tool call timed out), so every read-back missed and the
-  result was a safe `ok: false` with the copies kept; a later run was cut off by the tab guard, and
-  two more lost typed sizes (40.005 and 50.006 left instead of 40 and 50), which the far-corner and
-  placement checks caught. Typed values not landing in this browser is the open problem behind them.
-- A run cut off by the tab guard left **Sketch 5** (an underdefined outline) in the Part Studio; it has
-  not been deleted.
+- Earlier runs on the final code did not finish clean. In one, the view moved part way (while a long
+  browser-tool call timed out), so every read-back missed and the result was a safe `ok: false` with the
+  copies kept. One was cut off by the tab guard. Two more lost typed sizes (40.005 and 50.006 left
+  instead of 40 and 50), which the far-corner and placement checks caught. The leftover sketches from
+  those runs were deleted (with the owner's go-ahead).
+- **End to end on the final code (2026-12-20, commit 68d2bd3):** a Right-plane sketch, a 24 × 40
+  outline at [−50, 0], a Ø8 circle at [−44, 10] and a 6 × 5 rectangle at [−55, 11], both mirrored
+  about v. Result: every shape `ok: true`, mirror `ok: true`, sketch state `defined`. On screen the
+  line is dashed, each copy carries symmetric constraints, and the closed sketch shades as one region
+  across the line. It was not extruded: in this window's view the outline's corner overlaps Part 3's
+  outline, so an extrude would have merged into Part 3 and made the volume meaningless. Feature tree
+  after: `Sketch 1, Extrude 1, Sketch 2, Extrude 2, Sketch 3, Extrude 3, Sketch 4, Extrude 4, Sketch 5`
+  (Features 13); parts `Part 1, Part 2, Part 3`. The build was not re-read for this run (the page-text
+  read of the About dialog was blocked); the runs earlier that day were on 1.225.1001599.
 
 Read live for the review fixes: sketch dimensions are drawn on the canvas, not in the page, so none
 can be counted from the page; a double click on a dimension's label opens its value box, Escape closes
