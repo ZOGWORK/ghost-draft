@@ -16,6 +16,85 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Sketch mirror in shapes (0.23.0)
+
+**Final code (68d2bd3) verified live 2026-12-20**: one end-to-end run, every shape and the mirror
+`ok: true`, sketch defined, line dashed (see "End to end on the final code" below). That run was
+not extruded, and its Onshape build was not re-read (earlier runs that day were on 1.225.1001599).
+The tables are from earlier code: first run 2026-12-19 in a new "Ghost Draft 2" Part Studio, in
+Chrome on macOS (window 1736 × 899, about 4.7 px/mm), then re-run after the first Loopy fixes on
+build **1.225.1001599** (about 7.3 px/mm), Part 3 below. Their volumes do not cover the third-round
+changes (construction toggle, side retries, undo).
+
+| Sketch | Result | Volume |
+| --- | --- | --- |
+| Top: `shapes` 100 × 40 rectangle, two Ø8 holes, `mirror` of both about u | defined; both copies read back at [35, ±8], Ø8 | 18973.76868 mm³ (Part 1; the rectangle came out 39.958 high, which the old read-back missed: see below) |
+| Front: `shapes` 100 × 40 rectangle at [0, 30], two Ø8 holes, `mirror` of both about u | defined; copies read back at [35, 38] and [35, 22], Ø8 | 18994.69091 mm³ (Part 2) = 100·40·5 − 4·π·4²·5 = 18994.69035 |
+| Right: `shapes` 80 × 30 rectangle at [0, −30], one Ø6 hole at [−25, −30], `mirror` of the hole about u; extruded 4 mm | `ok: true`, every shape and the sketch defined | 9373.80593 mm³ (Part 3) = 80·30·4 − 2·π·3²·4 = 9373.80533 |
+
+| Right: `shapes` 40 × 30 rectangle at [50, 0], one Ø5 hole at [45, 8], `mirror` of the hole about v; extruded 4 mm (second review round) | `ok: true`, every shape and the sketch defined | the plate touches Part 3's top edge, so Extrude 4 joined Part 3: 14016.72629 mm³ = 9373.80593 + (40·30·4 − 2·π·2.5²·4 = 4642.92037) = 14016.72630 |
+
+Feature tree after the re-runs: `Sketch 1, Extrude 1, Sketch 2, Extrude 2, Sketch 3, Extrude 3, Sketch 4,
+Extrude 4` (Features 12 with Origin and the three planes); parts `Part 1, Part 2, Part 3`.
+
+The volumes do **not** show that the mirror line was construction: in Parts 2 and 3 the line ends inside
+the plate, where a solid line splits no region. A third review round found the Construction toggle had
+not taken (see below), so those lines are most likely solid. They change no volume.
+
+### Third review round (2026-12-20, build 1.225.1001599)
+
+A Right-plane sketch: a 40 × 50 outline at [−75, 0], a Ø14 circle at [−65, 12] and an 8 × 6
+rectangle at [−85, 13], both mirrored about v. Here the mirror line crosses the outline, so a solid
+line would split it into two regions. What the runs showed:
+
+- **The Construction toggle did not take.** Hovering showed the outline split in two, and pressing
+  Construction by hand turned the line dashed and the outline back into one region. Escape after
+  `pickLine`'s press does not always drop the line, so the toggle's own press deselected it. Now the
+  line is pressed only when it is not already selected, and the toggle runs only once the readout
+  shows this line selected; otherwise the line is undone. After the fix the line came out dashed and
+  the outline one region.
+- **Onshape can infer the line onto the axis** as it is drawn along v = 0. Coincident is then refused
+  as unsolvable. Both ends reading back exactly on the axis is accepted instead.
+- **Mirror missed sides of the small rectangle** in two runs (two of four sides not copied) while
+  every corner read back, which is Loopy's round-3 finding. The side read-backs caught it. The copies
+  were undone one at a time until none read back: 5 undo steps for 4 copies, because closing Mirror
+  takes a step of its own (a Redo brought back the last copy undone, so nothing older was undone). Missed
+  sides are now pressed again at a quarter and three quarters of their length. In the run with that
+  retry, every copy came out complete (four sides, the circle) with the line dashed.
+- Earlier runs on the final code did not finish clean. In one, the view moved part way (while a long
+  browser-tool call timed out), so every read-back missed and the result was a safe `ok: false` with the
+  copies kept. One was cut off by the tab guard. Two more lost typed sizes (40.005 and 50.006 left
+  instead of 40 and 50), which the far-corner and placement checks caught. The leftover sketches from
+  those runs were deleted (with the owner's go-ahead).
+- **End to end on the final code (2026-12-20, commit 68d2bd3):** a Right-plane sketch, a 24 × 40
+  outline at [−50, 0], a Ø8 circle at [−44, 10] and a 6 × 5 rectangle at [−55, 11], both mirrored
+  about v. Result: every shape `ok: true`, mirror `ok: true`, sketch state `defined`. On screen the
+  line is dashed, each copy carries symmetric constraints, and the closed sketch shades as one region
+  across the line. It was not extruded: in this window's view the outline's corner overlaps Part 3's
+  outline, so an extrude would have merged into Part 3 and made the volume meaningless. Feature tree
+  after: `Sketch 1, Extrude 1, Sketch 2, Extrude 2, Sketch 3, Extrude 3, Sketch 4, Extrude 4, Sketch 5`
+  (Features 13); parts `Part 1, Part 2, Part 3`. The build was not re-read for this run (the page-text
+  read of the About dialog was blocked); the runs earlier that day were on 1.225.1001599.
+
+Read live for the review fixes: sketch dimensions are drawn on the canvas, not in the page, so none
+can be counted from the page; a double click on a dimension's label opens its value box, Escape closes
+it without a change, and a double click on empty canvas opens nothing. The failure paths (a line that
+cannot be picked, a placement that fails, a box that never settles, a kept dimension, a partial
+mirror undone copy by copy) did not occur in these runs and are covered by unit tests only.
+
+What the live runs taught:
+
+- Onshape's Mirror takes the mirror line first and then each entity, and commits each copy as it is
+  pressed. Linear pattern previews three copies 25 mm apart at once; a double-click on its count or
+  spacing label opens a value box, Escape cancels it and a press on empty canvas accepts it.
+- Onshape's value box can open with a rounded value ("49.948 mm") and be replaced by one with the
+  full value ("49.94771 mm"). A value typed into the first is lost and the drawn size stays, so the
+  box is now used only once it has settled. Part 1's 39.958 mm side came from this.
+- A press on the mirror line can land on a dimension's text; the line is pressed only where the
+  readout shows its own length.
+- In this browser Escape did not drop a plane picked on its edge-on line, and the plane joined the
+  next dimension's picks.
+
 ## Several shapes in one sketch (0.22.0)
 
 **Verified live 2026-12-18** in the "Ghost Draft" Part Studio, browser pane at 1600 × 1000 emulated

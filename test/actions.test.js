@@ -768,6 +768,61 @@ describe('dialog numbers and placement (0.18.0)', () => {
   });
 });
 
+describe('value boxes (Loopy review)', () => {
+  it('never types into a value box that keeps changing, and undoes the dimension it opened', async () => {
+    const page = '<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>' +
+      '<div class="tool" data-bs-original-title="Dimension (d)"></div><canvas></canvas>';
+    const { doc, window, gd } = setup(page);
+    window.setTimeout = (fn) => fn();
+    const undone = [];
+    gd.findTool('Undo').addEventListener('click', () => undone.push(1));
+    const typed = [];
+    let reads = 0;
+    doc.querySelector('canvas').addEventListener('click', () => {
+      if (doc.querySelector(SEL.canvasValueBox)) return;
+      const box = doc.createElement('input');
+      box.className = 'os-canvas-text-edit';
+      // Onshape keeps swapping in a new value: no two reads agree.
+      Object.defineProperty(box, 'value', { get: () => (49.9 + (reads++) / 1000).toFixed(3) + ' mm', set: (v) => { typed.push(v); } });
+      doc.body.append(box);
+    });
+    const result = await gd.dimensionAt([0, 0], [10, 10], 50);
+    expect(result).toMatchObject({ ok: false, reason: expect.stringMatching(/never settled: the dimension was undone/) });
+    expect(typed).toEqual([]);
+    expect(undone).toEqual([1]);
+  }, 20000);
+
+  it('undoes nothing when the value box closes by itself before settling', async () => {
+    const page = '<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>' +
+      '<div class="tool" data-bs-original-title="Dimension (d)"></div><canvas></canvas>';
+    const { doc, window, gd } = setup(page);
+    window.setTimeout = (fn) => fn();
+    const undone = [];
+    gd.findTool('Undo').addEventListener('click', () => undone.push(1));
+    let reads = 0;
+    doc.querySelector('canvas').addEventListener('click', () => {
+      if (doc.querySelector(SEL.canvasValueBox)) return;
+      const box = doc.createElement('input');
+      box.className = 'os-canvas-text-edit';
+      // Changes once, then Onshape closes it.
+      Object.defineProperty(box, 'value', { get: () => { if (++reads > 1) box.remove(); return reads + ' mm'; } });
+      doc.body.append(box);
+    });
+    const result = await gd.dimensionAt([0, 0], [10, 10], 50);
+    expect(result).toMatchObject({ ok: false, reason: expect.stringMatching(/No value box opened/) });
+    expect(undone).toEqual([]);
+  }, 20000);
+
+  it('sends a double press as two presses and a dblclick', () => {
+    const { doc, gd } = setup('<canvas></canvas>');
+    const canvas = doc.querySelector('canvas');
+    const seen = [];
+    for (const t of ['click', 'dblclick']) canvas.addEventListener(t, (e) => seen.push(t + ':' + e.detail));
+    gd.press(canvas, { x: 5, y: 5, double: true });
+    expect(seen).toEqual(['click:0', 'click:2', 'dblclick:2']);
+  });
+});
+
 describe('sketchFrame calibration', () => {
   it('presses Undo only for a calibration line that read back, never for the user\'s earlier edit', async () => {
     const page = '<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>' +
@@ -934,4 +989,45 @@ describe('shapes in one sketch (0.22.0)', () => {
     const { gd } = setup();
     expect((await gd.shapes([{ circle: { diameter: 5, center: [0, 0] } }])).reason).toMatch(/Open a sketch/);
   });
+});
+
+describe('mirror in shapes (0.23.0)', () => {
+  it('refuses a mirror it cannot make before touching the page', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+    const hole = { circle: { diameter: 8, center: [-20, 5] } };
+    expect((await gd.shapes([hole, { mirror: { of: [0], about: 'x' } }])).reason).toMatch(/Shape 1: mirror about must be 'u' or 'v'/);
+    expect((await gd.shapes([hole, { mirror: { of: [1], about: 'u' } }])).reason).toMatch(/Shape 1: mirror of must name earlier shapes/);
+    expect((await gd.shapes([hole, { mirror: { of: [], about: 'u' } }])).reason).toMatch(/mirror of must name/);
+    expect((await gd.shapes([hole, { mirror: { of: [0.5], about: 'v' } }])).reason).toMatch(/mirror of must name/);
+    // A mirror of a mirror is refused: its copies are already tied to their originals.
+    const twice = [hole, { mirror: { of: 0, about: 'u' } }, { mirror: { of: [1], about: 'v' } }];
+    expect((await gd.shapes(twice)).reason).toMatch(/Shape 2: mirror of must name earlier shapes \(not mirrors\)/);
+    // Refused up front, even after shapes that would draw.
+    expect((await gd.shapes([{ mirror: { of: [0], about: 'u' } }])).reason).toMatch(/Shape 0: mirror of/);
+  });
+
+  it('refuses a mirror that would put a second copy on top of the first (Loopy review)', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+    const hole = { circle: { diameter: 8, center: [-20, 5] } };
+    expect((await gd.shapes([hole, { mirror: { of: [0, 0], about: 'u' } }])).reason).toMatch(/Shape 1: mirror of names a shape twice/);
+    const again = [hole, { mirror: { of: [0], about: 'u' } }, { mirror: { of: 0, about: 'u' } }];
+    expect((await gd.shapes(again)).reason).toMatch(/Shape 2: shape 0 is already mirrored about 'u'/);
+    // The same shape about the other axis is a different copy: it passes the checks and fails only
+    // later, for want of a canvas.
+    // A copy landing on geometry already drawn: a hole on the axis, or one reflected onto another hole.
+    const onAxis = { circle: { diameter: 8, center: [0, 5] } };
+    expect((await gd.shapes([onAxis, { mirror: { of: [0], about: 'u' } }])).reason).toMatch(/Shape 1: the copy of shape 0 would land on geometry already drawn/);
+    const pair = [hole, { circle: { diameter: 4, center: [20, 5] } }, { mirror: { of: [0], about: 'u' } }];
+    expect((await gd.shapes(pair)).reason).toMatch(/Shape 2: the copy of shape 0 would land/);
+    // A copy landing on an earlier copy (Loopy review, round 3).
+    const copies = [{ circle: { diameter: 4, center: [10, 10] } }, { circle: { diameter: 6, center: [-10, -10] } },
+      { mirror: { of: [0], about: 'u' } }, { mirror: { of: [1], about: 'v' } }];
+    expect((await gd.shapes(copies)).reason).toMatch(/Shape 3: the copy of shape 1 would land/);
+    // A side reflected onto a drawn side, with corners that differ.
+    const sides = [{ rectangle: { width: 20, height: 10, center: [-20, 5] } }, { rectangle: { width: 20, height: 10, center: [25, 5] } },
+      { mirror: { of: [0], about: 'u' } }];
+    expect((await gd.shapes(sides)).reason).toMatch(/Shape 2: the copy of shape 0 would land/);
+    const other = [hole, { mirror: { of: [0], about: 'u' } }, { mirror: { of: [0], about: 'v' } }];
+    await expect(gd.shapes(other)).rejects.toThrow(/No 3D viewport/);
+  }, 20000);
 });

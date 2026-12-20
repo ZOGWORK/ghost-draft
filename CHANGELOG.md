@@ -2,6 +2,37 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.23.0
+
+- `shapes` takes `{ mirror: { of: [indexes], about: 'u' | 'v' } }`: earlier shapes copied across the
+  plane's axis with Onshape's sketch Mirror tool. The mirror line is a construction line drawn on the
+  axis, made Coincident with the default plane there and its ends placed, so the sketch stays fully
+  defined. Every copy's corners, centres and diameters are read back at their reflected places.
+- Typed values wait for Onshape's value box to settle: it can open with a rounded value and be
+  replaced a moment later, and a value typed into the first box was lost.
+- A placement read-back is retried for up to two seconds, and a rectangle's opposite corner is read
+  back too: a side whose typed value did not land had passed before.
+- A placement tries the plane's line at more points (a part lying along it takes the press), drops a
+  plane left selected from an earlier press, and undoes a dimension Onshape kept after an undo of its
+  value.
+- A failed shape in `shapes` returns its read-backs as `detail`.
+- From the Loopy review: the mirror line is made construction as soon as it is picked, a line that
+  cannot be picked is undone, and Mirror never runs while the line is off the axis or an end is not
+  placed. A mirror that names a shape twice, or mirrors a shape the same way again, is refused up
+  front. A value box that never settles is not typed into; its dimension is undone. A placement never
+  dimensions while a plane row stays selected. A dimension kept after an undo is found by a double
+  click on its label (which opens its value box) and undone, instead of by the sketch's state.
+- Second review round: a mirror whose copies do not all read back is undone copy by copy; a mirror
+  whose copy would land on geometry already drawn is refused up front; a value box that closes by
+  itself undoes nothing, and one that never settles is reported as such, not as a missed press.
+- Third review round: the mirror line is really made construction (the toggle's own press could
+  deselect it; seen live) and a line inferred onto the axis is accepted from its read-back ends. Every
+  copied side is read back, not just the corners, and a missed side or circle is pressed again before
+  the mirror is undone. The line spans each circle's full extent. A sketch whose state cannot be read
+  keeps good copies. A copy landing on an earlier copy, or a side along a drawn side, is refused. A
+  dimension already labelled where a placement's label goes is never undone in its place. A placement
+  reports a value box that never settled.
+
 ## 0.22.0
 
 - `shapes([...])` draws several rectangles, circles and profiles into the open sketch with the view

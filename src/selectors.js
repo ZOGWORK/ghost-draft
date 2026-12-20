@@ -103,6 +103,8 @@ var GD_SELECTORS = {
   selectionReadout: '.primary-measurements',
   // A selected circle's readout (read live 2026-12-18): "Diameter:8.000mm"
   diameterReadout: /^Diameter:\s*(-?[\d.]+)\s*mm/,
+  // A selected line's readout (read live 2026-12-19): "Length:46.000mm"
+  lengthReadout: /^Length:\s*(-?[\d.]+)\s*mm/,
 
   // Sketch tool names exactly as their tooltips say, without the shortcut
   sketchTools: {
@@ -113,6 +115,10 @@ var GD_SELECTORS = {
     tangentArc: 'Tangent arc',
     spline: 'Spline',
     dimension: 'Dimension',
+    // Read live 2026-12-19: Mirror takes the mirror line first, then each entity; Construction toggles the
+    // selected entities to construction geometry.
+    mirror: 'Mirror',
+    construction: 'Construction',
   },
 
   // A toolbar tool that is switched on (Dimension, a constraint tool) carries this class
