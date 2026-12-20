@@ -1821,29 +1821,61 @@ function createActions(doc, win, SEL, reader) {
       : [['uCount', P.countU, 1], ['vCount', P.countV, count], ['vSpacing', P.spacing, spacing]];
     // Only the labels this direction types into need to be on screen.
     const shown = steps.map(([name]) => labels[name]).concat(copies.map((p) => toPx(frame, p)), all.map((p) => toPx(frame, p)));
-    if (!onCanvas(frame, shown, 40)) return { ok: false, reason: 'Pattern copies or labels off screen: zoom out' };
+    if (!onCanvas(frame, shown, 40)) {
+      const off = steps.map(([name]) => name).filter((name) => !onCanvas(frame, [labels[name]], 40));
+      return {
+        ok: false,
+        reason: (off.length ? 'The pattern preview\'s ' + off.join(', ') + ' label would be off screen' : 'Pattern copies off screen') +
+          ': zoom out, or move the shapes away from the edge',
+      };
+    }
     const spot = emptySpot(frame, vp, shown.concat(preview.map((p) => toPx(frame, p)), avoid.map((p) => toPx(frame, p)), [frame.origin]));
     if (!spot) return { ok: false, reason: 'No empty place on screen to commit the pattern: zoom out' };
     const firstCopy = (geo[anchor.shape].circles[0] || {}).center || anchor.ref;
-    // A label press that misses lands on empty canvas, and a press there commits the preview at its
-    // defaults: such a pattern is found by its first default copy and undone.
+    // Where a pattern committed at Onshape's defaults puts its first copies. A press that lands on
+    // empty canvas commits the preview as it stands, so a cancelled pattern is checked for these.
+    const defaults = [shift('u', P.spacing)(firstCopy), shift('v', P.spacing)(firstCopy)];
+    // Probe points that already read as a sketch point before the pattern (one lying on an earlier
+    // shape's corner, seen live 2026-12-20) say nothing about stray copies, so they are left out.
+    const freeBefore = async (pts) => {
+      const out = [];
+      for (const p of pts) if (!(await checkPoint(frame, p)).ok) out.push(p);
+      return out;
+    };
+    const anyAt = async (pts) => {
+      for (const p of pts) if ((await checkPoint(frame, p)).ok) return true;
+      return false;
+    };
+    const defaultProbes = await freeBefore(defaults);
+    const copyProbes = await freeBefore(geo.flatMap((g) => g.points).map(copiesAt(1)));
+    const pastProbes = await freeBefore([copiesAt(count)(geo[0].points[0])].concat(along === 'v' ? [defaults[0]] : []));
     const cancel = async () => {
       key('Escape');
       await sleep(300);
       key('Escape');
       await sleep(400);
-      if ((await checkPoint(frame, shift('u', P.spacing)(firstCopy))).ok) {
+      let undone = 0;
+      for (; undone < 3; undone++) {
+        if (!(await anyAt(defaultProbes))) return { undone, clean: true };
         await activate(SEL.tools.undo);
         await sleep(1200);
-        return true;
       }
-      return false;
+      return { undone, clean: false };
     };
     // A box is taken only once it holds the same value twice, 250 ms apart (see settledBox), and only
     // when that value is the default the label should show: anything else is not this pattern's label.
+    // The preview redraws after each typed value; a press before it has (seen live: the v spacing
+    // label right after the v count) opens nothing, so the press is tried once more.
+    const openBox = () => (visible(doc.querySelector(SEL.canvasValueBox)) ? doc.querySelector(SEL.canvasValueBox) : null);
     const edit = async (at, want, value) => {
+      await sleep(1000);
       await pressCanvas(vp, at[0], at[1], null, true);
-      let box = await waitFor(() => (visible(doc.querySelector(SEL.canvasValueBox)) ? doc.querySelector(SEL.canvasValueBox) : null), 1500);
+      let box = await waitFor(openBox, 3000);
+      if (!box) {
+        await sleep(1000);
+        await pressCanvas(vp, at[0], at[1], null, true);
+        box = await waitFor(openBox, 3000);
+      }
       for (let i = 0; box && i < 8; i++) {
         const v = box.value;
         await sleep(250);
@@ -1859,10 +1891,16 @@ function createActions(doc, win, SEL, reader) {
     };
     const tries = [];
     for (const f of [0.5, 0.25]) {
+      // The entities are selected before the tool is switched on, which takes them as its selection:
+      // pressed with the tool on, a side lying along the preview's direction line hit the preview's
+      // own handles instead (seen live 2026-12-20). Nothing may be selected beforehand: a press on an
+      // entity already selected would drop it.
       key('Escape');
       await sleep(300);
-      await activate(SEL.sketchTools.linearPattern);
-      await sleep(400);
+      key('Escape');
+      if (!(await waitFor(() => !reader.text(doc.querySelector(SEL.selectionReadout)), 1500))) {
+        return { ok: false, reason: 'Something stayed selected in the sketch; the pattern was not started', tries };
+      }
       // The anchor entity first, then every other entity, each at a point f of the way along it.
       const presses = [];
       geo.forEach((g, k) => {
@@ -1880,6 +1918,7 @@ function createActions(doc, win, SEL, reader) {
         await pressCanvas(vp, q[0], q[1]);
         await sleep(300);
       }
+      await activate(SEL.sketchTools.linearPattern);
       // The preview and its labels take a moment to draw.
       await sleep(1200);
       const labelled = [];
@@ -1887,10 +1926,11 @@ function createActions(doc, win, SEL, reader) {
         const r = await edit(labels[name], want, value);
         labelled.push(Object.assign({ label: name, value }, r));
         if (!r.ok) {
-          const undone = await cancel();
+          const { undone, clean } = await cancel();
           return {
             ok: false, labelled, tries, undone, labels, spot,
-            reason: 'The pattern\'s ' + name + ' label ' + (r.read === null ? 'opened no value box' : 'showed ' + r.read) + '; the pattern was cancelled',
+            reason: 'The pattern\'s ' + name + ' label ' + (r.read === null ? 'opened no value box' : 'showed ' + r.read) +
+              (clean ? '; the pattern was cancelled' : '; the pattern was cancelled but copies at its default places are still there'),
           };
         }
       }
@@ -1898,17 +1938,30 @@ function createActions(doc, win, SEL, reader) {
       await sleep(800);
       key('Escape');
       await sleep(300);
-      const read = [];
-      for (let k = 1; k < count; k++) read.push(...flatReads(await readMapped(vp, frame, geo, copiesAt(k))));
-      const past = await checkPoint(frame, copiesAt(count)(geo[0].points[0]));
+      // The committed pattern's handles sit by its last copy for a moment and can hide a corner from the
+      // read (seen live 2026-12-20), so a read that misses is made once more after a pause.
+      const readAll = async () => {
+        const out = [];
+        for (let k = 1; k < count; k++) out.push(...flatReads(await readMapped(vp, frame, geo, copiesAt(k))));
+        return out;
+      };
+      let read = await readAll();
+      if (!read.every((r) => r.ok)) {
+        key('Escape');
+        await sleep(1500);
+        read = await readAll();
+      }
+      // Nothing one spacing past the last copy, and for a pattern along v nothing where the u count's
+      // default would have put a copy: either would mean a count did not land.
+      const past = await anyAt(pastProbes);
       const state = await sketchState();
-      tries.push({ at: f, labelled, read, past: past.ok, state });
-      if (read.every((r) => r.ok) && !past.ok && state === 'defined') return { ok: true, read, labelled, tries, state };
-      if (read.every((r) => r.ok) && !past.ok) return { ok: false, reason: 'Pattern copies read back but the sketch reads ' + state, read, tries, state };
+      tries.push({ at: f, labelled, read, past, state });
+      if (read.every((r) => r.ok) && !past && state === 'defined') return { ok: true, read, labelled, tries, state };
+      if (read.every((r) => r.ok) && !past) return { ok: false, reason: 'Pattern copies read back but the sketch reads ' + state, read, tries, state };
       // Not every copy is there: the pattern is undone, and checked gone, before trying again.
       await activate(SEL.tools.undo);
       await sleep(1200);
-      if ((await checkPoint(frame, copiesAt(1)(geo[0].points[0]))).ok) {
+      if (await anyAt(copyProbes)) {
         return { ok: false, reason: 'Pattern copies did not all read back, and Undo did not remove them', read, tries, state };
       }
     }
