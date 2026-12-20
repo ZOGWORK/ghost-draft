@@ -16,6 +16,43 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Sketch linear pattern in shapes (0.24.0)
+
+Run live 2026-12-20 in the "Ghost Draft 2" Part Studio, Chrome on macOS, Top plane (window 1440 × 1152,
+about 6.2–6.6 px/mm). The Onshape build was not re-read for these runs (the page-text read of the About
+dialog is blocked here); runs earlier that day were on 1.225.1001599.
+
+| Sketch | Result | Volume |
+| --- | --- | --- |
+| Top: `shapes` 56 × 24 rectangle at [44, 42], Ø5 circle at [24, 42], `pattern` of the circle, count 4, spacing 12, along u; extruded 3 mm | every shape and the pattern `ok: true`, sketch defined | 3796.38055 mm³ (Part 4) = 56·24·3 − 4·π·2.5²·3 = 3796.38056 |
+| Top: `shapes` 40 × 30 rectangle at [−38, 42], 10 × 4 slot at [−38, 33], `pattern` of the slot, count 3, spacing 8, along v; extruded 3 mm | V_RESULT | V_VOLUME |
+
+Feature tree before the runs: `Sketch 1, Extrude 1, Sketch 2, Extrude 2, Sketch 3, Extrude 3, Sketch 4,
+Extrude 4, Sketch 5` (Features 13); parts `Part 1, Part 2, Part 3`. After: TREE_AFTER.
+
+What the runs showed about Onshape's sketch Linear pattern (read live, 2026-12-20):
+
+- With the tool on and something selected, a preview appears at once: 3 instances along +u, 25 mm
+  apart, and 1 along v. Its count and spacing labels are drawn on the canvas, at fixed offsets from
+  an anchor: a circle's centre, or the lower-left end of the group's level or upright sides. Pressing
+  the sides in a different order (top side first) kept the same anchor.
+- A double press on a label opens a value box holding the default ("3", "1", "25 mm"). A press on
+  empty canvas commits the preview as it stands. One Undo removes a committed pattern whole.
+- The preview takes about a second to draw. A label press made sooner opens nothing, and the
+  follow-up press then lands on empty canvas and commits the defaults. Ghost Draft waits, presses again
+  once, and on a miss cancels and checks for (and undoes) copies at the default places.
+- Pressing entities with the tool already on can hit the preview's own handles. A side lying along
+  the preview's direction line is the case that does this. So the entities are now selected first and
+  the tool is switched on after.
+- Read-back probes are judged against a baseline taken before the pattern. One probe, the default u
+  copy's corner, fell on the big rectangle's right edge, so it read as a stray copy. A run on the
+  earlier code undid one step of the test sketch because of that. The sketch was cancelled, so nothing
+  outside it changed.
+- A probe read can leave an earlier shape's side or region selected, so the selection is cleared with
+  a press on empty canvas before the entities are pressed.
+- Probe sketches and failed test sketches from these runs (all made by Ghost Draft in this session)
+  were cancelled, not kept.
+
 ## Sketch mirror in shapes (0.23.0)
 
 **Final code (68d2bd3) verified live 2026-12-20**: one end-to-end run, every shape and the mirror

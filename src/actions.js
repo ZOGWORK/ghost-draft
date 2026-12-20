@@ -1848,7 +1848,11 @@ function createActions(doc, win, SEL, reader) {
     };
     const defaultProbes = await freeBefore(defaults);
     const copyProbes = await freeBefore(geo.flatMap((g) => g.points).map(copiesAt(1)));
-    const pastProbes = await freeBefore([copiesAt(count)(geo[0].points[0])].concat(along === 'v' ? [defaults[0]] : []));
+    // For a pattern along v, a u count that did not land leaves copies along u. The first default u
+    // place is no test: Onshape keeps the pattern's u handle, a sketch point, there even at count 1
+    // (seen live 2026-12-20). The second default u copy is checked instead.
+    const pastProbes = await freeBefore([copiesAt(count)(geo[0].points[0])]
+      .concat(along === 'v' ? [shift('u', 2 * P.spacing)(firstCopy)] : []));
     const cancel = async () => {
       key('Escape');
       await sleep(300);
@@ -1898,6 +1902,7 @@ function createActions(doc, win, SEL, reader) {
       key('Escape');
       await sleep(300);
       key('Escape');
+      await sleep(300);
       if (!(await waitFor(() => !reader.text(doc.querySelector(SEL.selectionReadout)), 1500))) {
         return { ok: false, reason: 'Something stayed selected in the sketch; the pattern was not started', tries };
       }

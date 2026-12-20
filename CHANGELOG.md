@@ -10,7 +10,10 @@ All notable changes. Versions follow [semver](https://semver.org/).
   to the originals by the pattern's own count and spacing, so the sketch stays fully defined without a
   dimension per copy. Every copy's corners, centres, sides and diameters are read back, and nothing
   may sit one spacing past the last copy. A pattern that fails before it is committed is cancelled;
-  one that does not read back is undone and tried once more.
+  one that does not read back is undone and tried once more. The shapes are selected before the tool
+  is switched on, and a label press that opens no value box is tried once more after a pause; a
+  missed press that commits Onshape's default pattern is found and undone. Read-back probes that
+  already hit a sketch point before the pattern (an earlier shape's corner) are left out.
 - A pattern is refused up front when its copies would overlap one another or land on geometry already
   drawn (including mirrored copies), and a mirror is refused when its copy would land on a pattern copy.
 
