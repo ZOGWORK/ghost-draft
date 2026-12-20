@@ -1001,7 +1001,7 @@ describe('mirror in shapes (0.23.0)', () => {
     expect((await gd.shapes([hole, { mirror: { of: [0.5], about: 'v' } }])).reason).toMatch(/mirror of must name/);
     // A mirror of a mirror is refused: its copies are already tied to their originals.
     const twice = [hole, { mirror: { of: 0, about: 'u' } }, { mirror: { of: [1], about: 'v' } }];
-    expect((await gd.shapes(twice)).reason).toMatch(/Shape 2: mirror of must name earlier shapes \(not mirrors\)/);
+    expect((await gd.shapes(twice)).reason).toMatch(/Shape 2: mirror of must name earlier shapes \(not mirrors or patterns\)/);
     // Refused up front, even after shapes that would draw.
     expect((await gd.shapes([{ mirror: { of: [0], about: 'u' } }])).reason).toMatch(/Shape 0: mirror of/);
   });
@@ -1029,5 +1029,54 @@ describe('mirror in shapes (0.23.0)', () => {
     expect((await gd.shapes(sides)).reason).toMatch(/Shape 2: the copy of shape 0 would land/);
     const other = [hole, { mirror: { of: [0], about: 'u' } }, { mirror: { of: [0], about: 'v' } }];
     await expect(gd.shapes(other)).rejects.toThrow(/No 3D viewport/);
+  }, 20000);
+});
+
+describe('pattern in shapes (0.24.0)', () => {
+  it('refuses a pattern it cannot make before touching the page', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+    const hole = { circle: { diameter: 6, center: [20, 40] } };
+    const p = (o) => ({ pattern: Object.assign({ of: [0], count: 4, spacing: 12, along: 'u' }, o) });
+    expect((await gd.shapes([hole, p({ along: 'x' })])).reason).toMatch(/Shape 1: pattern along must be 'u' or 'v'/);
+    expect((await gd.shapes([hole, p({ of: [1] })])).reason).toMatch(/Shape 1: pattern of must name earlier shapes/);
+    expect((await gd.shapes([hole, p({ of: [0, 0] })])).reason).toMatch(/each once/);
+    expect((await gd.shapes([hole, p({ count: 1 })])).reason).toMatch(/pattern count is the number of instances/);
+    expect((await gd.shapes([hole, p({ count: 2.5 })])).reason).toMatch(/pattern count/);
+    expect((await gd.shapes([hole, p({ count: 51 })])).reason).toMatch(/pattern count/);
+    expect((await gd.shapes([hole, p({ spacing: 0 })])).reason).toMatch(/non-zero number of mm/);
+    expect((await gd.shapes([hole, p({ spacing: 'a' })])).reason).toMatch(/non-zero number of mm/);
+    // Copies closer than the shape is wide would overlap one another.
+    expect((await gd.shapes([hole, p({ spacing: 6 })])).reason).toMatch(/more than the shapes are wide along u \(6 mm\)/);
+    expect((await gd.shapes([hole, p({ spacing: -5 })])).reason).toMatch(/more than the shapes are wide/);
+    // Patterns and mirrors of patterns are refused: their copies are already tied to the originals.
+    const twice = [hole, p({}), { pattern: { of: [1], count: 2, spacing: 20, along: 'v' } }];
+    expect((await gd.shapes(twice)).reason).toMatch(/Shape 2: pattern of must name earlier shapes \(not mirrors or patterns\)/);
+    expect((await gd.shapes([hole, p({}), { mirror: { of: [1], about: 'u' } }])).reason).toMatch(/not mirrors or patterns/);
+    // A slanted profile has no circle and no side along an axis to anchor the pattern's labels on.
+    const slant = { profile: { points: [[0, 0], [10, 5], [3, 12]] } };
+    expect((await gd.shapes([slant, { pattern: { of: [0], count: 2, spacing: 30, along: 'u' } }])).reason).toMatch(/a circle or a side along an axis/);
+  });
+
+  it('refuses copies that would land on geometry already drawn', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+    // The third copy lands on a hole drawn at [56, 40].
+    const row = [{ circle: { diameter: 6, center: [20, 40] } }, { circle: { diameter: 6, center: [56, 40] } },
+      { pattern: { of: [0], count: 4, spacing: 12, along: 'u' } }];
+    expect((await gd.shapes(row)).reason).toMatch(/Shape 2: pattern copy 3 would land on geometry already drawn/);
+    // A copy landing on a mirrored copy.
+    const mirrored = [{ circle: { diameter: 4, center: [10, 10] } }, { mirror: { of: [0], about: 'v' } },
+      { pattern: { of: [0], count: 2, spacing: -20, along: 'v' } }];
+    expect((await gd.shapes(mirrored)).reason).toMatch(/Shape 2: pattern copy 1 would land/);
+    // A mirror landing on a pattern copy.
+    const back = [{ circle: { diameter: 4, center: [10, 10] } }, { pattern: { of: [0], count: 2, spacing: -20, along: 'u' } },
+      { mirror: { of: [0], about: 'u' } }];
+    expect((await gd.shapes(back)).reason).toMatch(/Shape 2: the copy of shape 0 would land/);
+    // A rectangle's side along a drawn side.
+    const slots = [{ rectangle: { width: 8, height: 4, center: [0, 30] } }, { rectangle: { width: 8, height: 4, center: [26, 30] } },
+      { pattern: { of: [0], count: 3, spacing: 13, along: 'u' } }];
+    expect((await gd.shapes(slots)).reason).toMatch(/Shape 2: pattern copy 2 would land/);
+    // A valid pattern passes every check and fails only for want of a canvas.
+    await expect(gd.shapes([{ circle: { diameter: 6, center: [20, 40] } }, { pattern: { of: [0], count: 4, spacing: -12, along: 'v' } }]))
+      .rejects.toThrow(/No 3D viewport/);
   }, 20000);
 });

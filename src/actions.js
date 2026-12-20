@@ -1616,7 +1616,7 @@ function createActions(doc, win, SEL, reader) {
 
   const profile = (options) => iconsHidden(() => drawProfile(options));
 
-  const SHAPE_KINDS = ['rectangle', 'circle', 'profile', 'mirror'];
+  const SHAPE_KINDS = ['rectangle', 'circle', 'profile', 'mirror', 'pattern'];
 
   /**
    * Where a drawn shape can be pressed to pick it whole (a circle's lowest point, each edge's middle) and
@@ -1679,6 +1679,240 @@ function createActions(doc, win, SEL, reader) {
     };
     return earlier.some((e) => g.points.some((p) => e.points.some((q) => near(p, q))) ||
       g.lines.some((l) => linesOf(e).some((m) => along(l, m))));
+  }
+
+  // A shape's geometry (shapeGeometry) moved by d mm along the plane's u or v axis.
+  const shift = (along, d) => ([u, v]) => (along === 'u' ? [u + d, v] : [u, v + d]);
+  function shiftedGeometry(g, along, d) {
+    const at = shift(along, d);
+    return { points: g.points.map(at), lines: g.segments.filter((sg) => sg.kind === 'line').map((sg) => [at(sg.from), at(sg.to)]) };
+  }
+
+  /**
+   * The geometry drawn by the shapes before index i of a shapes() list: each shape, each mirrored copy
+   * and each pattern copy, for the overlap checks.
+   */
+  function drawnBefore(list, i) {
+    return list.slice(0, i).flatMap((m) => {
+      if (m.mirror) return [].concat(m.mirror.of).map((k) => mirroredGeometry(shapeGeometry(list[k]), m.mirror.about));
+      if (m.pattern) {
+        const { of, count, spacing, along } = m.pattern;
+        return [].concat(of).flatMap((k) => Array.from({ length: count - 1 }, (_, j) => shiftedGeometry(shapeGeometry(list[k]), along, (j + 1) * spacing)));
+      }
+      return [shapeGeometry(m)];
+    });
+  }
+
+  // Every read-back of readMapped in one list.
+  const flatReads = (copies) => copies.flatMap((r) => r.points.concat(r.sides, r.circles));
+
+  /**
+   * Read back copies of shapes at the places map(p) gives for their points: each corner or centre, each
+   * side's length (a press on its middle) and each circle's diameter (a press on its lowest point). For
+   * mirror and pattern copies.
+   */
+  async function readMapped(vp, frame, geo, map) {
+    const out = [];
+    for (const g of geo) {
+      const r = { points: [], sides: [], circles: [] };
+      for (const p of g.points) r.points.push(await checkPoint(frame, map(p)));
+      for (const [i, sg] of g.segments.entries()) {
+        const at = sg.kind === 'line' ? [(sg.from[0] + sg.to[0]) / 2, (sg.from[1] + sg.to[1]) / 2] : g.picks[i];
+        const q = toPx(frame, map(at));
+        const text = await readoutAt(vp, q[0], q[1], sg.kind === 'line' ? SEL.lengthReadout : null);
+        const len = sg.kind === 'line' ? Math.hypot(sg.to[0] - sg.from[0], sg.to[1] - sg.from[1]) : null;
+        const m = text && sg.kind === 'line' ? SEL.lengthReadout.exec(text) : null;
+        r.sides.push({ ok: sg.kind === 'line' ? !!m && Math.abs(Number(m[1]) - len) <= 1e-3 : !!text, side: sg.kind, expected: len, read: m ? Number(m[1]) : text });
+      }
+      for (const c of g.circles) {
+        const q = toPx(frame, map([c.center[0], c.center[1] - c.diameter / 2]));
+        const d = await diameterAt(vp, q[0], q[1]);
+        r.circles.push({ ok: d !== null && Math.abs(d - c.diameter) <= 1e-3, expected: c.diameter, read: d });
+      }
+      out.push(r);
+    }
+    return out;
+  }
+
+  /**
+   * The entity a pattern presses first, which decides where Onshape anchors its labels (read live
+   * 2026-12-20): a circle anchors at its centre, a line at its lower-left end. Only lines along an axis
+   * are used, where "lower-left" is the same whichever coordinate is compared first. null when the shapes
+   * have neither. Pure geometry.
+   */
+  function patternAnchor(geo) {
+    for (const [k, g] of geo.entries()) {
+      if (g.circles.length) return { shape: k, entity: 0, ref: g.circles[0].center };
+    }
+    for (const [k, g] of geo.entries()) {
+      for (const [i, sg] of g.segments.entries()) {
+        if (sg.kind !== 'line') continue;
+        const level = Math.abs(sg.from[1] - sg.to[1]) < 1e-9;
+        const upright = Math.abs(sg.from[0] - sg.to[0]) < 1e-9;
+        if (!level && !upright) continue;
+        const ref = (level ? sg.from[0] < sg.to[0] : sg.from[1] < sg.to[1]) ? sg.from : sg.to;
+        return { shape: k, entity: i, ref };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Where the preview's labels are, in px from the viewport's centre, for a pattern anchored at ref
+   * (model mm) with Onshape's default spacing. Pure, from SEL.patternPreview.
+   */
+  function patternLabels(frame, ref) {
+    const { spacing: D, labelOffset: off } = SEL.patternPreview;
+    const R = toPx(frame, ref);
+    const U = toPx(frame, [ref[0] + D, ref[1]]);
+    const V = toPx(frame, [ref[0], ref[1] + D]);
+    return {
+      uCount: [U[0] + off, U[1] + off],
+      uSpacing: [(R[0] + U[0]) / 2, R[1] + off],
+      vCount: [V[0] - off, V[1] - off],
+      vSpacing: [R[0] - off, (R[1] + V[1]) / 2],
+    };
+  }
+
+  /**
+   * A point of the canvas, in px from its centre, as far as can be from every point in avoid and clear
+   * of the open dialog: where a press commits a pattern preview without picking anything. null when no
+   * point is at least 60 px from all of them. Pure but for the dialog's place on the page.
+   */
+  function emptySpot(frame, vp, avoid) {
+    const d = openDialog();
+    const box = d && d.getBoundingClientRect();
+    const under = ([x, y]) => box && vp.cx + x > box.left - 20 && vp.cx + x < box.right + 20 && vp.cy + y > box.top - 20 && vp.cy + y < box.bottom + 20;
+    const [w, h] = frame.size;
+    let best = null;
+    for (let x = -w / 2 + 60; x <= w / 2 - 60; x += 30) {
+      for (let y = -h / 2 + 60; y <= h / 2 - 60; y += 30) {
+        if (under([x, y])) continue;
+        const gap = Math.min(...avoid.map(([ax, ay]) => Math.hypot(x - ax, y - ay)));
+        if (!best || gap > best.gap) best = { at: [x, y], gap };
+      }
+    }
+    return best && best.gap >= 60 ? best.at : null;
+  }
+
+  /**
+   * A linear pattern of earlier shapes of this sketch with Onshape's sketch Linear pattern, so the copies
+   * stay tied to the originals by the pattern's own count and spacing: count instances in all (the
+   * originals included), spacing mm apart along the plane's u or v axis (negative for -u or -v). The
+   * entities are pressed into the tool, the preview's count and spacing labels are typed into (each box
+   * is taken only when it shows the default it should), and a press on empty canvas commits it. Every
+   * copy's corners, centres, sides and diameters are read back, and nothing is read one spacing past the
+   * last copy. A pattern that fails before it is committed is cancelled; a committed one that does not
+   * read back is undone (one undo step) and tried once more with the sides pressed elsewhere.
+   */
+  async function patternShapes(frame, items, { count, spacing, along }, avoid) {
+    const geo = items.map(shapeGeometry);
+    const anchor = patternAnchor(geo);
+    if (!anchor) return { ok: false, reason: 'A pattern needs a circle or a side along an axis among its shapes' };
+    const vp = viewport();
+    const labels = patternLabels(frame, anchor.ref);
+    const P = SEL.patternPreview;
+    const copiesAt = (k) => shift(along, k * spacing);
+    const all = geo.flatMap((g) => g.points.concat(g.picks));
+    const copies = Array.from({ length: count - 1 }, (_, j) => all.map(copiesAt(j + 1))).flat();
+    const preview = [1, 2].flatMap((k) => all.map(shift('u', k * P.spacing)).concat(all.map(shift('v', k * P.spacing))));
+    const steps = along === 'u'
+      ? [['uCount', P.countU, count], ['uSpacing', P.spacing, spacing]]
+      : [['uCount', P.countU, 1], ['vCount', P.countV, count], ['vSpacing', P.spacing, spacing]];
+    // Only the labels this direction types into need to be on screen.
+    const shown = steps.map(([name]) => labels[name]).concat(copies.map((p) => toPx(frame, p)), all.map((p) => toPx(frame, p)));
+    if (!onCanvas(frame, shown, 40)) return { ok: false, reason: 'Pattern copies or labels off screen: zoom out' };
+    const spot = emptySpot(frame, vp, shown.concat(preview.map((p) => toPx(frame, p)), avoid.map((p) => toPx(frame, p)), [frame.origin]));
+    if (!spot) return { ok: false, reason: 'No empty place on screen to commit the pattern: zoom out' };
+    const firstCopy = (geo[anchor.shape].circles[0] || {}).center || anchor.ref;
+    // A label press that misses lands on empty canvas, and a press there commits the preview at its
+    // defaults: such a pattern is found by its first default copy and undone.
+    const cancel = async () => {
+      key('Escape');
+      await sleep(300);
+      key('Escape');
+      await sleep(400);
+      if ((await checkPoint(frame, shift('u', P.spacing)(firstCopy))).ok) {
+        await activate(SEL.tools.undo);
+        await sleep(1200);
+        return true;
+      }
+      return false;
+    };
+    // A box is taken only once it holds the same value twice, 250 ms apart (see settledBox), and only
+    // when that value is the default the label should show: anything else is not this pattern's label.
+    const edit = async (at, want, value) => {
+      await pressCanvas(vp, at[0], at[1], null, true);
+      let box = await waitFor(() => (visible(doc.querySelector(SEL.canvasValueBox)) ? doc.querySelector(SEL.canvasValueBox) : null), 1500);
+      for (let i = 0; box && i < 8; i++) {
+        const v = box.value;
+        await sleep(250);
+        const now = doc.querySelector(SEL.canvasValueBox);
+        if (now === box && visible(now) && now.value === v) break;
+        box = visible(now) ? now : null;
+      }
+      if (!box) return { ok: false, read: null };
+      const read = box.value;
+      if (Math.abs(mmOf(read) - want) > 1e-9) return { ok: false, read };
+      await setField(box, String(value));
+      return { ok: !visible(doc.querySelector(SEL.canvasValueBox)), read };
+    };
+    const tries = [];
+    for (const f of [0.5, 0.25]) {
+      key('Escape');
+      await sleep(300);
+      await activate(SEL.sketchTools.linearPattern);
+      await sleep(400);
+      // The anchor entity first, then every other entity, each at a point f of the way along it.
+      const presses = [];
+      geo.forEach((g, k) => {
+        g.segments.forEach((sg, i) => {
+          const p = sg.kind === 'line' ? [sg.from[0] + f * (sg.to[0] - sg.from[0]), sg.from[1] + f * (sg.to[1] - sg.from[1])] : g.picks[i];
+          presses.push({ first: k === anchor.shape && i === anchor.entity && !g.circles.length, p });
+        });
+        g.circles.forEach((c, i) => {
+          presses.push({ first: k === anchor.shape && i === 0, p: f === 0.5 ? [c.center[0], c.center[1] - c.diameter / 2] : [c.center[0], c.center[1] + c.diameter / 2] });
+        });
+      });
+      presses.sort((a, b) => Number(b.first) - Number(a.first));
+      for (const { p } of presses) {
+        const q = toPx(frame, p);
+        await pressCanvas(vp, q[0], q[1]);
+        await sleep(300);
+      }
+      // The preview and its labels take a moment to draw.
+      await sleep(1200);
+      const labelled = [];
+      for (const [name, want, value] of steps) {
+        const r = await edit(labels[name], want, value);
+        labelled.push(Object.assign({ label: name, value }, r));
+        if (!r.ok) {
+          const undone = await cancel();
+          return {
+            ok: false, labelled, tries, undone, labels, spot,
+            reason: 'The pattern\'s ' + name + ' label ' + (r.read === null ? 'opened no value box' : 'showed ' + r.read) + '; the pattern was cancelled',
+          };
+        }
+      }
+      await pressCanvas(vp, spot[0], spot[1]);
+      await sleep(800);
+      key('Escape');
+      await sleep(300);
+      const read = [];
+      for (let k = 1; k < count; k++) read.push(...flatReads(await readMapped(vp, frame, geo, copiesAt(k))));
+      const past = await checkPoint(frame, copiesAt(count)(geo[0].points[0]));
+      const state = await sketchState();
+      tries.push({ at: f, labelled, read, past: past.ok, state });
+      if (read.every((r) => r.ok) && !past.ok && state === 'defined') return { ok: true, read, labelled, tries, state };
+      if (read.every((r) => r.ok) && !past.ok) return { ok: false, reason: 'Pattern copies read back but the sketch reads ' + state, read, tries, state };
+      // Not every copy is there: the pattern is undone, and checked gone, before trying again.
+      await activate(SEL.tools.undo);
+      await sleep(1200);
+      if ((await checkPoint(frame, copiesAt(1)(geo[0].points[0]))).ok) {
+        return { ok: false, reason: 'Pattern copies did not all read back, and Undo did not remove them', read, tries, state };
+      }
+    }
+    return { ok: false, reason: 'Pattern copies did not all read back (two tries, each undone)', tries };
   }
 
   /**
@@ -1808,29 +2042,7 @@ function createActions(doc, win, SEL, reader) {
     };
     // Per shape: each reflected corner or centre, each copied side (the corners alone read back when
     // one side's press missed) and each copied circle.
-    const readCopies = async () => {
-      const out = [];
-      for (const g of geo) {
-        const r = { points: [], sides: [], circles: [] };
-        for (const p of g.points) r.points.push(await checkPoint(frame, reflect(about, p)));
-        for (const [i, sg] of g.segments.entries()) {
-          const at = sg.kind === 'line' ? [(sg.from[0] + sg.to[0]) / 2, (sg.from[1] + sg.to[1]) / 2] : g.picks[i];
-          const q = toPx(frame, reflect(about, at));
-          const text = await readoutAt(vp, q[0], q[1], sg.kind === 'line' ? SEL.lengthReadout : null);
-          const len = sg.kind === 'line' ? Math.hypot(sg.to[0] - sg.from[0], sg.to[1] - sg.from[1]) : null;
-          const m = text && sg.kind === 'line' ? SEL.lengthReadout.exec(text) : null;
-          r.sides.push({ ok: sg.kind === 'line' ? !!m && Math.abs(Number(m[1]) - len) <= 1e-3 : !!text, side: sg.kind, expected: len, read: m ? Number(m[1]) : text });
-        }
-        for (const c of g.circles) {
-          const q = toPx(frame, reflect(about, [c.center[0], c.center[1] - c.diameter / 2]));
-          const d = await diameterAt(vp, q[0], q[1]);
-          r.circles.push({ ok: d !== null && Math.abs(d - c.diameter) <= 1e-3, expected: c.diameter, read: d });
-        }
-        out.push(r);
-      }
-      return out;
-    };
-    const flat = (copies) => copies.flatMap((r) => r.points.concat(r.sides, r.circles));
+    const readCopies = () => readMapped(vp, frame, geo, (p) => reflect(about, p));
     await runMirror(geo.flatMap((g) => g.picks));
     let presses = geo.reduce((n, g) => n + g.picks.length, 0);
     let runs = 1;
@@ -1855,7 +2067,7 @@ function createActions(doc, win, SEL, reader) {
       runs += 1;
       copies = await readCopies();
     }
-    const read = flat(copies);
+    const read = flatReads(copies);
     const state = await sketchState();
     if (read.every((r) => r.ok) && state === 'defined') return { ok: true, onAxis: true, placed, read, state };
     // Every copy is in place: a sketch that is not defined (or whose state could not be read) is
@@ -1868,7 +2080,7 @@ function createActions(doc, win, SEL, reader) {
     for (let left = read; undone < presses + runs && left.some((r) => r.ok); undone++) {
       await activate(SEL.tools.undo);
       await sleep(1200);
-      left = flat(await readCopies());
+      left = flatReads(await readCopies());
     }
     return {
       ok: false, reason: 'Mirror copies did not all read back; ' + undone + ' steps undone, the construction line is left',
@@ -1905,8 +2117,10 @@ function createActions(doc, win, SEL, reader) {
    * Several shapes in the open sketch, drawn the way one sketch feeds one feature: a plate outline and
    * its holes, a row of slots. The view is measured once for all of them. Each item is one of
    *   { rectangle: { width, height, center, cornerRadius } }, { circle: { diameter, center } },
-   *   { profile: { points, close } }, { mirror: { of: [indexes], about: 'u' | 'v' } }
-   * mirror copies earlier shapes across the plane's axis u = 0 or v = 0 (see mirrorShapes).
+   *   { profile: { points, close } }, { mirror: { of: [indexes], about: 'u' | 'v' } },
+   *   { pattern: { of: [indexes], count, spacing, along: 'u' | 'v' } }
+   * mirror copies earlier shapes across the plane's axis u = 0 or v = 0 (see mirrorShapes); pattern
+   * repeats them count times in all, spacing mm apart along u or v (see patternShapes).
    * cornerRadius rounds all four corners (drawn as one profile of lines and tangent arcs).
    * A circle with the same diameter as an earlier one gets an Equal constraint to it instead of its own
    * diameter. Drawing stops at the first shape that fails; ok needs every shape drawn, placed and read
@@ -1918,14 +2132,42 @@ function createActions(doc, win, SEL, reader) {
     for (const [i, item] of list.entries()) {
       const kinds = item && typeof item === 'object' ? Object.keys(item) : [];
       if (kinds.length !== 1 || !SHAPE_KINDS.includes(kinds[0]) || !item[kinds[0]] || typeof item[kinds[0]] !== 'object') {
-        return { ok: false, reason: 'Shape ' + i + ' must be one of { rectangle }, { circle }, { profile }, { mirror }' };
+        return { ok: false, reason: 'Shape ' + i + ' must be one of { rectangle }, { circle }, { profile }, { mirror }, { pattern }' };
+      }
+      if (kinds[0] === 'pattern') {
+        const { of, count, spacing, along } = item.pattern;
+        if (along !== 'u' && along !== 'v') return { ok: false, reason: "Shape " + i + ": pattern along must be 'u' or 'v'" };
+        const ids = [].concat(of);
+        if (!ids.length || new Set(ids).size !== ids.length ||
+          !ids.every((k) => Number.isInteger(k) && k >= 0 && k < i && !list[k].mirror && !list[k].pattern)) {
+          return { ok: false, reason: 'Shape ' + i + ': pattern of must name earlier shapes (not mirrors or patterns) by index, each once' };
+        }
+        if (!(Number.isInteger(count) && count >= 2 && count <= 50)) {
+          return { ok: false, reason: 'Shape ' + i + ': pattern count is the number of instances, originals included: a whole number from 2 to 50' };
+        }
+        if (!(finiteMm(spacing) && spacing !== 0)) return { ok: false, reason: 'Shape ' + i + ': pattern spacing must be a non-zero number of mm' };
+        const geo = ids.map((k) => shapeGeometry(list[k]));
+        if (!patternAnchor(geo)) return { ok: false, reason: 'Shape ' + i + ': a pattern needs a circle or a side along an axis among its shapes' };
+        // Copies closer than the shapes are wide would overlap one another.
+        const w = along === 'u' ? 0 : 1;
+        const ends = geo.flatMap((g) => g.points.map((p) => p[w]).concat(g.circles.flatMap((c) => [c.center[w] - c.diameter / 2, c.center[w] + c.diameter / 2])));
+        if (Math.abs(spacing) <= Math.max(...ends) - Math.min(...ends)) {
+          return { ok: false, reason: 'Shape ' + i + ': pattern spacing must be more than the shapes are wide along ' + along + ' (' + (Math.max(...ends) - Math.min(...ends)) + ' mm)' };
+        }
+        const earlier = drawnBefore(list, i);
+        for (let k = 1; k < count; k++) {
+          if (geo.some((g) => overlaps(shiftedGeometry(g, along, k * spacing), earlier))) {
+            return { ok: false, reason: 'Shape ' + i + ': pattern copy ' + k + ' would land on geometry already drawn' };
+          }
+        }
+        continue;
       }
       if (kinds[0] === 'mirror') {
         const { of, about } = item.mirror;
         if (about !== 'u' && about !== 'v') return { ok: false, reason: "Shape " + i + ": mirror about must be 'u' or 'v'" };
         const ids = [].concat(of);
-        if (!ids.length || !ids.every((k) => Number.isInteger(k) && k >= 0 && k < i && !list[k].mirror)) {
-          return { ok: false, reason: 'Shape ' + i + ': mirror of must name earlier shapes (not mirrors) by index' };
+        if (!ids.length || !ids.every((k) => Number.isInteger(k) && k >= 0 && k < i && !list[k].mirror && !list[k].pattern)) {
+          return { ok: false, reason: 'Shape ' + i + ': mirror of must name earlier shapes (not mirrors or patterns) by index' };
         }
         // A shape mirrored twice the same way gets a second copy on top of the first, which the
         // read-backs cannot tell from one.
@@ -1938,9 +2180,7 @@ function createActions(doc, win, SEL, reader) {
         // reflected onto another hole) would sit on top of it, and its read-back would read the old one.
         // Earlier copies count as drawn too. A side lying along a drawn side overlaps it even when their
         // corners differ.
-        const earlier = list.slice(0, i).flatMap((m) => (m.mirror
-          ? [].concat(m.mirror.of).map((k) => mirroredGeometry(shapeGeometry(list[k]), m.mirror.about))
-          : [shapeGeometry(m)]));
+        const earlier = drawnBefore(list, i);
         const lands = ids.find((k) => overlaps(mirroredGeometry(shapeGeometry(list[k]), about), earlier));
         if (lands !== undefined) {
           return { ok: false, reason: 'Shape ' + i + ': the copy of shape ' + lands + ' would land on geometry already drawn' };
@@ -1979,6 +2219,10 @@ function createActions(doc, win, SEL, reader) {
       }
       if (kind === 'profile') r = await drawProfile(options, frame);
       if (kind === 'mirror') r = await mirrorShapes(frame, [].concat(options.of).map((k) => list[k]), options.about);
+      if (kind === 'pattern') {
+        const avoid = drawnBefore(list, list.indexOf(item)).flatMap((g) => g.points);
+        r = await patternShapes(frame, [].concat(options.of).map((k) => list[k]), options, avoid);
+      }
       if (kind === 'circle') {
         const twin = circles.find((c) => c.diameter === options.diameter);
         r = await placedCircle({ diameter: options.diameter, center: options.center, equalTo: twin && twin.center }, frame);

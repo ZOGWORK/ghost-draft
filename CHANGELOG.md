@@ -2,6 +2,18 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.24.0
+
+- `shapes` takes `{ pattern: { of: [indexes], count, spacing, along: 'u' | 'v' } }`: earlier shapes
+  repeated with Onshape's sketch Linear pattern, `count` instances in all (the originals included),
+  `spacing` mm apart along the plane's u or v axis (negative for the other way). The copies stay tied
+  to the originals by the pattern's own count and spacing, so the sketch stays fully defined without a
+  dimension per copy. Every copy's corners, centres, sides and diameters are read back, and nothing
+  may sit one spacing past the last copy. A pattern that fails before it is committed is cancelled;
+  one that does not read back is undone and tried once more.
+- A pattern is refused up front when its copies would overlap one another or land on geometry already
+  drawn (including mirrored copies), and a mirror is refused when its copy would land on a pattern copy.
+
 ## 0.23.0
 
 - `shapes` takes `{ mirror: { of: [indexes], about: 'u' | 'v' } }`: earlier shapes copied across the

@@ -119,7 +119,20 @@ var GD_SELECTORS = {
     // selected entities to construction geometry.
     mirror: 'Mirror',
     construction: 'Construction',
+    // Read live 2026-12-20: Linear pattern previews as soon as an entity is pressed (3 instances along +u
+    // 25 mm apart, 1 along +v); see patternPreview below.
+    linearPattern: 'Linear pattern',
   },
+
+  // Sketch Linear pattern's preview, read live 2026-12-20 (build 1.225.1001599, Top plane): instance
+  // counts and spacings are labels drawn on the canvas, anchored at the first entity pressed (a circle's
+  // centre, a line's lower-left end). The u count label sits 50 CSS px right of and below the first
+  // copy's anchor, the u spacing label 50 px below the middle of the gap; the v count label 50 px left of
+  // and above the first v copy's anchor, the v spacing label 50 px left of the middle. A double click on
+  // a label opens the canvas value box with the count ("3") or spacing ("25 mm"); a negative spacing
+  // reverses the direction. A press on empty canvas commits the pattern (Escape cancels it), and one Undo
+  // removes a committed pattern whole.
+  patternPreview: { spacing: 25, countU: 3, countV: 1, labelOffset: 50 },
 
   // A toolbar tool that is switched on (Dimension, a constraint tool) carries this class
   activeToolClass: 'is-active',

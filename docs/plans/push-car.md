@@ -33,7 +33,7 @@ In build order. Each item is verified live before the next one starts.
 3. **Done in 0.20.0.** **Sketch on a face** of the part, and on named offset planes.
 4. **Done in 0.21.0.** **Extrude end types and targets.** Symmetric, Through all, and Up to face. Add or Remove into a
    named part's merge scope.
-5. **Started in 0.22.0** (`shapes`: an outline and its holes in one sketch, Equal holes, rounded corners); sketch mirror in 0.23.0. Still to do: linear pattern, construction lines, and an extrude of chosen regions. **Complex sketches, few features** (asked for 2026-12-17). Several closed shapes in one sketch
+5. **Started in 0.22.0** (`shapes`: an outline and its holes in one sketch, Equal holes, rounded corners); sketch mirror in 0.23.0; linear pattern in 0.24.0. Still to do: construction lines, and an extrude of chosen regions. **Complex sketches, few features** (asked for 2026-12-17). Several closed shapes in one sketch
    (an outline with its holes, a row of slots) so one feature makes them all; construction lines,
    sketch mirror and sketch fillets; and an extrude that picks several regions of one sketch. Parts
    are recreated with as few features as the shape allows.
