@@ -1019,6 +1019,14 @@ describe('mirror in shapes (0.23.0)', () => {
     expect((await gd.shapes([onAxis, { mirror: { of: [0], about: 'u' } }])).reason).toMatch(/Shape 1: the copy of shape 0 would land on geometry already drawn/);
     const pair = [hole, { circle: { diameter: 4, center: [20, 5] } }, { mirror: { of: [0], about: 'u' } }];
     expect((await gd.shapes(pair)).reason).toMatch(/Shape 2: the copy of shape 0 would land/);
+    // A copy landing on an earlier copy (Loopy review, round 3).
+    const copies = [{ circle: { diameter: 4, center: [10, 10] } }, { circle: { diameter: 6, center: [-10, -10] } },
+      { mirror: { of: [0], about: 'u' } }, { mirror: { of: [1], about: 'v' } }];
+    expect((await gd.shapes(copies)).reason).toMatch(/Shape 3: the copy of shape 1 would land/);
+    // A side reflected onto a drawn side, with corners that differ.
+    const sides = [{ rectangle: { width: 20, height: 10, center: [-20, 5] } }, { rectangle: { width: 20, height: 10, center: [25, 5] } },
+      { mirror: { of: [0], about: 'u' } }];
+    expect((await gd.shapes(sides)).reason).toMatch(/Shape 2: the copy of shape 0 would land/);
     const other = [hole, { mirror: { of: [0], about: 'u' } }, { mirror: { of: [0], about: 'v' } }];
     await expect(gd.shapes(other)).rejects.toThrow(/No 3D viewport/);
   }, 20000);

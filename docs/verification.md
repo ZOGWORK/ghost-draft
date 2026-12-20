@@ -31,9 +31,39 @@ No action changes verification status based on this test.
 | Right: `shapes` 40 × 30 rectangle at [50, 0], one Ø5 hole at [45, 8], `mirror` of the hole about v; extruded 4 mm (second review round) | `ok: true`, every shape and the sketch defined | the plate touches Part 3's top edge, so Extrude 4 joined Part 3: 14016.72629 mm³ = 9373.80593 + (40·30·4 − 2·π·2.5²·4 = 4642.92037) = 14016.72630 |
 
 Feature tree after the re-runs: `Sketch 1, Extrude 1, Sketch 2, Extrude 2, Sketch 3, Extrude 3, Sketch 4,
-Extrude 4` (Features 12 with Origin and the three planes); parts `Part 1, Part 2, Part 3`. Part 3's volume
-matching a single region also shows the mirror line was construction: a solid line on the axis would
-have split the plate into two regions.
+Extrude 4` (Features 12 with Origin and the three planes); parts `Part 1, Part 2, Part 3`.
+
+The volumes do **not** show that the mirror line was construction: in Parts 2 and 3 the line ends inside
+the plate, where a solid line splits no region. A third review round found the Construction toggle had
+not taken (see below), so those lines are most likely solid. They change no volume.
+
+### Third review round (2026-12-20, build 1.225.1001599)
+
+A Right-plane sketch: a 40 × 50 outline at [−75, 0], a Ø14 circle at [−65, 12] and an 8 × 6
+rectangle at [−85, 13], both mirrored about v. Here the mirror line crosses the outline, so a solid
+line would split it into two regions. What the runs showed:
+
+- **The Construction toggle did not take.** Hovering showed the outline split in two, and pressing
+  Construction by hand turned the line dashed and the outline back into one region. Escape after
+  `pickLine`'s press does not always drop the line, so the toggle's own press deselected it. Now the
+  line is pressed only when it is not already selected, and the toggle runs only once the readout
+  shows this line selected; otherwise the line is undone. After the fix the line came out dashed and
+  the outline one region.
+- **Onshape can infer the line onto the axis** as it is drawn along v = 0. Coincident is then refused
+  as unsolvable. Both ends reading back exactly on the axis is accepted instead.
+- **Mirror missed sides of the small rectangle** in two runs (two of four sides not copied) while
+  every corner read back, which is Loopy's round-3 finding. The side read-backs caught it. The copies
+  were undone one at a time until none read back: 5 undo steps for 4 copies, because closing Mirror
+  takes a step of its own (a Redo brought back the last copy undone, so nothing older was undone). Missed
+  sides are now pressed again at a quarter and three quarters of their length. In the run with that
+  retry, every copy came out complete (four sides, the circle) with the line dashed.
+- Not yet shown live on the final code: a run that returns `ok: true` end to end. In the retry run the
+  view moved part way (while a long browser-tool call timed out), so every read-back missed and the
+  result was a safe `ok: false` with the copies kept; a later run was cut off by the tab guard, and
+  two more lost typed sizes (40.005 and 50.006 left instead of 40 and 50), which the far-corner and
+  placement checks caught. Typed values not landing in this browser is the open problem behind them.
+- A run cut off by the tab guard left **Sketch 5** (an underdefined outline) in the Part Studio; it has
+  not been deleted.
 
 Read live for the review fixes: sketch dimensions are drawn on the canvas, not in the page, so none
 can be counted from the page; a double click on a dimension's label opens its value box, Escape closes

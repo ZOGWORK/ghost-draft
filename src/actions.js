@@ -798,9 +798,16 @@ function createActions(doc, win, SEL, reader) {
    * ("Diameter:8.000mm"). null when the press did not select one circle.
    */
   async function diameterAt(vp, x, y) {
+    const text = await readoutAt(vp, x, y, SEL.diameterReadout);
+    const m = text && SEL.diameterReadout.exec(text);
+    return m ? Number(m[1]) : null;
+  }
+
+  /** The selection readout for a press at (x, y) once it matches pattern (any text when none), or null. */
+  async function readoutAt(vp, x, y, pattern) {
     const readout = () => reader.text(doc.querySelector(SEL.selectionReadout));
     await pressCanvas(vp, x, y);
-    const text = await waitFor(() => (SEL.diameterReadout.test(readout()) ? readout() : null), 2500);
+    const text = await waitFor(() => (readout() && (!pattern || pattern.test(readout())) ? readout() : null), 2500);
     // As in pointAt: Escape first, a second press where Escape leaves the circle selected (seen live:
     // a circle left selected blocked the next extrude's selection check).
     key('Escape');
@@ -810,8 +817,7 @@ function createActions(doc, win, SEL, reader) {
       await waitFor(() => !readout(), 1000);
     }
     await sleep(200);
-    const m = text && SEL.diameterReadout.exec(text);
-    return m ? Number(m[1]) : null;
+    return text;
   }
 
   /**
@@ -1026,6 +1032,10 @@ function createActions(doc, win, SEL, reader) {
       .concat([{ ref: frame.origin, via: SEL.origin }]);
     const want = Math.abs(distance);
     let stuck = false;
+    let unsettled = false;
+    // A dimension already labelled where this one's label goes, holding the same value, would look like
+    // one this call left behind after an undo: then nothing is undone a second time on its say-so.
+    const taken = await dimensionLeftAt(vp, place, [want]);
     for (const t of tries) {
       key('Escape');
       // A row that stays selected would join this dimension's picks: never dimension with one.
@@ -1037,7 +1047,9 @@ function createActions(doc, win, SEL, reader) {
       await pressCanvas(vp, t.ref[0], t.ref[1]);
       await pressCanvas(vp, at[0], at[1]);
       await pressCanvas(vp, place[0], place[1]);
-      const { box } = await settledBox();
+      const settled = await settledBox();
+      const box = settled.box;
+      unsettled = unsettled || !!settled.unsettled;
       const measured = box ? box.value : null;
       const mm = mmOf(measured);
       if (box && Math.abs(mm - want) <= Math.max(0.5, 0.03 * want)) {
@@ -1059,7 +1071,7 @@ function createActions(doc, win, SEL, reader) {
         await sleep(900);
         // Onshape can keep the dimension and undo only the typed value. Its label is still where it was
         // placed, holding the measured or the typed value: then it is undone too.
-        if (await dimensionLeftAt(vp, place, [mm, want])) {
+        if (!taken && (await dimensionLeftAt(vp, place, [mm, want]))) {
           await activate(SEL.tools.undo);
           await sleep(900);
         }
@@ -1077,6 +1089,9 @@ function createActions(doc, win, SEL, reader) {
     // value and the read-back fails (seen live in an unfocused browser pane, 2026-12-18).
     const unfocused = doc.hasFocus && !doc.hasFocus() ? '; the page does not have keyboard focus: click it once' : '';
     const held = stuck ? '; a row other than the sketch stayed selected' : '';
+    if (unsettled) {
+      return { ok: false, reason: 'The value box kept changing and never settled (each dimension undone); try again' + unfocused + held, value: withUnits(want) };
+    }
     return { ok: false, reason: 'No placement pick measured ' + want + ' mm from ' + plane + unfocused + held, value: withUnits(want) };
   }
 
@@ -1612,7 +1627,7 @@ function createActions(doc, win, SEL, reader) {
     const o = item[kind];
     if (kind === 'circle') {
       const [cu, cv] = o.center;
-      return { picks: [[cu, cv - o.diameter / 2]], points: [o.center], circles: [{ center: o.center, diameter: o.diameter }] };
+      return { picks: [[cu, cv - o.diameter / 2]], points: [o.center], circles: [{ center: o.center, diameter: o.diameter }], segments: [] };
     }
     const plan = planProfile(kind === 'profile' ? o : o.cornerRadius !== undefined ? roundedRectangle(o)
       : rectangleProfile(o));
@@ -1621,7 +1636,7 @@ function createActions(doc, win, SEL, reader) {
       const a = Math.atan2(sg.from[1] - sg.center[1], sg.from[0] - sg.center[0]) + sg.sweep / 2;
       return [sg.center[0] + sg.radius * Math.cos(a), sg.center[1] + sg.radius * Math.sin(a)];
     });
-    return { picks, points: plan.vertices, circles: [] };
+    return { picks, points: plan.vertices, circles: [], segments: plan.segments };
   }
 
   function rectangleProfile({ width, height, center: [cu, cv] }) {
@@ -1635,6 +1650,37 @@ function createActions(doc, win, SEL, reader) {
   // Reflect [u, v] about the line u = 0 (about 'u') or v = 0 (about 'v').
   const reflect = (about, [u, v]) => (about === 'u' ? [-u, v] : [u, -v]);
 
+  // A shape's geometry (shapeGeometry) reflected about the axis: its corners, centres and line sides.
+  function mirroredGeometry(g, about) {
+    return {
+      points: g.points.map((p) => reflect(about, p)),
+      lines: g.segments.filter((sg) => sg.kind === 'line').map((sg) => [reflect(about, sg.from), reflect(about, sg.to)]),
+    };
+  }
+
+  /**
+   * Whether geometry would sit on top of earlier geometry: a corner or centre on an earlier one, or a
+   * line side along an earlier side (on the same line, overlapping by more than a point).
+   */
+  function overlaps(g, earlier) {
+    const tol = 1e-6;
+    const near = (p, q) => Math.abs(p[0] - q[0]) <= tol && Math.abs(p[1] - q[1]) <= tol;
+    const linesOf = (e) => e.lines || e.segments.filter((sg) => sg.kind === 'line').map((sg) => [sg.from, sg.to]);
+    const along = ([a, b], [c, d]) => {
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy);
+      if (!len) return false;
+      const off = (p) => Math.abs(dx * (p[1] - a[1]) - dy * (p[0] - a[0])) / len;
+      if (off(c) > tol || off(d) > tol) return false;
+      const t = (p) => ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len;
+      const [lo, hi] = [Math.min(t(c), t(d)), Math.max(t(c), t(d))];
+      return Math.min(hi, len) - Math.max(lo, 0) > tol;
+    };
+    return earlier.some((e) => g.points.some((p) => e.points.some((q) => near(p, q))) ||
+      g.lines.some((l) => linesOf(e).some((m) => along(l, m))));
+  }
+
   /**
    * Mirror earlier shapes of this sketch about the plane's axis u = 0 ('u': the upright line through the
    * Origin) or v = 0 ('v': the level one), the way a CAD user does: a construction line on that axis,
@@ -1647,7 +1693,10 @@ function createActions(doc, win, SEL, reader) {
   async function mirrorShapes(frame, items, about) {
     const geo = items.map(shapeGeometry);
     const across = about === 'u' ? 1 : 0; // the coordinate the mirror line runs along
-    const span = geo.flatMap((g) => g.points.concat(g.picks)).map((p) => p[across]);
+    // A circle's whole extent along the line, not just its centre and lowest point: a line shorter than
+    // a large circle would lie inside it, where no press can pick the line.
+    const span = geo.flatMap((g) => g.points.concat(g.picks).map((p) => p[across])
+      .concat(g.circles.flatMap((c) => [c.center[across] - c.diameter / 2, c.center[across] + c.diameter / 2])));
     // 6 mm past the shapes: far enough to press, and short of an outline drawn round them.
     const from = Math.min(...span) - 6;
     const to = Math.max(...span) + 6;
@@ -1687,14 +1736,39 @@ function createActions(doc, win, SEL, reader) {
       await sleep(900);
       return { ok: false, reason: 'Could not pick the mirror line (undone): every press landed on something else' };
     }
+    // Escape after pickLine's press does not always drop the line, and a press on a selected line
+    // deselects it, so the Construction toggle then changed nothing (seen live 2026-12-20: a solid line
+    // split the outline into two regions). The line is pressed only when it is not already selected,
+    // after the half second in which a second press would be a double press, and the toggle runs only
+    // once the readout shows this line, and nothing else, selected.
+    const lineSelected = () => {
+      const m = SEL.lengthReadout.exec(reader.text(doc.querySelector(SEL.selectionReadout)) || '');
+      return m && Math.abs(Number(m[1]) - (to - from)) <= 0.5 ? m[0] : null;
+    };
     const toConstruction = async (p) => {
-      await pressCanvas(vp, p[0], p[1]);
+      await sleep(700);
+      if (!lineSelected()) {
+        key('Escape');
+        await sleep(300);
+        await pressCanvas(vp, p[0], p[1]);
+      }
+      const text = await waitFor(lineSelected, 2000);
+      if (!text) {
+        key('Escape');
+        await sleep(300);
+        return false;
+      }
       await activate(SEL.sketchTools.construction);
       await sleep(500);
       key('Escape');
       await sleep(300);
+      return true;
     };
-    await toConstruction(mid);
+    if (!(await toConstruction(mid))) {
+      await activate(SEL.tools.undo);
+      await sleep(900);
+      return { ok: false, reason: 'Could not select the mirror line alone to make it construction (undone)' };
+    }
     // On the axis: Coincident with the default plane through it. Its ends: placed along the axis.
     const onAxis = await constrain('Coincident', [mid, zeroPlane(frame, about === 'u' ? 0 : 1)]);
     const which = about === 'u' ? 1 : 0;
@@ -1703,54 +1777,101 @@ function createActions(doc, win, SEL, reader) {
       const label = which ? [px[0] + 50 + 26 * k, (frame.origin[1] + px[1]) / 2] : [(frame.origin[0] + px[0]) / 2, px[1] + 50 + 26 * k];
       placed.push(await placeFrom(frame, px, label, t, which, landedAt(frame, end(t), which)));
     }
+    // Onshape can infer the line onto the axis as it is drawn along it; Coincident is then redundant and
+    // refused as unsolvable (seen live 2026-12-20, about v). Both ends reading back exactly on the axis,
+    // where they were placed, shows the same.
+    if (!onAxis.ok && placed.every((d) => d && d.ok)) {
+      const ends = [await checkPoint(frame, end(from)), await checkPoint(frame, end(to))];
+      if (ends.every((e) => e.ok)) onAxis.ok = true;
+    }
     // Copies tied to a line that can still move, or sits off the axis, would be wrong: no Mirror then.
     if (!onAxis.ok || !placed.every((d) => d && d.ok)) {
       return { ok: false, reason: 'Mirror line not placed on the axis; it is left as construction geometry', onAxis: !!onAxis.ok, placed };
     }
     mid = await pickLine();
     if (!mid) return { ok: false, reason: 'Could not pick the placed mirror line', onAxis: !!onAxis.ok, placed };
-    await activate(SEL.sketchTools.mirror);
-    await sleep(400);
-    await pressCanvas(vp, mid[0], mid[1]);
-    await sleep(400);
-    for (const g of geo) {
-      for (const pick of g.picks) {
+    // Onshape's Mirror: the line first, then each entity, each copy committed as it is pressed.
+    const runMirror = async (points) => {
+      await activate(SEL.sketchTools.mirror);
+      await sleep(400);
+      await pressCanvas(vp, mid[0], mid[1]);
+      await sleep(400);
+      for (const pick of points) {
         const px = toPx(frame, pick);
         await pressCanvas(vp, px[0], px[1]);
         await sleep(300);
       }
-    }
-    key('Escape');
-    await sleep(500);
-    key('Escape');
-    await sleep(300);
+      key('Escape');
+      await sleep(500);
+      key('Escape');
+      await sleep(300);
+    };
+    // Per shape: each reflected corner or centre, each copied side (the corners alone read back when
+    // one side's press missed) and each copied circle.
     const readCopies = async () => {
-      const read = [];
+      const out = [];
       for (const g of geo) {
-        for (const p of g.points) read.push(await checkPoint(frame, reflect(about, p)));
+        const r = { points: [], sides: [], circles: [] };
+        for (const p of g.points) r.points.push(await checkPoint(frame, reflect(about, p)));
+        for (const [i, sg] of g.segments.entries()) {
+          const at = sg.kind === 'line' ? [(sg.from[0] + sg.to[0]) / 2, (sg.from[1] + sg.to[1]) / 2] : g.picks[i];
+          const q = toPx(frame, reflect(about, at));
+          const text = await readoutAt(vp, q[0], q[1], sg.kind === 'line' ? SEL.lengthReadout : null);
+          const len = sg.kind === 'line' ? Math.hypot(sg.to[0] - sg.from[0], sg.to[1] - sg.from[1]) : null;
+          const m = text && sg.kind === 'line' ? SEL.lengthReadout.exec(text) : null;
+          r.sides.push({ ok: sg.kind === 'line' ? !!m && Math.abs(Number(m[1]) - len) <= 1e-3 : !!text, side: sg.kind, expected: len, read: m ? Number(m[1]) : text });
+        }
         for (const c of g.circles) {
           const q = toPx(frame, reflect(about, [c.center[0], c.center[1] - c.diameter / 2]));
           const d = await diameterAt(vp, q[0], q[1]);
-          read.push({ ok: d !== null && Math.abs(d - c.diameter) <= 1e-3, expected: c.diameter, read: d });
+          r.circles.push({ ok: d !== null && Math.abs(d - c.diameter) <= 1e-3, expected: c.diameter, read: d });
         }
+        out.push(r);
       }
-      return read;
+      return out;
     };
-    const read = await readCopies();
+    const flat = (copies) => copies.flatMap((r) => r.points.concat(r.sides, r.circles));
+    await runMirror(geo.flatMap((g) => g.picks));
+    let presses = geo.reduce((n, g) => n + g.picks.length, 0);
+    let runs = 1;
+    let copies = await readCopies();
+    // A press can land on a dimension's text or witness line instead of the entity (seen live
+    // 2026-12-20: two sides of a small rectangle not copied). Only the entities whose copy is missing
+    // are pressed again, at other points along them: a side at a quarter, then three quarters, of its
+    // length, a circle at its top, then its side.
+    for (const f of [0.25, 0.75]) {
+      const again = [];
+      geo.forEach((g, k) => {
+        g.segments.forEach((sg, i) => {
+          if (!copies[k].sides[i].ok && sg.kind === 'line') again.push([sg.from[0] + f * (sg.to[0] - sg.from[0]), sg.from[1] + f * (sg.to[1] - sg.from[1])]);
+        });
+        g.circles.forEach((c, i) => {
+          if (!copies[k].circles[i].ok) again.push(f < 0.5 ? [c.center[0], c.center[1] + c.diameter / 2] : [c.center[0] + c.diameter / 2, c.center[1]]);
+        });
+      });
+      if (!again.length) break;
+      await runMirror(again);
+      presses += again.length;
+      runs += 1;
+      copies = await readCopies();
+    }
+    const read = flat(copies);
     const state = await sketchState();
     if (read.every((r) => r.ok) && state === 'defined') return { ok: true, onAxis: true, placed, read, state };
-    // Mirror commits one copy per entity pressed, so a pick that missed leaves a partial mirror. A copy
-    // made by Mirror sits exactly at its reflected place, so copies are undone one at a time until none
-    // reads back there (never more undos than entities pressed).
-    const presses = geo.reduce((n, g) => n + g.picks.length, 0);
+    // Every copy is in place: a sketch that is not defined (or whose state could not be read) is
+    // reported, and the copies are kept.
+    if (read.every((r) => r.ok)) return { ok: false, reason: 'Mirror copies read back but the sketch reads ' + state, onAxis: true, placed, read, state };
+    // A partial mirror is undone. A copy made by Mirror sits exactly at its reflected place, so copies
+    // are undone one at a time until none reads back there: never more undos than entities pressed,
+    // plus one per Mirror run (closing the tool was seen live to take an undo step of its own).
     let undone = 0;
-    for (let left = read; undone < presses && left.some((r) => r.ok); undone++) {
+    for (let left = read; undone < presses + runs && left.some((r) => r.ok); undone++) {
       await activate(SEL.tools.undo);
-      await sleep(900);
-      left = await readCopies();
+      await sleep(1200);
+      left = flat(await readCopies());
     }
     return {
-      ok: false, reason: 'Mirror copies did not all read back; ' + undone + ' copied entities undone, the construction line is left',
+      ok: false, reason: 'Mirror copies did not all read back; ' + undone + ' steps undone, the construction line is left',
       onAxis: true, placed, read, state, undone,
     };
   }
@@ -1815,15 +1936,12 @@ function createActions(doc, win, SEL, reader) {
         }
         // A copy whose corner or centre lands on geometry already drawn (a hole centred on the axis, or
         // reflected onto another hole) would sit on top of it, and its read-back would read the old one.
-        const near = (p, q) => Math.abs(p[0] - q[0]) <= 1e-6 && Math.abs(p[1] - q[1]) <= 1e-6;
-        const earlier = list.slice(0, i).filter((m) => !m.mirror).flatMap((m) => {
-          try {
-            return shapeGeometry(m).points;
-          } catch {
-            return [];
-          }
-        });
-        const lands = ids.find((k) => shapeGeometry(list[k]).points.some((p) => earlier.some((q) => near(reflect(about, p), q))));
+        // Earlier copies count as drawn too. A side lying along a drawn side overlaps it even when their
+        // corners differ.
+        const earlier = list.slice(0, i).flatMap((m) => (m.mirror
+          ? [].concat(m.mirror.of).map((k) => mirroredGeometry(shapeGeometry(list[k]), m.mirror.about))
+          : [shapeGeometry(m)]));
+        const lands = ids.find((k) => overlaps(mirroredGeometry(shapeGeometry(list[k]), about), earlier));
         if (lands !== undefined) {
           return { ok: false, reason: 'Shape ' + i + ': the copy of shape ' + lands + ' would land on geometry already drawn' };
         }

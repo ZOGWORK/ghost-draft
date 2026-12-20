@@ -25,6 +25,13 @@ All notable changes. Versions follow [semver](https://semver.org/).
 - Second review round: a mirror whose copies do not all read back is undone copy by copy; a mirror
   whose copy would land on geometry already drawn is refused up front; a value box that closes by
   itself undoes nothing, and one that never settles is reported as such, not as a missed press.
+- Third review round: the mirror line is really made construction (the toggle's own press could
+  deselect it; seen live) and a line inferred onto the axis is accepted from its read-back ends. Every
+  copied side is read back, not just the corners, and a missed side or circle is pressed again before
+  the mirror is undone. The line spans each circle's full extent. A sketch whose state cannot be read
+  keeps good copies. A copy landing on an earlier copy, or a side along a drawn side, is refused. A
+  dimension already labelled where a placement's label goes is never undone in its place. A placement
+  reports a value box that never settled.
 
 ## 0.22.0
 
