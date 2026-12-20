@@ -18,9 +18,13 @@ No action changes verification status based on this test.
 
 ## Sketch mirror in shapes (0.23.0)
 
-**Verified live 2026-12-19** in a new "Ghost Draft 2" Part Studio, in Chrome on macOS (window
-1736 × 899, about 4.7 px/mm). Re-run after the Loopy review fixes on Onshape build **1.225.1001599**
-(about 7.3 px/mm), Part 3 below.
+**Final code (68d2bd3) verified live 2026-12-20**: one end-to-end run, every shape and the mirror
+`ok: true`, sketch defined, line dashed (see "End to end on the final code" below). That run was
+not extruded, and its Onshape build was not re-read (earlier runs that day were on 1.225.1001599).
+The tables are from earlier code: first run 2026-12-19 in a new "Ghost Draft 2" Part Studio, in
+Chrome on macOS (window 1736 × 899, about 4.7 px/mm), then re-run after the first Loopy fixes on
+build **1.225.1001599** (about 7.3 px/mm), Part 3 below. Their volumes do not cover the third-round
+changes (construction toggle, side retries, undo).
 
 | Sketch | Result | Volume |
 | --- | --- | --- |
