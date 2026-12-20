@@ -16,6 +16,12 @@ All notable changes. Versions follow [semver](https://semver.org/).
   plane left selected from an earlier press, and undoes a dimension Onshape kept after an undo of its
   value.
 - A failed shape in `shapes` returns its read-backs as `detail`.
+- From the Loopy review: the mirror line is made construction as soon as it is picked, a line that
+  cannot be picked is undone, and Mirror never runs while the line is off the axis or an end is not
+  placed. A mirror that names a shape twice, or mirrors a shape the same way again, is refused up
+  front. A value box that never settles is not typed into; its dimension is undone. A placement never
+  dimensions while a plane row stays selected. A dimension kept after an undo is found by a double
+  click on its label (which opens its value box) and undone, instead of by the sketch's state.
 
 ## 0.22.0
 

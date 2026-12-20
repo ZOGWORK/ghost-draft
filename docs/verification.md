@@ -19,12 +19,25 @@ No action changes verification status based on this test.
 ## Sketch mirror in shapes (0.23.0)
 
 **Verified live 2026-12-19** in a new "Ghost Draft 2" Part Studio, in Chrome on macOS (window
-1736 × 899, about 4.7 px/mm).
+1736 × 899, about 4.7 px/mm). Re-run after the Loopy review fixes on Onshape build **1.225.1001599**
+(about 7.3 px/mm), Part 3 below.
 
 | Sketch | Result | Volume |
 | --- | --- | --- |
 | Top: `shapes` 100 × 40 rectangle, two Ø8 holes, `mirror` of both about u | defined; both copies read back at [35, ±8], Ø8 | 18973.76868 mm³ (Part 1; the rectangle came out 39.958 high, which the old read-back missed: see below) |
 | Front: `shapes` 100 × 40 rectangle at [0, 30], two Ø8 holes, `mirror` of both about u | defined; copies read back at [35, 38] and [35, 22], Ø8 | 18994.69091 mm³ (Part 2) = 100·40·5 − 4·π·4²·5 = 18994.69035 |
+| Right: `shapes` 80 × 30 rectangle at [0, −30], one Ø6 hole at [−25, −30], `mirror` of the hole about u; extruded 4 mm | `ok: true`, every shape and the sketch defined | 9373.80593 mm³ (Part 3) = 80·30·4 − 2·π·3²·4 = 9373.80533 |
+
+Feature tree after the re-run: `Sketch 1, Extrude 1, Sketch 2, Extrude 2, Sketch 3, Extrude 3`
+(Features 10 with Origin and the three planes); parts `Part 1, Part 2, Part 3`. Part 3's volume
+matching a single region also shows the mirror line was construction: a solid line on the axis would
+have split the plate into two regions.
+
+Read live for the review fixes: sketch dimensions are drawn on the canvas, not in the page, so none
+can be counted from the page; a double click on a dimension's label opens its value box, Escape closes
+it without a change, and a double click on empty canvas opens nothing. The failure paths (a line that
+cannot be picked, a placement that fails, a box that never settles, a kept dimension) did not occur in
+this run and are covered by unit tests only.
 
 What the live runs taught:
 

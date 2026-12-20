@@ -85,6 +85,12 @@ function createActions(doc, win, SEL, reader) {
     for (const t of ['pointerup', 'mouseup']) dispatch(target, mouseEvent(t, up));
     if (opts.button === 2) dispatch(target, mouseEvent('contextmenu', up));
     else dispatch(target, mouseEvent('click', up));
+    if (opts.double) {
+      // The second press of a double click, then the dblclick event itself.
+      for (const t of ['pointerdown', 'mousedown']) dispatch(target, mouseEvent(t, Object.assign({}, down, { detail: 2 })));
+      for (const t of ['pointerup', 'mouseup', 'click']) dispatch(target, mouseEvent(t, Object.assign({}, up, { detail: 2 })));
+      dispatch(target, mouseEvent('dblclick', Object.assign({}, up, { detail: 2 })));
+    }
     return target;
   }
 
@@ -306,13 +312,13 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /** Press the viewport at a point given in px from its centre, moving the pointer there first. */
-  async function pressCanvas(vp, dx, dy, beforePress) {
+  async function pressCanvas(vp, dx, dy, beforePress, double = false) {
     const x = vp.cx + dx;
     const y = vp.cy + dy;
     move(vp, x, y);
     await sleep(120);
     if (beforePress) beforePress();
-    press(vp.el, { x, y, target: vp.el });
+    press(vp.el, { x, y, target: vp.el, double });
     await sleep(250);
   }
 
@@ -596,7 +602,9 @@ function createActions(doc, win, SEL, reader) {
    * The canvas value box once Onshape has settled it. The box can open with a rounded value
    * ("49.948 mm") and be replaced a moment later by one with the full value ("49.94771 mm"); a value
    * typed into the first is lost and the drawn size stays (seen live in Chrome on macOS). So the box is
-   * taken only when the same element holds the same value twice, 250 ms apart.
+   * taken only when the same element holds the same value twice, 250 ms apart. A box that never
+   * settles is not typed into: Escape commits the new dimension at its measured value, so it is undone,
+   * and null is returned as when no box opened.
    */
   async function settledBox(timeout = 3000) {
     const open = () => {
@@ -604,14 +612,42 @@ function createActions(doc, win, SEL, reader) {
       return visible(b) ? b : null;
     };
     let box = await waitFor(open, timeout);
-    for (let i = 0; box && i < 8; i++) {
-      const value = box.value;
+    if (!box) return null;
+    for (let i = 0; i < 8; i++) {
+      const value = box && box.value;
       await sleep(250);
       const now = open();
-      if (now === box && now.value === value) return box;
+      if (box && now === box && now.value === value) return box;
       box = now;
     }
-    return box;
+    key('Escape');
+    await sleep(300);
+    await activate(SEL.tools.undo);
+    await sleep(900);
+    return null;
+  }
+
+  /**
+   * Whether a dimension is still at a label point after an undo, and so was not removed by it. Sketch
+   * dimensions are drawn on the canvas, not in the page, but a double click on one's label opens its
+   * value box (read live 2026-12-19), and one on empty canvas opens nothing. Escape then closes the box
+   * without changing the dimension. Only a box near one of the values the tried dimension held counts,
+   * so an older dimension whose label happens to lie there is never taken for it.
+   */
+  async function dimensionLeftAt(vp, place, values) {
+    key('Escape');
+    key('Escape');
+    await sleep(200);
+    await pressCanvas(vp, place[0], place[1], null, true);
+    const box = await waitFor(() => {
+      const b = doc.querySelector(SEL.canvasValueBox);
+      return visible(b) ? b : null;
+    }, 1200);
+    if (!box) return false;
+    const mm = mmOf(box.value);
+    key('Escape');
+    await sleep(300);
+    return values.some((v) => Math.abs(mm - v) <= 1e-3);
   }
 
   // place may be one point or a list of candidates. A label press that lands on other geometry makes
@@ -945,19 +981,22 @@ function createActions(doc, win, SEL, reader) {
   /**
    * Deselect rows picked in the open sketch (a plane pressed on its edge-on line), leaving the sketch's own
    * row alone. Escape does not always drop them (seen live in Chrome on macOS: Top stayed selected), and
-   * a plane left selected joins the next Dimension's picks and makes the wrong dimension.
+   * a plane left selected joins the next Dimension's picks and makes the wrong dimension. True once
+   * none is left selected.
    */
   async function dropPicks() {
     const own = openSketchName();
+    const stray = () => Array.from(doc.querySelectorAll(SEL.listItem + '.' + SEL.selectedClass))
+      .filter((r) => reader.text(r.querySelector(SEL.listItemName)) !== own);
     for (let i = 0; i < 3; i++) {
-      const stray = Array.from(doc.querySelectorAll(SEL.listItem + '.' + SEL.selectedClass))
-        .filter((r) => reader.text(r.querySelector(SEL.listItemName)) !== own);
-      if (!stray.length) return;
-      for (const r of stray) {
+      const rows = stray();
+      if (!rows.length) return true;
+      for (const r of rows) {
         press(r.querySelector(SEL.listItemLabel) || r);
         await sleep(200);
       }
     }
+    return !stray().length;
   }
 
   async function placeFrom(frame, at, place, distance, which, landed) {
@@ -978,10 +1017,14 @@ function createActions(doc, win, SEL, reader) {
       .filter((t) => Math.abs(t.ref[0]) < frame.size[0] / 2 - 20 && Math.abs(t.ref[1]) < frame.size[1] / 2 - 20)
       .concat([{ ref: frame.origin, via: SEL.origin }]);
     const want = Math.abs(distance);
-    const stateBefore = await sketchState();
+    let stuck = false;
     for (const t of tries) {
       key('Escape');
-      await dropPicks();
+      // A row that stays selected would join this dimension's picks: never dimension with one.
+      if (!(await dropPicks())) {
+        stuck = true;
+        continue;
+      }
       await activate(SEL.sketchTools.dimension);
       await pressCanvas(vp, t.ref[0], t.ref[1]);
       await pressCanvas(vp, at[0], at[1]);
@@ -1006,9 +1049,9 @@ function createActions(doc, win, SEL, reader) {
         }
         await activate(SEL.tools.undo);
         await sleep(900);
-        // Onshape can keep the dimension and undo only the typed value: a sketch that is more defined
-        // than before this try still holds it, so it is undone too.
-        if (stateBefore !== 'defined' && (await sketchState()) === 'defined') {
+        // Onshape can keep the dimension and undo only the typed value. Its label is still where it was
+        // placed, holding the measured or the typed value: then it is undone too.
+        if (await dimensionLeftAt(vp, place, [mm, want])) {
           await activate(SEL.tools.undo);
           await sleep(900);
         }
@@ -1025,7 +1068,8 @@ function createActions(doc, win, SEL, reader) {
     // A typed value only lands while the page has keyboard focus: without it Onshape keeps the drawn
     // value and the read-back fails (seen live in an unfocused browser pane, 2026-12-18).
     const unfocused = doc.hasFocus && !doc.hasFocus() ? '; the page does not have keyboard focus: click it once' : '';
-    return { ok: false, reason: 'No placement pick measured ' + want + ' mm from ' + plane + unfocused, value: withUnits(want) };
+    const held = stuck ? '; a row other than the sketch stayed selected' : '';
+    return { ok: false, reason: 'No placement pick measured ' + want + ' mm from ' + plane + unfocused + held, value: withUnits(want) };
   }
 
   /**
@@ -1588,6 +1632,9 @@ function createActions(doc, win, SEL, reader) {
    * Origin) or v = 0 ('v': the level one), the way a CAD user does: a construction line on that axis,
    * placed from the Origin and fully defined, then Onshape's Mirror tool, which ties each copy to its
    * original. Every copy's corners, centres and diameters are read back at their reflected places.
+   * The line is made construction as soon as it is picked, so a mirror that fails later leaves no line
+   * that could split a region; a line that cannot be picked at all is undone. Mirror runs only once the
+   * line sits on the axis with both ends placed.
    */
   async function mirrorShapes(frame, items, about) {
     const geo = items.map(shapeGeometry);
@@ -1619,7 +1666,7 @@ function createActions(doc, win, SEL, reader) {
         const p = along(f);
         await pressCanvas(vp, p[0], p[1]);
         await sleep(400);
-        const m = /^Length:\s*(-?[\d.]+)\s*mm/.exec(reader.text(doc.querySelector(SEL.selectionReadout)) || '');
+        const m = SEL.lengthReadout.exec(reader.text(doc.querySelector(SEL.selectionReadout)) || '');
         key('Escape');
         await sleep(200);
         if (m && Math.abs(Number(m[1]) - (to - from)) <= 0.5) return p;
@@ -1627,7 +1674,19 @@ function createActions(doc, win, SEL, reader) {
       return null;
     };
     let mid = await pickLine();
-    if (!mid) return { ok: false, reason: 'Could not pick the mirror line: every press landed on something else' };
+    if (!mid) {
+      await activate(SEL.tools.undo);
+      await sleep(900);
+      return { ok: false, reason: 'Could not pick the mirror line (undone): every press landed on something else' };
+    }
+    const toConstruction = async (p) => {
+      await pressCanvas(vp, p[0], p[1]);
+      await activate(SEL.sketchTools.construction);
+      await sleep(500);
+      key('Escape');
+      await sleep(300);
+    };
+    await toConstruction(mid);
     // On the axis: Coincident with the default plane through it. Its ends: placed along the axis.
     const onAxis = await constrain('Coincident', [mid, zeroPlane(frame, about === 'u' ? 0 : 1)]);
     const which = about === 'u' ? 1 : 0;
@@ -1636,14 +1695,12 @@ function createActions(doc, win, SEL, reader) {
       const label = which ? [px[0] + 50 + 26 * k, (frame.origin[1] + px[1]) / 2] : [(frame.origin[0] + px[0]) / 2, px[1] + 50 + 26 * k];
       placed.push(await placeFrom(frame, px, label, t, which, landedAt(frame, end(t), which)));
     }
-    // A construction line: pressed, then the Construction toggle.
+    // Copies tied to a line that can still move, or sits off the axis, would be wrong: no Mirror then.
+    if (!onAxis.ok || !placed.every((d) => d && d.ok)) {
+      return { ok: false, reason: 'Mirror line not placed on the axis; it is left as construction geometry', onAxis: !!onAxis.ok, placed };
+    }
     mid = await pickLine();
     if (!mid) return { ok: false, reason: 'Could not pick the placed mirror line', onAxis: !!onAxis.ok, placed };
-    await pressCanvas(vp, mid[0], mid[1]);
-    await activate(SEL.sketchTools.construction);
-    await sleep(500);
-    key('Escape');
-    await sleep(300);
     await activate(SEL.sketchTools.mirror);
     await sleep(400);
     await pressCanvas(vp, mid[0], mid[1]);
@@ -1725,6 +1782,13 @@ function createActions(doc, win, SEL, reader) {
         const ids = [].concat(of);
         if (!ids.length || !ids.every((k) => Number.isInteger(k) && k >= 0 && k < i && !list[k].mirror)) {
           return { ok: false, reason: 'Shape ' + i + ': mirror of must name earlier shapes (not mirrors) by index' };
+        }
+        // A shape mirrored twice the same way gets a second copy on top of the first, which the
+        // read-backs cannot tell from one.
+        if (new Set(ids).size !== ids.length) return { ok: false, reason: 'Shape ' + i + ': mirror of names a shape twice' };
+        const again = ids.find((k) => list.slice(0, i).some((m) => m && m.mirror && m.mirror.about === about && [].concat(m.mirror.of).includes(k)));
+        if (again !== undefined) {
+          return { ok: false, reason: 'Shape ' + i + ': shape ' + again + " is already mirrored about '" + about + "'" };
         }
         continue;
       }

@@ -768,6 +768,40 @@ describe('dialog numbers and placement (0.18.0)', () => {
   });
 });
 
+describe('value boxes (Loopy review)', () => {
+  it('never types into a value box that keeps changing, and undoes the dimension it opened', async () => {
+    const page = '<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>' +
+      '<div class="tool" data-bs-original-title="Dimension (d)"></div><canvas></canvas>';
+    const { doc, window, gd } = setup(page);
+    window.setTimeout = (fn) => fn();
+    const undone = [];
+    gd.findTool('Undo').addEventListener('click', () => undone.push(1));
+    const typed = [];
+    let reads = 0;
+    doc.querySelector('canvas').addEventListener('click', () => {
+      if (doc.querySelector(SEL.canvasValueBox)) return;
+      const box = doc.createElement('input');
+      box.className = 'os-canvas-text-edit';
+      // Onshape keeps swapping in a new value: no two reads agree.
+      Object.defineProperty(box, 'value', { get: () => (49.9 + (reads++) / 1000).toFixed(3) + ' mm', set: (v) => { typed.push(v); } });
+      doc.body.append(box);
+    });
+    const result = await gd.dimensionAt([0, 0], [10, 10], 50);
+    expect(result).toMatchObject({ ok: false, reason: expect.stringMatching(/No value box opened/) });
+    expect(typed).toEqual([]);
+    expect(undone).toEqual([1]);
+  }, 20000);
+
+  it('sends a double press as two presses and a dblclick', () => {
+    const { doc, gd } = setup('<canvas></canvas>');
+    const canvas = doc.querySelector('canvas');
+    const seen = [];
+    for (const t of ['click', 'dblclick']) canvas.addEventListener(t, (e) => seen.push(t + ':' + e.detail));
+    gd.press(canvas, { x: 5, y: 5, double: true });
+    expect(seen).toEqual(['click:0', 'click:2', 'dblclick:2']);
+  });
+});
+
 describe('sketchFrame calibration', () => {
   it('presses Undo only for a calibration line that read back, never for the user\'s earlier edit', async () => {
     const page = '<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>' +
@@ -950,4 +984,16 @@ describe('mirror in shapes (0.23.0)', () => {
     // Refused up front, even after shapes that would draw.
     expect((await gd.shapes([{ mirror: { of: [0], about: 'u' } }])).reason).toMatch(/Shape 0: mirror of/);
   });
+
+  it('refuses a mirror that would put a second copy on top of the first (Loopy review)', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+    const hole = { circle: { diameter: 8, center: [-20, 5] } };
+    expect((await gd.shapes([hole, { mirror: { of: [0, 0], about: 'u' } }])).reason).toMatch(/Shape 1: mirror of names a shape twice/);
+    const again = [hole, { mirror: { of: [0], about: 'u' } }, { mirror: { of: 0, about: 'u' } }];
+    expect((await gd.shapes(again)).reason).toMatch(/Shape 2: shape 0 is already mirrored about 'u'/);
+    // The same shape about the other axis is a different copy: it passes the checks and fails only
+    // later, for want of a canvas.
+    const other = [hole, { mirror: { of: [0], about: 'u' } }, { mirror: { of: [0], about: 'v' } }];
+    await expect(gd.shapes(other)).rejects.toThrow(/No 3D viewport/);
+  }, 20000);
 });
