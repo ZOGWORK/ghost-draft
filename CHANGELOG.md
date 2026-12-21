@@ -14,6 +14,9 @@ All notable changes. Versions follow [semver](https://semver.org/).
   is switched on, and a label press that opens no value box is tried once more after a pause; a
   missed press that commits Onshape's default pattern is found and undone. Read-back probes that
   already hit a sketch point before the pattern (an earlier shape's corner) are left out.
+- Presses are placed from the canvas centre read at the moment of each press, and model points are
+  scaled with the canvas height, so a bar that Chrome shows or hides above the page mid-run (the page
+  height changing by 40 px) no longer moves presses off the model.
 - A pattern is refused up front when its copies would overlap one another or land on geometry already
   drawn (including mirrored copies), and a mirror is refused when its copy would land on a pattern copy.
 

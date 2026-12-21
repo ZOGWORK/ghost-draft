@@ -904,7 +904,20 @@ function createActions(doc, win, SEL, reader) {
       size: [r.width, r.height] };
   }
 
-  const toPx = (frame, [u, v]) => [frame.origin[0] + u * frame.sx, frame.origin[1] + v * frame.sy];
+  // How much the view has been scaled since the frame was measured. Onshape keeps the model's height
+  // in view when the canvas height changes, so the picture grows or shrinks with it (seen live
+  // 2026-12-20: a bar above the page went away mid-run, the canvas grew 855 → 899 px and the shapes
+  // about 6 % with it). 1 when the canvas cannot be measured.
+  const viewScale = (frame) => {
+    if (!frame.size || !(frame.size[1] > 0)) return 1;
+    let h = 0;
+    try { h = viewport().el.getBoundingClientRect().height; } catch { return 1; }
+    return h > 0 ? h / frame.size[1] : 1;
+  };
+  const toPx = (frame, [u, v]) => {
+    const k = viewScale(frame);
+    return [k * (frame.origin[0] + u * frame.sx), k * (frame.origin[1] + v * frame.sy)];
+  };
 
   function onCanvas(frame, pts, margin = 20) {
     return pts.every(([x, y]) => Math.abs(x) < frame.size[0] / 2 - margin && Math.abs(y) < frame.size[1] / 2 - margin);

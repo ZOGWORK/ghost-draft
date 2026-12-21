@@ -18,17 +18,23 @@ No action changes verification status based on this test.
 
 ## Sketch linear pattern in shapes (0.24.0)
 
-Run live 2026-12-20 in the "Ghost Draft 2" Part Studio, Chrome on macOS, Top plane (window 1440 × 1152,
-about 6.2–6.6 px/mm). The Onshape build was not re-read for these runs (the page-text read of the About
+Run live 2026-12-20 in the "Ghost Draft 2" Part Studio, Chrome on macOS, Top plane (u run: window
+1440 × 1152, about 6.2–6.6 px/mm; v run: window 1736 × 899, 5.03 px/mm). The Onshape build was not re-read for these runs (the page-text read of the About
 dialog is blocked here); runs earlier that day were on 1.225.1001599.
 
 | Sketch | Result | Volume |
 | --- | --- | --- |
 | Top: `shapes` 56 × 24 rectangle at [44, 42], Ø5 circle at [24, 42], `pattern` of the circle, count 4, spacing 12, along u; extruded 3 mm | every shape and the pattern `ok: true`, sketch defined | 3796.38055 mm³ (Part 4) = 56·24·3 − 4·π·2.5²·3 = 3796.38056 |
-| Top: `shapes` 40 × 30 rectangle at [−38, 42], 10 × 4 slot at [−38, 33], `pattern` of the slot, count 3, spacing 8, along v; extruded 3 mm | V_RESULT | V_VOLUME |
+| Top: `shapes` 40 × 30 rectangle at [125, 0], 12 × 7 slot at [125, −8.5], `pattern` of the slot, count 3, spacing 9, along v; extruded 3 mm (final code, built from 686bce1 plus the view-scale change in this PR) | every shape and the pattern `ok: true`, sketch defined, 3325 s end to end | 2844 mm³ (Part 5) = 40·30·3 − 3·12·7·3 = 2844 |
 
 Feature tree before the runs: `Sketch 1, Extrude 1, Sketch 2, Extrude 2, Sketch 3, Extrude 3, Sketch 4,
-Extrude 4, Sketch 5` (Features 13); parts `Part 1, Part 2, Part 3`. After: TREE_AFTER.
+Extrude 4, Sketch 5` (Features 13); parts `Part 1, Part 2, Part 3`. Before the v run: `… Extrude 5,
+Sketch 7, Sketch 8, Sketch 9, Sketch 10, Sketch 11` (parts 1–4). After it: `… Sketch 11, Sketch 12,
+Extrude 6` (Features 22); parts `Part 1 … Part 5`. Sketches 7–11 are test sketches from failed runs,
+committed when Onshape lost its connection or the tab closed mid-run; they have no extrudes.
+
+The u run was made before the shapes were selected ahead of the tool and before the baseline probes;
+the v run covers that code. u was not run again on the final code.
 
 What the runs showed about Onshape's sketch Linear pattern (read live, 2026-12-20):
 
@@ -48,8 +54,19 @@ What the runs showed about Onshape's sketch Linear pattern (read live, 2026-12-2
   copy's corner, fell on the big rectangle's right edge, so it read as a stray copy. A run on the
   earlier code undid one step of the test sketch because of that. The sketch was cancelled, so nothing
   outside it changed.
-- A probe read can leave an earlier shape's side or region selected, so the selection is cleared with
-  a press on empty canvas before the entities are pressed.
+- A press on empty canvas to clear the selection drew a stray line when a sketch tool was still on,
+  and the stray line moved the labels' anchor, so that press was removed: Escape twice, then the
+  selection readout must be empty.
+- Onshape keeps a u handle (a sketch point) at the default +25 mm u even when the u count is 1, so the
+  stray-copy probe along u sits at +50 mm.
+- The page height changed mid-run twice (855 ↔ 899 px), most likely Chrome's debugging bar coming and
+  going. Onshape keeps the model's height in view, so the picture moved and scaled with the canvas and
+  a label press missed. Presses now use the canvas centre read at press time, and model points are
+  scaled by the canvas height now over the height when the view was measured. The scaling was only
+  exercised at a steady height (scale 1) in the passing run.
+- In three runs the typed width and height of the first rectangle did not land (labels kept 40.12 and
+  29.991), with the box reported closed; the next two runs with a trace showed no undo and the values
+  landed. Not reproduced, so not fixed; the far-corner read-back caught it each time.
 - Probe sketches and failed test sketches from these runs (all made by Ghost Draft in this session)
   were cancelled, not kept.
 
