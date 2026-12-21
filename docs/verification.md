@@ -67,8 +67,10 @@ What the runs showed about Onshape's sketch Linear pattern (read live, 2026-12-2
 - In three runs the typed width and height of the first rectangle did not land (labels kept 40.12 and
   29.991), with the box reported closed; the next two runs with a trace showed no undo and the values
   landed. Not reproduced, so not fixed; the far-corner read-back caught it each time.
-- Probe sketches and failed test sketches from these runs (all made by Ghost Draft in this session)
-  were cancelled, not kept.
+- Probe sketches, and failed test sketches that were still open when a run ended, were cancelled.
+  Sketches 7–11 were left behind: each was committed by Onshape when the connection dropped or the
+  tab closed mid-run. They are Ghost Draft's own sketch-only test sketches and stay in the document
+  until the owner agrees to delete them.
 
 ## Sketch mirror in shapes (0.23.0)
 
