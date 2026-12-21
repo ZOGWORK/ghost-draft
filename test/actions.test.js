@@ -961,6 +961,30 @@ describe('extrude end types (0.21.0)', () => {
   });
 });
 
+describe('fillet and chamfer on edges picked by model mm (0.27.0)', () => {
+  it('refuses edge picks and sizes it cannot use before touching the page', async () => {
+    const { gd } = setup();
+    const top = { view: 'Top', at: [[0, 10]] };
+    expect((await gd.fillet({ edges: { view: 'Iso', at: [[0, 0]] }, radius: 1 })).reason).toMatch(/edges needs/);
+    expect((await gd.fillet({ edges: { view: 'Top', at: [] }, radius: 1 })).reason).toMatch(/edges needs/);
+    expect((await gd.fillet({ edges: { view: 'Top', at: [[1, 2], [1, 2]] }, radius: 1 })).reason).toMatch(/same point twice/);
+    expect((await gd.fillet({ edges: top, radius: 0 })).reason).toMatch(/radius must be/);
+    expect((await gd.fillet({ edges: top, edgesAt: [[0, 0]], radius: 1 })).reason).toMatch(/not both/);
+    expect((await gd.chamfer({ edges: top, distance: -1 })).reason).toMatch(/distance must be/);
+    expect((await gd.chamfer({ edges: null, distance: 1 })).reason).toMatch(/edges needs/);
+    expect((await gd.chamfer({ distance: 1 })).reason).toMatch(/edges needs/);
+    expect(gd.openDialog()).toBeFalsy();
+    expect(gd.edgesProblem({ view: 'Front', at: [[-5, 2.5], [5, 2.5]] })).toBe(null);
+  });
+
+  it('recognises an edge entry and nothing else', () => {
+    expect(SEL.edgeEntryPattern.test('Edge of Extrude 9')).toBe(true);
+    expect(SEL.edgeEntryPattern.test('Vertex of Extrude 9')).toBe(false);
+    expect(SEL.edgeEntryPattern.test('Face of Extrude 9')).toBe(false);
+    expect(SEL.edgeEntryPattern.test('Edge of ')).toBe(false);
+  });
+});
+
 describe('extrude of chosen regions (0.26.0)', () => {
   it('refuses regions it cannot pick before touching the page', async () => {
     const { gd } = setup();

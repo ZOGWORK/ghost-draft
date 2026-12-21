@@ -2945,8 +2945,69 @@ function createActions(doc, win, SEL, reader) {
     );
   }
 
-  /** Fillet edges picked in the viewport (px from centre) with a typed radius. */
-  async function fillet({ edgesAt, radius }) {
+  /** Why an edges option cannot be used, or null. Exported for tests. */
+  function edgesProblem(edges) {
+    if (!edges || !SEL.namedViews[edges.view] || !Array.isArray(edges.at) || !edges.at.length ||
+        !edges.at.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) {
+      return "edges needs { view: 'Top' | 'Front' | 'Right', at: [[u, v], ...] }";
+    }
+    // A second press on an edge takes it out of the selection again.
+    const keys = edges.at.map((p) => p.join());
+    if (new Set(keys).size !== keys.length) return 'edges lists the same point twice';
+    return null;
+  }
+
+  /**
+   * One Fillet or Chamfer feature on several edges, picked the way a user does: each edge is pressed in a
+   * named view at a point on it, given in that view's plane mm (as sketchOnFace takes points). The view is
+   * calibrated once, every press must add exactly one "Edge of …" entry (a vertex, a face or an edge
+   * already picked fails, and the dialog is cancelled), and the entries are read back before OK. In a
+   * view, Onshape should pick the edge nearest the camera where two overlap (not verified live).
+   */
+  async function edgeFeature(toolName, label, edges, setUp, extra) {
+    const problem = edgesProblem(edges);
+    if (problem) return { ok: false, reason: problem };
+    const aimed = await aimAt(edges.view, edges.at[0]);
+    if (!aimed.ok) return aimed;
+    const spots = edges.at.map((p) => toPx(aimed.look, p));
+    if (!onCanvas(aimed.look, spots, 40)) return { ok: false, reason: 'An edge point is off the canvas in the ' + edges.view + ' view' };
+    if (!(await clearSelection())) return selectionFailure();
+    const before = mark();
+    const partsBefore = reader.partCount();
+    await activate(toolName);
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: toolName + ' dialog did not open' };
+    await sleep(500);
+    let picked;
+    try {
+      picked = await fill(label, spots.map((at) => ({ at })));
+    } catch (e) {
+      throw new Error('An edge point did not pick one new edge. ' + e.message);
+    }
+    if (picked.length !== spots.length || !picked.every((p) => SEL.edgeEntryPattern.test(p))) {
+      throw new Error('Expected ' + spots.length + ' edge(s) in ' + label + ', saw ' + picked.join(', '));
+    }
+    const set = await setUp();
+    await sleep(800);
+    const now = entries(dialogParam(label));
+    if (now.length !== picked.length || now.some((p, i) => p !== picked[i])) {
+      throw new Error(label + ' changed while the dialog was set up: ' + now.join(', '));
+    }
+    await confirmDialog();
+    // A fillet or chamfer changes a part, never the part count.
+    return settle(before, toolName, { edges: picked, ...set, ...extra }, (b, a) => a === b, partsBefore);
+  }
+
+  /**
+   * Fillet with a typed radius. edges: { view, at: [[u, v], ...] } picks every edge into one feature (see
+   * edgeFeature). The older edgesAt: [[dx, dy], ...] presses viewport px from the centre, unchecked.
+   */
+  async function fillet({ edges, edgesAt, radius } = {}) {
+    if (edges !== undefined) {
+      if (edgesAt !== undefined) return { ok: false, reason: 'Give edges or edgesAt, not both' };
+      if (!(Number.isFinite(radius) && radius > 0)) return { ok: false, reason: 'radius must be a positive number of mm' };
+      return edgeFeature(SEL.tools.fillet, SEL.labels.entitiesToFillet, edges,
+        async () => ({ radius: await setNumber(SEL.labels.radius, radius) }));
+    }
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     await activate(SEL.tools.fillet);
@@ -2956,6 +3017,15 @@ function createActions(doc, win, SEL, reader) {
     const set = await setNumber(SEL.labels.radius, radius);
     await confirmDialog();
     return settle(before, 'Fillet', { radius: set });
+  }
+
+  /** An equal-distance chamfer of `distance` mm on edges picked as fillet's edges are. */
+  async function chamfer({ edges, distance } = {}) {
+    if (!(Number.isFinite(distance) && distance > 0)) return { ok: false, reason: 'distance must be a positive number of mm' };
+    return edgeFeature(SEL.tools.chamfer, SEL.labels.entitiesToChamfer, edges, async () => {
+      const type = await fill(SEL.labels.chamferType, SEL.labels.chamferEqual);
+      return { type, distance: await setNumber(SEL.labels.distance, distance) };
+    });
   }
 
   /**
@@ -3539,10 +3609,10 @@ function createActions(doc, win, SEL, reader) {
     newSketch: standalone(newSketch), sketchOnFace: standalone(sketchOnFace), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem,
     closeSketch: inDialog(closeSketch),
     extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
-    split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true),
+    split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true), chamfer: standalone(chamfer, true),
     shell: standalone(shell, true), renameFeature: standalone(renameFeature), mateConnector: standalone(mateConnector),
     offsetPlane: standalone(offsetPlane, true),
     massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection,

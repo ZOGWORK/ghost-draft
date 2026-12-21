@@ -37,7 +37,7 @@ In build order. Each item is verified live before the next one starts.
    (an outline with its holes, a row of slots) so one feature makes them all; construction lines,
    sketch mirror and sketch fillets; and an extrude that picks several regions of one sketch. Parts
    are recreated with as few features as the shape allows.
-6. **One fillet for many edges.** Several edge picks into one Fillet feature, with picks
+6. **Done in 0.27.0** (`fillet` and `chamfer` with `edges`). **One fillet for many edges.** Several edge picks into one Fillet feature, with picks
    calculated from model mm through a calibration read from the page (known sketch points), not
    guessed from screenshots. Each pick is checked by its selection label before OK.
 7. **Assembly.** Insert parts, then mate by connector name, then read back the mates and their

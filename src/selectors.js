@@ -161,6 +161,7 @@ var GD_SELECTORS = {
     split: 'Split',
     boolean: 'Boolean',
     fillet: 'Fillet',
+    chamfer: 'Chamfer',
     shell: 'Shell',
     mateConnector: 'Mate connector',
     plane: 'Plane',
@@ -172,6 +173,7 @@ var GD_SELECTORS = {
   // One picked region of a sketch, one entry per region (read live 2026-12-21, build 1.225.1001599).
   sketchFacePrefix: 'Face of ',
   entryPrefixPattern: /^Vertex of /,
+  edgeEntryPattern: /^Edge of ./,
   entryPlaneSuffixPattern: / plane$/,
 
   // Field labels in feature dialogs, exactly as shown (seen 1.224.1000707)
@@ -192,6 +194,13 @@ var GD_SELECTORS = {
     booleanTools: 'Tools',
     booleanTargets: 'Targets',
     radius: 'Radius',
+    // Fillet and Chamfer dialogs (read live 2026-12-21, build 1.225.1001599): an edge picked in the
+    // viewport is the entry "Edge of <feature that made it>"; Chamfer type defaults to the last one used.
+    entitiesToFillet: 'Entities to fillet',
+    entitiesToChamfer: 'Entities to chamfer',
+    chamferType: 'Chamfer type',
+    chamferEqual: 'Equal distance',
+    distance: 'Distance',
     hollow: 'Hollow',
     partsToHollow: 'Parts to hollow',
     shellThickness: 'Shell thickness',
