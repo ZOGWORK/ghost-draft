@@ -169,6 +169,8 @@ var GD_SELECTORS = {
   // Candidate whole-sketch labels for solid extrusion. Synthetic fixtures only.
   extrudeProfiles: ['Faces and sketch regions to extrude', 'Faces to extrude'],
   sketchFacesPrefix: 'Faces of ',
+  // One picked region of a sketch, one entry per region (read live 2026-12-21, build 1.225.1001599).
+  sketchFacePrefix: 'Face of ',
   entryPrefixPattern: /^Vertex of /,
   entryPlaneSuffixPattern: / plane$/,
 
