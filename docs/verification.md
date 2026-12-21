@@ -19,8 +19,8 @@ No action changes verification status based on this test.
 ## Sketch linear pattern in shapes (0.24.0)
 
 Run live 2026-12-20 in the "Ghost Draft 2" Part Studio, Chrome on macOS, Top plane (u run: window
-1440 × 1152, about 6.2–6.6 px/mm; v run: window 1736 × 899, 5.03 px/mm). The Onshape build was not re-read for these runs (the page-text read of the About
-dialog is blocked here); runs earlier that day were on 1.225.1001599.
+1440 × 1152, about 6.2–6.6 px/mm; v run: window 1736 × 899, 5.03 px/mm). Onshape build 1.225.1001599, read from Help › About right after
+the v run; the build read earlier that day, before the u run, was the same.
 
 | Sketch | Result | Volume |
 | --- | --- | --- |
@@ -30,7 +30,9 @@ dialog is blocked here); runs earlier that day were on 1.225.1001599.
 Feature tree before the runs: `Sketch 1, Extrude 1, Sketch 2, Extrude 2, Sketch 3, Extrude 3, Sketch 4,
 Extrude 4, Sketch 5` (Features 13); parts `Part 1, Part 2, Part 3`. Before the v run: `… Extrude 5,
 Sketch 7, Sketch 8, Sketch 9, Sketch 10, Sketch 11` (parts 1–4). After it: `… Sketch 11, Sketch 12,
-Extrude 6` (Features 22); parts `Part 1 … Part 5`. Sketches 7–11 are test sketches from failed runs,
+Extrude 6` (Features 22); parts `Part 1 … Part 5`. The pattern sketch is `Sketch 12`, shown fully
+defined (no underdefined mark) with `Extrude 6` from it making `Part 5`; the u run made `Part 4`
+(`Extrude 5`). Sketches 7–11 are test sketches from failed runs,
 committed when Onshape lost its connection or the tab closed mid-run; they have no extrudes.
 
 The u run was made before the shapes were selected ahead of the tool and before the baseline probes;
