@@ -2,6 +2,16 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.27.0
+
+- `fillet({ edges: { view, at: [[u, v], ...] }, radius })` puts several edges into one Fillet feature,
+  each picked at a point on it in a named view, in that view's plane mm (one calibration, as
+  `sketchOnFace`). Every press must add exactly one "Edge of …" entry, so a press on a face, a vertex or
+  an edge already picked fails and the dialog is cancelled; the edges are read back again before OK and
+  the part count must not change. `edgesAt` (viewport px, unchecked) still works.
+- `chamfer({ edges, distance })`: an equal-distance chamfer on edges picked the same way. The Chamfer
+  type is set every time, since Onshape keeps the last one used.
+
 ## 0.26.0
 
 - `extrude` takes `regions: { view, at: [[u, v], ...] }`: only the sketch regions under those points

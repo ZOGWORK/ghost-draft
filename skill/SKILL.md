@@ -1,6 +1,6 @@
 ---
 name: ghost-draft
-description: Model parts in Onshape through the user's signed-in browser tab, without the Onshape API. Inject Ghost Draft, sketch with typed dimensions and constraints, extrude, revolve, fillet, shell, split, boolean and mirror, and check every step by reading the feature list and the part's volume.
+description: Model parts in Onshape through the user's signed-in browser tab, without the Onshape API. Inject Ghost Draft, sketch with typed dimensions and constraints, extrude, revolve, fillet, chamfer, shell, split, boolean and mirror, and check every step by reading the feature list and the part's volume.
 ---
 
 # Modelling in Onshape with Ghost Draft
@@ -112,6 +112,15 @@ await G.extrude({ sketch: s.made[0], depth: 3, operation: 'New',
   regions: { view: 'Top', at: [[-50, -50], [-30, -50]] } });   // two discs, each pi*5^2*3
 ```
 
+Edges of the same radius go into one fillet, each picked at a point on it in a named view:
+
+```js
+// The two long top edges of a 40 x 20 x 5 plate centred at [-45, 55] on Top
+await G.fillet({ edges: { view: 'Top', at: [[-45, 65], [-45, 45]] }, radius: 1 });
+// volume 4000 - 2*40*(1 - pi/4) = 3982.83
+await G.chamfer({ edges: { view: 'Top', at: [[-45, -50]] }, distance: 1 });  // a Ø10 disc's top edge
+```
+
 A row of equal holes or slots is drawn once and patterned, so one count and one spacing hold them all:
 
 ```js
@@ -193,7 +202,8 @@ part count changed the way the operation should.
 | `closeSketch()` | Confirms the sketch; `made[0]` is its name. |
 | `extrude({ sketch, depth, operation, scope, flip, end, upTo, symmetric, regions })` | `operation`: New, Add, Remove, Intersect. `scope`: part(s) a Remove/Add/Intersect acts on. Flips by itself when Onshape says the cut misses. `end`: `'Blind'` (default, needs `depth`), `'Through all'`, `'Up to next'`, `'Up to part'` (`upTo: 'Part 3'`) or `'Up to face'` (`upTo: { view: 'Top', at: [u, v] }`, the face as `sketchOnFace` takes it). `symmetric: true` for Blind (depth is the total) or Through all. `regions: { view, at: [[u, v], ...] }` extrudes only the sketch regions under those points (one point inside each region, in the view's plane mm; the sketch must be shown). |
 | `revolve({ sketch, axisAt, axisLabel, operation })` | Pick a line at a viewport offset. Optional `axisLabel` requires the exact observed selection text. For a separate solid use `operation: 'New'` to require exactly one additional part. New checks unverified live. |
-| `fillet({ edgesAt, radius })` | `edgesAt`: viewport points on the edges. |
+| `fillet({ edges, radius })` | `edges: { view: 'Top' \| 'Front' \| 'Right', at: [[u, v], ...] }`: a point on each edge in that view's plane mm; all edges go into one feature and each pick must read "Edge of …". Where two edges overlap in the view, Onshape should pick the one nearest the camera (not verified live). The older `edgesAt` (viewport px) is unchecked. |
+| `chamfer({ edges, distance })` | Equal-distance chamfer; `edges` as for `fillet`. |
 | `shell({ parts, thickness })`, `shell({ faceAt, thickness })` | Hollow whole parts, or remove the face under a viewport point (open shell). |
 | `split({ parts, plane })`, `boolean({ parts, operation, targets })`, `mirror({ parts, plane })` | Union, split and mirror verified. Subtract and intersect are verified through `feature('Boolean', { operation: 'Subtract' | 'Intersect', Tools, Targets })`. |
 | `renameFeature(from, to)` | |

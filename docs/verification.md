@@ -16,6 +16,29 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Fillet and chamfer on edges picked by model mm (0.27.0)
+
+Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592, about
+3.1 px/mm), Top view, Onshape build 1.225.1001599 (read from Help › About the same session).
+
+| Run | Result | Volume |
+| --- | --- | --- |
+| Test plate first: `shapes` 40 × 20 at [−45, 55] on Top (`Sketch 9`, defined), extruded 5 mm New (`Extrude 9`, `Part 9`) | `ok: true` | 3999.99944 mm³ (Onshape's read of 4000) |
+| `fillet({ edges: { view: 'Top', at: [[−45, 65], [−45, 45]] }, radius: 1 })` on Part 9's two long top edges | `ok: true`, `Fillet 1`, edges `Edge of Extrude 9, Edge of Extrude 9`, parts stayed 9 | 3982.8313 mm³ = 3999.99944 − 2·40·(1 − π/4) = 3982.83129 |
+| `chamfer({ edges: { view: 'Top', at: [[−45, −50]] }, distance: 1 })` on Part 7's top circular edge (a Ø10 × 3 disc from 0.26.0) | `ok: true`, `Chamfer 1`, edge `Edge of Extrude 8`, type `Equal distance` | 220.95868 mm³ = 235.61945 − π·(5 − ⅓) = 220.95868 (Pappus: section ½·1², centroid radius 5 − ⅓) |
+| `fillet` with a point inside Part 9's top face, [−45, 55] | `ok: false`, "Expected 1 edge(s) in Entities to fillet, saw Face of Extrude 9", dialog cancelled | none: features stayed 25 |
+
+Read live first by hand: the Fillet dialog's fields (`Entities to fillet`, Radius, Tangent propagation, …),
+an edge pressed in the viewport is the entry `Edge of Extrude 9`, and the Chamfer dialog opened on
+`Chamfer type: Distance and angle` (the last one used), so `chamfer` sets `Equal distance` itself.
+
+Feature tree before: `… Sketch 8, Extrude 8` (Features 21); parts `Part 1 … Part 8`. After:
+`… Extrude 8, Sketch 9, Extrude 9, Fillet 1, Chamfer 1` (Features 25); parts `Part 1 … Part 9`. Nothing was
+deleted; the hand-opened Fillet and Chamfer dialogs were cancelled.
+
+Not run live: a pick in the Front or Right view, and a pick where two edges overlap on screen (the
+nearer one is expected to win, as Onshape picks the front-most entity).
+
 ## Extrude of chosen regions (0.26.0)
 
 Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592, about
