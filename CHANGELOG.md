@@ -2,6 +2,15 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.26.0
+
+- `extrude` takes `regions: { view, at: [[u, v], ...] }`: only the sketch regions under those points
+  are extruded, pressed into the dialog's profile field the way a user picks them, instead of the whole
+  sketch. Points are in the view's plane mm, measured with the same calibration as `sketchOnFace` (one
+  calibration when `end: 'Up to face'` is used too, which must then be in the same view). Each press
+  must add one "Face of <sketch>" entry, so a press that lands on a part's face, outside the sketch or
+  on a region already picked fails and the dialog is cancelled; the profile is read back before OK.
+
 ## 0.25.0
 
 - `shapes` takes `construction: true` on a rectangle, circle or profile: the shape is drawn, sized and

@@ -16,6 +16,32 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Extrude of chosen regions (0.26.0)
+
+Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592, about
+3.1 px/mm), Top view. Onshape build 1.225.1001599, read from Help › About in the document right after
+the runs.
+
+| Run | Result | Volume |
+| --- | --- | --- |
+| Top: `shapes` 40 × 24 rectangle at [−40, −50], Ø10 circles at [−50, −50] and [−30, −50] (`Sketch 8`, defined); `extrude` 3 mm, New, `regions: { view: 'Top', at: [[−50, −50], [−30, −50]] }` | `ok: true`, `profilePicked` `Face of Sketch 8, Face of Sketch 8`, `Extrude 8` | `Part 7` and `Part 8`: 235.61945 mm³ each = π·5²·3 = 235.61945 |
+| The same, `at: [[55, −47]]`, a point over Part 6 (Sketch 8 hidden after Extrude 8) | `ok: false`, "A region point did not pick one region of Sketch 8 … Unexpected viewport selection in the profile field: Face of Extrude 7", dialog cancelled | none: features stayed 21, parts 8 |
+
+The volumes are the check that only the picked regions were extruded: the whole sketch would have made
+one 40 × 24 × 3 = 2880 mm³ plate. The two discs do not touch, so New makes two parts.
+
+Read live first by hand (Extrude opened with nothing selected, regions pressed): each picked region is
+one entry, `Face of Sketch 8`, and two regions are two identical entries. The selector is
+`sketchFacePrefix`. A press on a part shows `Face of Extrude 7` (the feature that made the face).
+
+The error text was reworded after the passing run (the field's two candidate labels printed as one list);
+the failing run above is on the final code, the passing run on the code before that change, which only
+touched the failure branch.
+
+Feature tree before: `… Sketch 7, Extrude 7` (Features 19); parts `Part 1 … Part 6`. After:
+`… Extrude 7, Sketch 8, Extrude 8` (Features 21); parts `Part 1 … Part 8`. Nothing was deleted, and the
+hand probe's Extrude dialog was cancelled.
+
 ## Construction geometry in shapes (0.25.0)
 
 Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (window 1536 × 816 at 137.5 %

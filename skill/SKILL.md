@@ -97,6 +97,21 @@ await G.shapes([
 ]);
 ```
 
+Only some regions of a sketch are extruded by pressing a point inside each, as a user picks regions
+into the dialog. Here the two Ø10 discs become bosses and the plate around them is left out:
+
+```js
+await G.newSketch('Top');
+await G.shapes([
+  { rectangle: { width: 40, height: 24, center: [-40, -50] } },
+  { circle: { diameter: 10, center: [-50, -50] } },
+  { circle: { diameter: 10, center: [-30, -50] } },
+]);
+const s = await G.closeSketch();
+await G.extrude({ sketch: s.made[0], depth: 3, operation: 'New',
+  regions: { view: 'Top', at: [[-50, -50], [-30, -50]] } });   // two discs, each pi*5^2*3
+```
+
 A row of equal holes or slots is drawn once and patterned, so one count and one spacing hold them all:
 
 ```js
@@ -176,7 +191,7 @@ part count changed the way the operation should.
 | `constrain(name, picks)` | `name` from `SEL.constraints` (Coincident, Concentric, Parallel, Tangent, Horizontal, Vertical, Perpendicular, Equal, Midpoint, Normal, Pierce, Symmetric, Fix, Curvature). `picks`: viewport points `[dx, dy]` on the geometry, or row names such as `'Origin'`. Returns `{ ok, state }`; an unsolvable result is undone. |
 | `sketchState()` | `'defined'`, `'underdefined'` or `'error: …'` for the open sketch. |
 | `closeSketch()` | Confirms the sketch; `made[0]` is its name. |
-| `extrude({ sketch, depth, operation, scope, flip, end, upTo, symmetric })` | `operation`: New, Add, Remove, Intersect. `scope`: part(s) a Remove/Add/Intersect acts on. Flips by itself when Onshape says the cut misses. `end`: `'Blind'` (default, needs `depth`), `'Through all'`, `'Up to next'`, `'Up to part'` (`upTo: 'Part 3'`) or `'Up to face'` (`upTo: { view: 'Top', at: [u, v] }`, the face as `sketchOnFace` takes it). `symmetric: true` for Blind (depth is the total) or Through all. |
+| `extrude({ sketch, depth, operation, scope, flip, end, upTo, symmetric, regions })` | `operation`: New, Add, Remove, Intersect. `scope`: part(s) a Remove/Add/Intersect acts on. Flips by itself when Onshape says the cut misses. `end`: `'Blind'` (default, needs `depth`), `'Through all'`, `'Up to next'`, `'Up to part'` (`upTo: 'Part 3'`) or `'Up to face'` (`upTo: { view: 'Top', at: [u, v] }`, the face as `sketchOnFace` takes it). `symmetric: true` for Blind (depth is the total) or Through all. `regions: { view, at: [[u, v], ...] }` extrudes only the sketch regions under those points (one point inside each region, in the view's plane mm; the sketch must be shown). |
 | `revolve({ sketch, axisAt, axisLabel, operation })` | Pick a line at a viewport offset. Optional `axisLabel` requires the exact observed selection text. For a separate solid use `operation: 'New'` to require exactly one additional part. New checks unverified live. |
 | `fillet({ edgesAt, radius })` | `edgesAt`: viewport points on the edges. |
 | `shell({ parts, thickness })`, `shell({ faceAt, thickness })` | Hollow whole parts, or remove the face under a viewport point (open shell). |

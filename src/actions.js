@@ -2711,7 +2711,26 @@ function createActions(doc, win, SEL, reader) {
     return null;
   }
 
-  function checkExtrusion(sketch, operation, scopePicked) {
+  /** Why a regions option cannot be used, or null. Exported for tests. */
+  function regionsProblem(regions) {
+    if (regions === undefined) return null;
+    if (!regions || !SEL.namedViews[regions.view] || !Array.isArray(regions.at) || !regions.at.length ||
+        !regions.at.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) {
+      return "regions needs { view: 'Top' | 'Front' | 'Right', at: [[u, v], ...] }";
+    }
+    // A second press on a region takes it out of the selection again.
+    const keys = regions.at.map((p) => p.join());
+    if (new Set(keys).size !== keys.length) return 'regions lists the same point twice';
+    return null;
+  }
+
+  /** The profile entries are the whole sketch, or exactly `regionCount` regions of it. Exported for tests. */
+  function profileFits(profile, sketch, regionCount) {
+    if (regionCount) return profile.length === regionCount && profile.every((p) => p === SEL.sketchFacePrefix + sketch);
+    return profile.length === 1 && (profile[0] === sketch || profile[0] === SEL.sketchFacesPrefix + sketch);
+  }
+
+  function checkExtrusion(sketch, operation, scopePicked, regionCount = 0) {
     const dialog = openDialog();
     if (!dialog) throw new Error('Extrude dialog closed during preview');
     if (operation) {
@@ -2725,9 +2744,9 @@ function createActions(doc, win, SEL, reader) {
     }
     const field = dialogParam(SEL.extrudeProfiles);
     const profile = entries(field);
-    if (!visible(field) || profile.length !== 1 ||
-        (profile[0] !== sketch && profile[0] !== SEL.sketchFacesPrefix + sketch)) {
-      throw new Error('Expected only the requested extrusion profile "' + sketch + '", saw ' + profile.join(', '));
+    if (!visible(field) || !profileFits(profile, sketch, regionCount)) {
+      throw new Error('Expected ' + (regionCount ? regionCount + ' region(s) of' : 'only the requested extrusion profile') +
+        ' "' + sketch + '", saw ' + profile.join(', '));
     }
     if (scopePicked.length) {
       const scope = dialogParam(SEL.labels.mergeScope);
@@ -2737,7 +2756,7 @@ function createActions(doc, win, SEL, reader) {
         throw new Error('Extrude merge scope changed during preview');
       }
     }
-    return profile[0];
+    return regionCount ? profile.slice() : profile[0];
   }
 
   /**
@@ -2751,8 +2770,19 @@ function createActions(doc, win, SEL, reader) {
    * upTo: the part's name for 'Up to part'; for 'Up to face', the face as sketchOnFace takes it,
    * { view, at: [u, v] }, pressed in that view before the dialog opens. symmetric: true extrudes both
    * ways about the sketch plane, for Blind (depth is the total) and Through all.
+   *
+   * regions: { view, at: [[u, v], ...] } extrudes only the sketch regions under those points instead of
+   * the whole sketch, the way a user presses regions into the dialog: a boss from one loop of a sketch
+   * that also holds the plate's outline, say. Points are in the view's plane mm, as sketchOnFace takes
+   * them; each one must sit inside a different region and add one "Face of <sketch>" entry, so a press
+   * that lands on a part's face or on a region already picked fails instead of extruding something else.
    */
-  async function extrude({ sketch, depth, operation, scope, flip, end = 'Blind', upTo, symmetric } = {}) {
+  async function extrude({ sketch, depth, operation, scope, flip, end = 'Blind', upTo, symmetric, regions } = {}) {
+    const regionProblem = regionsProblem(regions);
+    if (regionProblem) return { ok: false, reason: regionProblem };
+    if (regions && end === 'Up to face' && upTo && upTo.view !== regions.view) {
+      return { ok: false, reason: 'regions and Up to face must be picked in the same view' };
+    }
     if (!SEL.endTypes.includes(end)) return { ok: false, reason: 'end must be one of ' + SEL.endTypes.join(', ') };
     if (symmetric !== undefined && typeof symmetric !== 'boolean') return { ok: false, reason: 'symmetric must be true or false' };
     if (symmetric && end !== 'Blind' && end !== 'Through all') return { ok: false, reason: 'symmetric needs end Blind or Through all' };
@@ -2767,21 +2797,42 @@ function createActions(doc, win, SEL, reader) {
     if (end !== 'Up to part' && end !== 'Up to face' && upTo !== undefined) return { ok: false, reason: 'upTo is only for Up to part and Up to face' };
     // The face's screen spot is measured first: calibrating opens and cancels a sketch, which would
     // not survive inside the Extrude dialog.
+    // Regions are measured the same way, once: a second calibration would move the camera under the first.
     let faceSpot = null;
-    if (end === 'Up to face') {
-      const aimed = await aimAt(upTo.view, upTo.at);
+    let regionSpots = null;
+    if (end === 'Up to face' || regions) {
+      const view = regions ? regions.view : upTo.view;
+      const aimed = await aimAt(view, end === 'Up to face' ? upTo.at : regions.at[0]);
       if (!aimed.ok) return aimed;
-      faceSpot = aimed.spot;
+      if (end === 'Up to face') faceSpot = aimed.spot;
+      if (regions) {
+        regionSpots = regions.at.map((p) => toPx(aimed.look, p));
+        if (!onCanvas(aimed.look, regionSpots, 40)) return { ok: false, reason: 'A region point is off the canvas in the ' + view + ' view' };
+      }
     }
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = reader.partCount();
     const seen = noticeMark();
-    const blocked = await selectSketch(sketch);
-    if (blocked) return blocked;
+    if (!regions) {
+      const blocked = await selectSketch(sketch);
+      if (blocked) return blocked;
+    }
     await activate(SEL.tools.extrude);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Extrude dialog did not open' };
     await sleep(500);
+    if (regions) {
+      // Each press must add exactly one entry naming this sketch; fill throws (and the dialog is
+      // cancelled by the caller's guard) when a press picks a part's face or drops an earlier region.
+      const face = SEL.sketchFacePrefix + sketch;
+      try {
+        await fill(SEL.extrudeProfiles, regionSpots.map((at) => ({ at, expect: face })));
+      } catch (e) {
+        // The field's candidate labels read as one list in fill's message; name the field once instead.
+        throw new Error('A region point did not pick one region of ' + sketch + ' (each point must sit inside a ' +
+          'different region of a shown sketch). ' + e.message.split(String(SEL.extrudeProfiles)).join('the profile field'));
+      }
+    }
     if (operation) await chooseOption(operation);
     if (end !== 'Blind') await fill(SEL.labels.endType, end);
     let target = [];
@@ -2807,7 +2858,7 @@ function createActions(doc, win, SEL, reader) {
     if (end !== 'Blind') checkControl(SEL.labels.endType, end, 'list');
     if (symmetric) checkControl(SEL.labels.symmetric, true, 'checkbox');
     if (target.length) checkControl(end === 'Up to part' ? SEL.labels.upToPart : SEL.labels.upToFace, target, 'selection');
-    const profilePicked = checkExtrusion(sketch, operation, scopePicked);
+    const profilePicked = checkExtrusion(sketch, operation, scopePicked, regions ? regions.at.length : 0);
     await confirmDialog();
     // "New" must add a part. With no operation given Onshape picks one itself (Add when the extrude
     // touches an existing part), so the part count is not checked then.
@@ -3488,7 +3539,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: standalone(newSketch), sketchOnFace: standalone(sketchOnFace), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits,
     closeSketch: inDialog(closeSketch),
     extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
     split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true),

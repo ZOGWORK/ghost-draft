@@ -961,6 +961,40 @@ describe('extrude end types (0.21.0)', () => {
   });
 });
 
+describe('extrude of chosen regions (0.26.0)', () => {
+  it('refuses regions it cannot pick before touching the page', async () => {
+    const { gd } = setup();
+    const r = (regions, o = {}) => gd.extrude({ sketch: 'Sketch 1', depth: 3, regions, ...o }).then((x) => x.reason);
+    expect(await r(null)).toMatch(/regions needs/);
+    expect(await r({ view: 'Iso', at: [[0, 0]] })).toMatch(/regions needs/);
+    expect(await r({ view: 'Top', at: [] })).toMatch(/regions needs/);
+    expect(await r({ view: 'Top', at: [[0, Infinity]] })).toMatch(/regions needs/);
+    expect(await r({ view: 'Top', at: [[0, 0, 0]] })).toMatch(/regions needs/);
+    expect(await r({ view: 'Top', at: [[1, 2], [3, 4], [1, 2]] })).toMatch(/same point twice/);
+    expect(await r({ view: 'Top', at: [[0, 0]] }, { depth: undefined, end: 'Up to face', upTo: { view: 'Front', at: [0, 0] } }))
+      .toMatch(/same view/);
+    expect(gd.openDialog()).toBeFalsy();
+    expect(gd.regionsProblem(undefined)).toBe(null);
+    expect(gd.regionsProblem({ view: 'Right', at: [[-5, 2.5], [5, 2.5]] })).toBe(null);
+  });
+
+  it('accepts only the picked regions of the named sketch as the profile', () => {
+    const { gd } = setup();
+    const face = SEL.sketchFacePrefix + 'Sketch 8';
+    expect(gd.profileFits([face, face], 'Sketch 8', 2)).toBe(true);
+    // One press missed or landed on a region already picked: one entry short.
+    expect(gd.profileFits([face], 'Sketch 8', 2)).toBe(false);
+    // A press that went through to a part's face, or to another sketch.
+    expect(gd.profileFits([face, 'Face of Part 2'], 'Sketch 8', 2)).toBe(false);
+    expect(gd.profileFits([face, SEL.sketchFacePrefix + 'Sketch 80'], 'Sketch 8', 2)).toBe(false);
+    // The whole sketch is not a region pick, and a region is not the whole sketch.
+    expect(gd.profileFits(['Sketch 8'], 'Sketch 8', 1)).toBe(false);
+    expect(gd.profileFits([face], 'Sketch 8', 0)).toBe(false);
+    expect(gd.profileFits(['Sketch 8'], 'Sketch 8', 0)).toBe(true);
+    expect(gd.profileFits([SEL.sketchFacesPrefix + 'Sketch 8'], 'Sketch 8', 0)).toBe(true);
+  });
+});
+
 describe('shapes in one sketch (0.22.0)', () => {
   it('works out a rounded rectangle as a closed profile with the right area', () => {
     const { gd } = setup();
