@@ -3019,6 +3019,98 @@ function createActions(doc, win, SEL, reader) {
     return settle(before, 'Fillet', { radius: set });
   }
 
+  /** Why a pattern request cannot be run, or null. Exported for tests. */
+  function patternProblem({ of, type = 'part', along, count }, field) {
+    const names = [].concat(of === undefined ? [] : of);
+    if (!names.length || !names.every((n) => typeof n === 'string' && n.trim())) {
+      return 'of needs the name of a part or feature, or a list of them';
+    }
+    if (!SEL.labels.patternTypes[type]) return "type must be 'part' or 'feature'";
+    if (!(Number.isInteger(count) && count >= 2)) return 'count must be a whole number of instances, 2 or more (the original counts)';
+    const bad = edgesProblem(along);
+    if (bad || along.at.length !== 1) return field + " needs { view: 'Top' | 'Front' | 'Right', at: [u, v] } as one point on an edge";
+    return null;
+  }
+
+  /**
+   * One Linear or Circular pattern feature. `of` names the parts (type 'part') or features (type
+   * 'feature') to repeat, picked from the lists; the direction or axis is an edge pressed in a named view
+   * at a point in that view's plane mm, as fillet's edges are, and must read "Edge of …". The instance
+   * count includes the original. A part pattern must add (count - 1) parts for each part patterned; a
+   * feature pattern changes a part, so the part count must stay the same.
+   */
+  async function patternFeature(toolName, axisLabel, opts, setUp) {
+    const type = opts.type || 'part';
+    const along = opts.direction || opts.axis;
+    const at = along && Array.isArray(along.at) && Array.isArray(along.at[0]) ? along.at : along && [along.at];
+    const pick = along && { view: along.view, at };
+    const problem = patternProblem({ ...opts, type, along: pick }, opts.direction ? 'direction' : 'axis');
+    if (problem) return { ok: false, reason: problem };
+    const names = [].concat(opts.of);
+    const aimed = await aimAt(pick.view, pick.at[0]);
+    if (!aimed.ok) return aimed;
+    const spot = toPx(aimed.look, pick.at[0]);
+    if (!(await clearSelection())) return selectionFailure();
+    const before = mark();
+    const partsBefore = reader.partCount();
+    if (!Number.isInteger(partsBefore)) return { ok: false, reason: 'Cannot read the starting part count' };
+    await activate(toolName);
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: toolName + ' dialog did not open' };
+    await sleep(500);
+    const typeSet = await fill(SEL.labels.patternType, SEL.labels.patternTypes[type]);
+    await sleep(500);
+    const of = await pickInto(SEL.labels.entitiesToPattern, names);
+    let edge;
+    try {
+      edge = await fill(axisLabel, [{ at: spot }]);
+    } catch (e) {
+      throw new Error('The ' + axisLabel + ' point did not pick one edge. ' + e.message);
+    }
+    if (edge.length !== 1 || !SEL.edgeEntryPattern.test(edge[0])) throw new Error('Expected an edge in ' + axisLabel + ', saw ' + edge.join(', '));
+    const set = await setUp();
+    const count = await setNumber(SEL.labels.instanceCount, String(opts.count));
+    let flipped = false;
+    if (opts.opposite) {
+      await flipDirection();
+      flipped = true;
+    }
+    await sleep(1000);
+    const nowOf = entries(dialogParam(SEL.labels.entitiesToPattern)).sort();
+    const nowEdge = entries(dialogParam(axisLabel));
+    if (nowOf.length !== of.length || of.slice().sort().some((n, i) => nowOf[i] !== n) ||
+        nowEdge.length !== 1 || nowEdge[0] !== edge[0]) {
+      throw new Error('The pattern\'s picks changed while it was set up: ' + nowOf.join(', ') + ' / ' + nowEdge.join(', '));
+    }
+    await confirmDialog();
+    const added = type === 'part' ? (opts.count - 1) * names.length : 0;
+    return settle(before, toolName, { type: typeSet, of, edge: edge[0], count, flipped, ...set },
+      (b, a) => a === b + added, partsBefore);
+  }
+
+  /**
+   * Linear pattern: linearPattern({ of: 'Part 9', direction: { view: 'Top', at: [u, v] }, distance: 30, count: 3 }).
+   * distance is the spacing between instances; opposite: true flips the direction.
+   */
+  async function linearPattern(opts = {}) {
+    if (opts.axis !== undefined) return { ok: false, reason: 'A linear pattern takes direction, not axis' };
+    if (!(Number.isFinite(opts.distance) && opts.distance > 0)) return { ok: false, reason: 'distance must be a positive number of mm' };
+    return patternFeature(SEL.tools.linearPattern, SEL.labels.patternDirection, opts,
+      async () => ({ distance: await setNumber(SEL.labels.distance, opts.distance) }));
+  }
+
+  /**
+   * Circular pattern about an axis edge (a circular edge's centre line, or a straight edge):
+   * circularPattern({ of: 'Part 7', axis: { view: 'Top', at: [u, v] }, count: 4 }) spreads 4 instances
+   * evenly over 360 degrees; angle (degrees, default 360) narrows the spread.
+   */
+  async function circularPattern(opts = {}) {
+    if (opts.direction !== undefined) return { ok: false, reason: 'A circular pattern takes axis, not direction' };
+    const angle = opts.angle === undefined ? 360 : opts.angle;
+    if (!(Number.isFinite(angle) && angle > 0 && angle <= 360)) return { ok: false, reason: 'angle must be more than 0 and at most 360 degrees' };
+    return patternFeature(SEL.tools.circularPattern, SEL.labels.patternAxis, opts,
+      async () => ({ angle: await setNumber(SEL.labels.angle, angle + ' deg') }));
+  }
+
   /** An equal-distance chamfer of `distance` mm on edges picked as fillet's edges are. */
   async function chamfer({ edges, distance } = {}) {
     if (!(Number.isFinite(distance) && distance > 0)) return { ok: false, reason: 'distance must be a positive number of mm' };
@@ -3538,6 +3630,15 @@ function createActions(doc, win, SEL, reader) {
     return activeAction;
   }
 
+  /** Whether Onshape shows its session-timed-out banner: input is not taken until the user reconnects. */
+  function sessionTimedOut() {
+    const walker = doc.createTreeWalker(doc.body, 4 /* NodeFilter.SHOW_TEXT */);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (SEL.sessionTimedOutPattern.test(n.nodeValue) && visible(n.parentElement)) return true;
+    }
+    return false;
+  }
+
   function standalone(action, guardDialog = false) {
     return reserve(action, guardDialog ? guarded(action) : action, false);
   }
@@ -3553,6 +3654,10 @@ function createActions(doc, win, SEL, reader) {
       }
       if (!allowDialog && openDialog()) {
         return { ok: false, reason: 'A feature dialog is already open', dialogBlocked: true, cancelled: false };
+      }
+      if (sessionTimedOut()) {
+        return { ok: false, sessionTimedOut: true, cancelled: false,
+          reason: 'The Onshape session has timed out: reconnect (sign in again if asked) and re-inject before going on' };
       }
       activeAction = action.name;
       try {
@@ -3605,14 +3710,15 @@ function createActions(doc, win, SEL, reader) {
     // Building blocks for features without their own action (see skill/SKILL.md, "Any other feature")
     press, key, setField, waitFor, sleep, clearSelection,
     tool, activate, rowLabel, revealRow, openDialog, dialogParam, pickInto, setNumber, chooseOption, confirmDialog,
-    actionInProgress, createPartStudio: standalone(createPartStudio), renameTab: standalone(renameTab),
+    actionInProgress, sessionTimedOut, createPartStudio: standalone(createPartStudio), renameTab: standalone(renameTab),
     newSketch: standalone(newSketch), sketchOnFace: standalone(sketchOnFace), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem,
     closeSketch: inDialog(closeSketch),
     extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
     split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true), chamfer: standalone(chamfer, true),
+    linearPattern: standalone(linearPattern, true), circularPattern: standalone(circularPattern, true),
     shell: standalone(shell, true), renameFeature: standalone(renameFeature), mateConnector: standalone(mateConnector),
     offsetPlane: standalone(offsetPlane, true),
     massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection,

@@ -961,6 +961,50 @@ describe('extrude end types (0.21.0)', () => {
   });
 });
 
+describe('session timeout guard (0.28.0)', () => {
+  it('stops every action while Onshape shows its session-timed-out banner', async () => {
+    const { gd } = setup('<div class="banner">Your Onshape session has timed out. Your document is saved. ' +
+      '<a>Click here to reconnect.</a></div>');
+    expect(gd.sessionTimedOut()).toBe(true);
+    for (const r of [await gd.newSketch('Top'), await gd.extrude({ sketch: 'Sketch 1', depth: 3 }),
+      await gd.massProperties('Part 1')]) {
+      expect(r.ok).toBe(false);
+      expect(r.sessionTimedOut).toBe(true);
+      expect(r.reason).toMatch(/timed out/);
+    }
+    expect(gd.actionInProgress()).toBeFalsy();
+  });
+
+  it('does not see a timeout on an ordinary page', () => {
+    const { gd } = setup();
+    expect(gd.sessionTimedOut()).toBe(false);
+  });
+});
+
+describe('linear and circular patterns (0.28.0)', () => {
+  it('refuses patterns it cannot set up before touching the page', async () => {
+    const { gd } = setup();
+    const dir = { view: 'Top', at: [-45, 65] };
+    const lin = (o) => gd.linearPattern({ of: 'Part 9', direction: dir, distance: 25, count: 2, ...o }).then((r) => r.reason);
+    const circ = (o) => gd.circularPattern({ of: 'Part 7', axis: dir, count: 4, ...o }).then((r) => r.reason);
+    expect(await lin({ of: [] })).toMatch(/of needs/);
+    expect(await lin({ of: ['Part 9', ''] })).toMatch(/of needs/);
+    expect(await lin({ type: 'face' })).toMatch(/type must be/);
+    expect(await lin({ count: 1 })).toMatch(/count must be/);
+    expect(await lin({ count: 2.5 })).toMatch(/count must be/);
+    expect(await lin({ distance: 0 })).toMatch(/distance must be/);
+    expect(await lin({ direction: { view: 'Iso', at: [0, 0] } })).toMatch(/direction needs/);
+    expect(await lin({ direction: { view: 'Top', at: [[0, 0], [1, 1]] } })).toMatch(/direction needs/);
+    expect(await lin({ axis: dir })).toMatch(/takes direction, not axis/);
+    expect(await circ({ angle: 0 })).toMatch(/angle must be/);
+    expect(await circ({ angle: 400 })).toMatch(/angle must be/);
+    expect(await circ({ axis: undefined })).toMatch(/axis needs/);
+    expect(await circ({ direction: dir })).toMatch(/takes axis, not direction/);
+    expect(gd.openDialog()).toBeFalsy();
+    expect(gd.patternProblem({ of: ['Extrude 10'], type: 'feature', along: { view: 'Front', at: [[0, 0]] }, count: 4 }, 'axis')).toBe(null);
+  });
+});
+
 describe('fillet and chamfer on edges picked by model mm (0.27.0)', () => {
   it('refuses edge picks and sizes it cannot use before touching the page', async () => {
     const { gd } = setup();
