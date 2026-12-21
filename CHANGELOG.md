@@ -2,6 +2,16 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.25.0
+
+- `shapes` takes `construction: true` on a rectangle, circle or profile: the shape is drawn, sized and
+  placed as usual, then each of its entities is pressed alone and switched with Onshape's sketch
+  Construction toggle. Construction geometry keeps its dimensions, so the sketch stays fully defined,
+  and makes no region, so a feature from the sketch ignores it: a layout box or a pitch circle.
+  Each entity is pressed again afterwards and read back as construction from the toggle's state, and
+  the toggle is left off so later shapes are not drawn as construction. A mirror or pattern of a
+  construction shape is refused.
+
 ## 0.24.0
 
 - `shapes` takes `{ pattern: { of: [indexes], count, spacing, along: 'u' | 'v' } }`: earlier shapes

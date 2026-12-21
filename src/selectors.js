@@ -105,6 +105,8 @@ var GD_SELECTORS = {
   diameterReadout: /^Diameter:\s*(-?[\d.]+)\s*mm/,
   // A selected line's readout (read live 2026-12-19): "Length:46.000mm"
   lengthReadout: /^Length:\s*(-?[\d.]+)\s*mm/,
+  // A selected sketch point's readout
+  pointReadout: /^Point:/,
 
   // Sketch tool names exactly as their tooltips say, without the shortcut
   sketchTools: {
@@ -116,7 +118,8 @@ var GD_SELECTORS = {
     spline: 'Spline',
     dimension: 'Dimension',
     // Read live 2026-12-19: Mirror takes the mirror line first, then each entity; Construction toggles the
-    // selected entities to construction geometry.
+    // selected entities to construction geometry. Read live 2026-12-21 (build 1.225.1001599): with
+    // entities selected, Construction carries activeToolClass exactly when they are construction.
     mirror: 'Mirror',
     construction: 'Construction',
     // Read live 2026-12-20: Linear pattern previews as soon as an entity is pressed (3 instances along +u

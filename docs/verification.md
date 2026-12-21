@@ -16,6 +16,41 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Construction geometry in shapes (0.25.0)
+
+Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (window 1536 × 816 at 137.5 %
+scaling, page 1389 × 592, 3.08 px/mm), Top plane. Onshape build 1.225.1001599, read from the bottom
+right of the documents page the same day.
+
+| Sketch | Result | Volume |
+| --- | --- | --- |
+| Top: `shapes` 50 × 34 rectangle at [55, −47]; 30 × 20 rectangle at [48, −47] with `construction: true`; Ø8 circle at [71, −38] with `construction: true`; Ø9 circle at [71, −55]; extruded 3 mm, New | every shape `ok: true`, both construction shapes `construction: true`, sketch defined, 150 s end to end | 4909.14825 mm³ (Part 6) = 50·34·3 − π·4.5²·3 = 4909.14825 |
+
+The volume is the check that the construction geometry makes no region: an extrude of the whole sketch
+cuts every inner loop as a hole (as in the 0.22.0 and 0.24.0 runs), so a box or circle left as ordinary
+geometry would have taken 30·20·3 or π·4²·3 more off. Part 6 shows the one Ø9 hole only.
+
+Feature tree before: `Sketch 1, Extrude 1, Sketch 2, Extrude 2, Sketch 3, Extrude 3, Sketch 4, Extrude 4,
+Sketch 5, Sketch 6, Extrude 5, Sketch 12, Extrude 6` (Features 17); parts `Part 1 … Part 5`. After:
+`… Extrude 6, Sketch 7, Extrude 7` (Features 19); parts `Part 1 … Part 6`. `Sketch 7` is the construction
+sketch, fully defined, and `Extrude 7` from it makes `Part 6`. Earlier attempts the same day were cancelled
+sketches (none left in the tree): a rounded construction box (`cornerRadius: 3`, then 7) that the
+profile's placement could not dimension at this small scale, a first build whose entity press waited for
+a clear selection that never came (below), a pitch circle centred inside the box whose placement pick hit
+the box's dimensions, and a Ø4 hole under the 12 px pick limit.
+
+What the runs showed about Onshape's sketch Construction toggle (read live, 2026-12-21):
+
+- With entities selected, the toolbar's Construction button carries `is-active` exactly when they are
+  construction geometry; with nothing selected it shows whether new geometry is drawn as construction.
+  A selected circle is "Diameter:8.000mm" either way.
+- Escape does not deselect a selected sketch line or circle; pressing it again does.
+- Inside an open sketch the sketch's own row stays selected in the feature list, so `clearSelection`
+  never reports a clear selection there. The construction step checks the selection readout instead.
+
+Not run live: construction arcs (a rounded rectangle or a profile with tangent arcs). Their press points
+are unit-tested; the arc readout is accepted as any readout that is not a length, diameter or point.
+
 ## Sketch linear pattern in shapes (0.24.0)
 
 Run live 2026-12-20 in the "Ghost Draft 2" Part Studio, Chrome on macOS, Top plane (u run: window

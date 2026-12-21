@@ -1637,6 +1637,12 @@ function createActions(doc, win, SEL, reader) {
 
   const SHAPE_KINDS = ['rectangle', 'circle', 'profile', 'mirror', 'pattern'];
 
+  // Whether a shapes() item is drawn as construction geometry.
+  const constructionOf = (item) => {
+    const [kind] = Object.keys(item);
+    return !!(item[kind] && item[kind].construction === true);
+  };
+
   /**
    * Where a drawn shape can be pressed to pick it whole (a circle's lowest point, each edge's middle) and
    * the points that pin it down for a read-back, all in the plane's mm. Pure geometry, for mirror().
@@ -1720,6 +1726,138 @@ function createActions(doc, win, SEL, reader) {
       }
       return [shapeGeometry(m)];
     });
+  }
+
+  /**
+   * Where each entity of a drawn shape can be pressed, best first, and the readout that proves the press
+   * took that entity: a line's length, a circle's diameter, any readout for an arc. Pure geometry, for
+   * makeConstruction. A dimension's text can cover an entity's middle, so each has fallbacks along it.
+   */
+  function entityPicks(item) {
+    const g = shapeGeometry(item);
+    if (item.circle) {
+      const { center: [cu, cv], diameter } = item.circle;
+      const r = diameter / 2;
+      return [{
+        kind: 'circle', expected: diameter,
+        at: [[cu, cv - r], [cu, cv + r], [cu + r, cv], [cu - r, cv]],
+      }];
+    }
+    return g.segments.map((sg) => {
+      const fs = [0.5, 0.3, 0.7, 0.2, 0.8];
+      if (sg.kind === 'line') {
+        return {
+          kind: 'line', expected: Math.hypot(sg.to[0] - sg.from[0], sg.to[1] - sg.from[1]),
+          at: fs.map((f) => [sg.from[0] + f * (sg.to[0] - sg.from[0]), sg.from[1] + f * (sg.to[1] - sg.from[1])]),
+        };
+      }
+      const a0 = Math.atan2(sg.from[1] - sg.center[1], sg.from[0] - sg.center[0]);
+      return {
+        kind: 'arc', expected: null,
+        at: fs.map((f) => [sg.center[0] + sg.radius * Math.cos(a0 + f * sg.sweep), sg.center[1] + sg.radius * Math.sin(a0 + f * sg.sweep)]),
+      };
+    });
+  }
+
+  // Whether a readout is the one entity e gives when it alone is selected.
+  function readoutFits(e, text) {
+    if (!text) return false;
+    const pattern = e.kind === 'line' ? SEL.lengthReadout : e.kind === 'circle' ? SEL.diameterReadout : null;
+    if (!pattern) return !SEL.lengthReadout.test(text) && !SEL.diameterReadout.test(text) && !SEL.pointReadout.test(text);
+    const m = pattern.exec(text);
+    return !!m && Math.abs(Number(m[1]) - e.expected) <= 1e-3;
+  }
+
+  /**
+   * Turn a drawn shape into construction geometry, the way a CAD user does: press each of its entities
+   * alone, then Onshape's sketch Construction toggle. Construction geometry stays in the sketch, keeps its
+   * dimensions and constraints, and makes no region, so a feature from the sketch ignores it.
+   *
+   * Read live 2026-12-21: with entities selected, the Construction button carries the active class
+   * exactly when the selection is construction geometry. Every entity is therefore pressed again after
+   * the toggles and read back by that class. The toggle is left off with nothing selected, so the
+   * next shape is not drawn as construction.
+   */
+  async function makeConstruction(frame, item) {
+    const vp = viewport();
+    const readout = () => reader.text(doc.querySelector(SEL.selectionReadout));
+    const on = () => {
+      try {
+        return tool(SEL.sketchTools.construction).classList.contains(SEL.activeToolClass);
+      } catch {
+        return null;
+      }
+    };
+    const entities = entityPicks(item);
+    if (!onCanvas(frame, entities.flatMap((e) => e.at.map((p) => toPx(frame, p))), 20)) {
+      return { ok: false, reason: 'Construction shape off screen: zoom out' };
+    }
+    // Press until a point gives this entity's own readout; a press on a dimension's text or another
+    // entity is let go and the next point tried. Returns the point in px, or null.
+    // Let go of what a press at px selected: Escape, then the same press again where Escape leaves a
+    // sketch entity selected (as in readoutAt).
+    const release = async (px) => {
+      key('Escape');
+      if (!(await waitFor(() => !readout(), 1000)) && px) {
+        await sleep(400);
+        await pressCanvas(vp, px[0], px[1]);
+        await waitFor(() => !readout(), 1000);
+      }
+      await sleep(200);
+      return !readout();
+    };
+    // Not clearSelection: the open sketch's own row stays selected in the feature list (seen live), so it
+    // never reports a clear selection inside a sketch. An empty selection readout is the check instead.
+    const select = async (e) => {
+      if (readout() && !(await release(null))) return null;
+      for (const p of e.at) {
+        const px = toPx(frame, p);
+        await pressCanvas(vp, px[0], px[1]);
+        const text = await waitFor(() => readout() || null, 2000);
+        if (readoutFits(e, text)) return px;
+        if (!(await release(px))) return null;
+      }
+      return null;
+    };
+    const turned = [];
+    for (const e of entities) {
+      const px = await select(e);
+      if (!px) {
+        turned.push({ kind: e.kind, ok: false, reason: 'Could not select it alone' });
+        break;
+      }
+      // Already construction (the button shows it): pressing would turn it back.
+      if (on() === false) {
+        press(tool(SEL.sketchTools.construction));
+        await sleep(500);
+      }
+      const ok = !!(await waitFor(() => on() === true, 2000));
+      turned.push({ kind: e.kind, ok });
+      await release(px);
+      if (!ok) break;
+    }
+    // Read back after every toggle: one toggle with the wrong entities selected could have undone an
+    // earlier one.
+    const read = [];
+    if (turned.length === entities.length && turned.every((t) => t.ok)) {
+      for (const e of entities) {
+        const px = await select(e);
+        read.push({ kind: e.kind, ok: !!px && on() === true });
+        if (px) await release(px);
+      }
+    }
+    // With nothing selected, an active toggle means new geometry would be drawn as construction.
+    if (on() === true) {
+      press(tool(SEL.sketchTools.construction));
+      await sleep(400);
+    }
+    const toggleOff = on() === false;
+    return {
+      ok: read.length === entities.length && read.every((r) => r.ok) && toggleOff,
+      reason: read.length === entities.length ? (toggleOff ? undefined : 'The Construction toggle stayed on')
+        : 'Not every entity could be made construction',
+      turned, read, toggleOff,
+    };
   }
 
   // Every read-back of readMapped in one list.
@@ -2196,6 +2334,8 @@ function createActions(doc, win, SEL, reader) {
    *   { rectangle: { width, height, center, cornerRadius } }, { circle: { diameter, center } },
    *   { profile: { points, close } }, { mirror: { of: [indexes], about: 'u' | 'v' } },
    *   { pattern: { of: [indexes], count, spacing, along: 'u' | 'v' } }
+   * construction: true on a rectangle, circle or profile draws it as construction geometry (see
+   * makeConstruction): a layout box or a pitch circle that guides the sketch and makes no region.
    * mirror copies earlier shapes across the plane's axis u = 0 or v = 0 (see mirrorShapes); pattern
    * repeats them count times in all, spacing mm apart along u or v (see patternShapes).
    * cornerRadius rounds all four corners (drawn as one profile of lines and tangent arcs).
@@ -2219,6 +2359,7 @@ function createActions(doc, win, SEL, reader) {
           !ids.every((k) => Number.isInteger(k) && k >= 0 && k < i && !list[k].mirror && !list[k].pattern)) {
           return { ok: false, reason: 'Shape ' + i + ': pattern of must name earlier shapes (not mirrors or patterns) by index, each once' };
         }
+        if (ids.some((k) => constructionOf(list[k]))) return { ok: false, reason: 'Shape ' + i + ': pattern of construction shapes is not supported' };
         if (!(Number.isInteger(count) && count >= 2 && count <= 50)) {
           return { ok: false, reason: 'Shape ' + i + ': pattern count is the number of instances, originals included: a whole number from 2 to 50' };
         }
@@ -2246,6 +2387,7 @@ function createActions(doc, win, SEL, reader) {
         if (!ids.length || !ids.every((k) => Number.isInteger(k) && k >= 0 && k < i && !list[k].mirror && !list[k].pattern)) {
           return { ok: false, reason: 'Shape ' + i + ': mirror of must name earlier shapes (not mirrors or patterns) by index' };
         }
+        if (ids.some((k) => constructionOf(list[k]))) return { ok: false, reason: 'Shape ' + i + ': mirror of construction shapes is not supported' };
         // A shape mirrored twice the same way gets a second copy on top of the first, which the
         // read-backs cannot tell from one.
         if (new Set(ids).size !== ids.length) return { ok: false, reason: 'Shape ' + i + ': mirror of names a shape twice' };
@@ -2271,6 +2413,9 @@ function createActions(doc, win, SEL, reader) {
       // Every shape is checked before any is drawn, so a bad one later in the list cannot leave the
       // sketch half drawn.
       const o = item[kinds[0]];
+      if (o.construction !== undefined && typeof o.construction !== 'boolean') {
+        return { ok: false, reason: 'Shape ' + i + ': construction must be true or false' };
+      }
       const at = Array.isArray(o.center) && o.center.length === 2 ? o.center : null;
       if (kinds[0] === 'circle' && !(at && finiteMm(o.diameter, ...at) && o.diameter > 0)) {
         return { ok: false, reason: 'Shape ' + i + ': a circle needs diameter > 0 and center: [u, v] in mm' };
@@ -2305,10 +2450,19 @@ function createActions(doc, win, SEL, reader) {
         r = await placedCircle({ diameter: options.diameter, center: options.center, equalTo: twin && twin.center }, frame);
         if (r.ok && !twin) circles.push({ diameter: options.diameter, center: options.center });
       }
+      // Drawn and placed first, then turned to construction: its dimensions and constraints stay.
+      let construction;
+      if (r.ok && options.construction) {
+        construction = await makeConstruction(frame, item);
+        r = Object.assign({}, r, { ok: construction.ok, reason: construction.reason, construction });
+      }
       // A failed shape keeps its read-backs (dimensions, placements, corners) so the caller can see which
       // value did not land.
       const detail = r.ok ? undefined : Object.fromEntries(Object.entries(r).filter(([k]) => !['ok', 'reason', 'state', 'frame'].includes(k)));
-      done.push({ kind, ok: !!r.ok, reason: r.reason, state: r.state, equal: r.equal ? !!r.equal.ok : undefined, detail });
+      done.push({
+        kind, ok: !!r.ok, reason: r.reason, state: r.state, equal: r.equal ? !!r.equal.ok : undefined,
+        construction: options.construction ? !!(construction && construction.ok) : undefined, detail,
+      });
       if (!r.ok) break;
     }
     const state = await sketchState();
@@ -3295,7 +3449,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: standalone(newSketch), sketchOnFace: standalone(sketchOnFace), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks,
     closeSketch: inDialog(closeSketch),
     extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
     split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true),
