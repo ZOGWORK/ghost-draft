@@ -84,6 +84,17 @@ await G.shapes([
 ]);
 ```
 
+A row of equal holes or slots is drawn once and patterned, so one count and one spacing hold them all:
+
+```js
+await G.newSketch('Top');
+await G.shapes([
+  { rectangle: { width: 56, height: 24, center: [44, 42] } },
+  { circle: { diameter: 5, center: [24, 42] } },
+  { pattern: { of: [1], count: 4, spacing: 12, along: 'u' } }, // holes at u = 24, 36, 48, 60
+]);
+```
+
 A feature on a face is sketched on that face, not on a default plane and moved. A hole in the top of
 a plate seen from above:
 
@@ -143,7 +154,7 @@ part count changed the way the operation should.
 | `rectangle({ width, height, at, size, anchor })` | Older form: corner rectangle at screen px. `anchor: 'origin'` pins the bottom-left corner to the Origin. |
 | `circle({ diameter, at, radiusPx, anchor })` | Older form: centre-point circle at screen px; leave `diameter` out to size it with a constraint. |
 | `profile({ points, close })` | Closed profile of lines and tangent arcs at mm points: `[u, v]` is a line to that point, `{ to: [u, v], arc: 'tangent' }` an arc leaving the previous segment smoothly; `close: 'tangent'` closes with an arc. Drawn as one chain, level and upright lines get Horizontal and Vertical, every other freedom a dimension from a default plane. ok only when the sketch is fully defined and every corner reads back exactly. Returns the enclosed `area` in mm². |
-| `shapes([...])` | Several shapes in the open sketch, the view measured once: `{ rectangle: { width, height, center, cornerRadius } }`, `{ circle: { diameter, center } }`, `{ profile: { points, close } }`, `{ mirror: { of: [indexes], about: 'u' \| 'v' } }`. A mirror copies earlier shapes across the plane's axis u = 0 or v = 0 with Onshape's Mirror tool and a construction line on that axis, so the copies stay tied to the originals; each copy's corners, centres and diameters are read back. A circle the same size as an earlier one gets Equal instead of its own diameter; every circle's diameter is read back. `cornerRadius` rounds a rectangle's corners (drawn as a profile). ok only when every shape is placed and read back and the sketch is fully defined. |
+| `shapes([...])` | Several shapes in the open sketch, the view measured once: `{ rectangle: { width, height, center, cornerRadius } }`, `{ circle: { diameter, center } }`, `{ profile: { points, close } }`, `{ mirror: { of: [indexes], about: 'u' \| 'v' } }`, `{ pattern: { of: [indexes], count, spacing, along: 'u' \| 'v' } }`. A mirror copies earlier shapes across the plane's axis u = 0 or v = 0 with Onshape's Mirror tool and a construction line on that axis, so the copies stay tied to the originals; each copy's corners, centres and diameters are read back. A pattern repeats earlier shapes with Onshape's sketch Linear pattern: `count` instances in all, originals included, `spacing` mm apart along u or v (negative for the other way); it needs a circle or a side along an axis among its shapes, spacing wider than the shapes, and copies clear of drawn geometry, and every copy is read back. A circle the same size as an earlier one gets Equal instead of its own diameter; every circle's diameter is read back. `cornerRadius` rounds a rectangle's corners (drawn as a profile). ok only when every shape is placed and read back and the sketch is fully defined. |
 | `roundedRectangle({ width, height, center, cornerRadius })` | The profile `shapes` draws for a rounded rectangle, for `planProfile` to check first. |
 | `planProfile({ points, close })` | The same profile worked out without drawing: arc centres and radii, the area, or the reason it cannot be drawn. |
 | `sketchFrame()` | The open sketch's measured view: Origin on screen and px per mm, from a throwaway line read back and undone. |
