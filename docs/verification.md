@@ -30,6 +30,12 @@ The volume is the check that the construction geometry makes no region: an extru
 cuts every inner loop as a hole (as in the 0.22.0 and 0.24.0 runs), so a box or circle left as ordinary
 geometry would have taken 30·20·3 or π·4²·3 more off. Part 6 shows the one Ø9 hole only.
 
+After the rollback change from review (a shape is switched back when a later entity fails, and the
+toggle is pressed off only with nothing selected), the same `shapes` list was run again on the final
+code over Part 6, the same day: every shape `ok: true`, both construction shapes `construction: true`,
+sketch defined, the toggle off afterwards, 146 s. The box and circle drew dashed. That sketch was
+cancelled (features stayed at 19). The rollback itself is unit-tested only: no live run failed partway.
+
 Feature tree before: `Sketch 1, Extrude 1, Sketch 2, Extrude 2, Sketch 3, Extrude 3, Sketch 4, Extrude 4,
 Sketch 5, Sketch 6, Extrude 5, Sketch 12, Extrude 6` (Features 17); parts `Part 1 … Part 5`. After:
 `… Extrude 6, Sketch 7, Extrude 7` (Features 19); parts `Part 1 … Part 6`. `Sketch 7` is the construction

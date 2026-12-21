@@ -1119,3 +1119,64 @@ describe('construction geometry in shapes (0.25.0)', () => {
       { rectangle: { width: 24, height: 40, center: [-75, 0], construction: true } }])).rejects.toThrow(/No 3D viewport/);
   }, 20000);
 });
+
+describe('construction rollback (Loopy review)', () => {
+  // A sketch as Onshape behaved live: the toggle shows and switches the selected entity, or, with
+  // nothing selected, whether new geometry is drawn as construction.
+  function sketch({ unpickable = [], stuck = false } = {}) {
+    const s = { construction: {}, selected: null, mode: false, presses: [] };
+    const entities = ['a', 'b', 'c', 'd'].map((id) => ({ id, kind: 'line' }));
+    const io = {
+      select: async (e) => {
+        if (unpickable.includes(e.id)) return null;
+        s.selected = e.id;
+        return [0, 0];
+      },
+      release: async () => {
+        if (!stuck) s.selected = null;
+        return !s.selected;
+      },
+      on: () => (s.selected ? !!s.construction[s.selected] : s.mode),
+      toggle: async () => {
+        s.presses.push(s.selected);
+        if (s.selected) s.construction[s.selected] = !s.construction[s.selected];
+        else s.mode = !s.mode;
+      },
+      settle: async (f) => f(),
+      clear: () => !s.selected,
+    };
+    return { s, entities, io };
+  }
+
+  it('converts every entity and leaves the toggle off', async () => {
+    const { gd } = setup();
+    const { s, entities, io } = sketch();
+    const r = await gd.convertEntities(entities, io);
+    expect(r.ok).toBe(true);
+    expect(s.construction).toEqual({ a: true, b: true, c: true, d: true });
+    expect(s.mode).toBe(false);
+  });
+
+  it('switches converted entities back when a later one cannot be picked', async () => {
+    const { gd } = setup();
+    const { s, entities, io } = sketch({ unpickable: ['c'] });
+    const r = await gd.convertEntities(entities, io);
+    expect(r.ok).toBe(false);
+    expect(r.reason).toMatch(/switched back to ordinary geometry/);
+    expect(r.turned.map((t) => t.ok)).toEqual([true, true, false]);
+    expect(r.rolledBack.map((t) => t.ok)).toEqual([true, true]);
+    expect(s.construction).toEqual({ a: false, b: false });
+    expect(s.mode).toBe(false);
+  });
+
+  it('never presses the toggle off while an entity is still selected', async () => {
+    const { gd } = setup();
+    const { s, entities, io } = sketch({ stuck: true });
+    const r = await gd.convertEntities(entities.slice(0, 1), io);
+    expect(r.ok).toBe(false);
+    expect(r.toggleOff).toBe(false);
+    // Only the presses that meant to switch the entity: one on, one back off in the rollback.
+    expect(s.presses).toEqual(['a', 'a']);
+    expect(s.construction.a).toBe(false);
+  });
+});

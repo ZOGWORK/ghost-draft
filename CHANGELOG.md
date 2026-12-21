@@ -10,7 +10,8 @@ All notable changes. Versions follow [semver](https://semver.org/).
   and makes no region, so a feature from the sketch ignores it: a layout box or a pitch circle.
   Each entity is pressed again afterwards and read back as construction from the toggle's state, and
   the toggle is left off so later shapes are not drawn as construction. A mirror or pattern of a
-  construction shape is refused.
+  construction shape is refused. A shape that cannot be converted whole is switched back to ordinary
+  geometry, and the toggle is pressed off only with nothing selected.
 
 ## 0.24.0
 

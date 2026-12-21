@@ -1819,45 +1819,84 @@ function createActions(doc, win, SEL, reader) {
       }
       return null;
     };
-    const turned = [];
-    for (const e of entities) {
-      const px = await select(e);
-      if (!px) {
-        turned.push({ kind: e.kind, ok: false, reason: 'Could not select it alone' });
-        break;
-      }
-      // Already construction (the button shows it): pressing would turn it back.
-      if (on() === false) {
+    return convertEntities(entities, {
+      select, release, on,
+      toggle: async () => {
         press(tool(SEL.sketchTools.construction));
         await sleep(500);
+      },
+      settle: async (done) => !!(await waitFor(done, 2000)),
+      clear: () => !readout(),
+    });
+  }
+
+  /**
+   * The order of makeConstruction, apart from the page: io.select(e) presses entity e alone and returns
+   * where (or null), io.release(px) lets go and says whether the selection is empty, io.on() is the
+   * Construction toggle's state (null when it cannot be read), io.toggle() presses it, io.settle(f) waits
+   * for f(), io.clear() says whether nothing is selected.
+   *
+   * Every entity is switched, then every one read back. When either fails, every entity already
+   * pressed is switched back to ordinary geometry and read back, so a shape is never left half
+   * converted. The toggle is pressed off only with nothing selected: pressed with an entity selected it
+   * would switch that entity instead.
+   */
+  async function convertEntities(entities, io) {
+    // Select e alone, make its construction state want, let go.
+    const setTo = async (e, want) => {
+      const px = await io.select(e);
+      if (!px) return { ok: false, reason: 'Could not select it alone' };
+      const pressed = io.on() === !want;
+      if (pressed) await io.toggle();
+      const took = await io.settle(() => io.on() === want);
+      const released = await io.release(px);
+      return { ok: took && released, pressed, reason: !took ? 'The Construction toggle did not take' : released ? undefined : 'Could not let go of it' };
+    };
+    const turned = [];
+    let failed = false;
+    for (const e of entities) {
+      const r = await setTo(e, true);
+      turned.push(Object.assign({ kind: e.kind }, r));
+      if (!r.ok) {
+        failed = true;
+        break;
       }
-      const ok = !!(await waitFor(() => on() === true, 2000));
-      turned.push({ kind: e.kind, ok });
-      await release(px);
-      if (!ok) break;
     }
     // Read back after every toggle: one toggle with the wrong entities selected could have undone an
     // earlier one.
     const read = [];
-    if (turned.length === entities.length && turned.every((t) => t.ok)) {
+    if (!failed) {
       for (const e of entities) {
-        const px = await select(e);
-        read.push({ kind: e.kind, ok: !!px && on() === true });
-        if (px) await release(px);
+        const px = await io.select(e);
+        const ok = !!px && io.on() === true;
+        const released = px ? await io.release(px) : true;
+        read.push({ kind: e.kind, ok: ok && released });
+        if (!released) break;
       }
     }
-    // With nothing selected, an active toggle means new geometry would be drawn as construction.
-    if (on() === true) {
-      press(tool(SEL.sketchTools.construction));
-      await sleep(400);
+    const done = !failed && read.length === entities.length && read.every((r) => r.ok);
+    let rolledBack;
+    if (!done) {
+      rolledBack = [];
+      // After a failed switch only the entities whose toggle was pressed; after a failed read-back all.
+      const back = failed ? entities.filter((e, i) => turned[i] && turned[i].pressed) : entities;
+      for (const e of back) rolledBack.push(Object.assign({ kind: e.kind }, await setTo(e, false)));
     }
-    const toggleOff = on() === false;
-    return {
-      ok: read.length === entities.length && read.every((r) => r.ok) && toggleOff,
-      reason: read.length === entities.length ? (toggleOff ? undefined : 'The Construction toggle stayed on')
-        : 'Not every entity could be made construction',
-      turned, read, toggleOff,
-    };
+    // With nothing selected, an active toggle means new geometry would be drawn as construction.
+    const clear = io.clear() || (await io.release(null));
+    if (clear && io.on() === true) {
+      await io.toggle();
+      await io.settle(() => io.on() === false);
+    }
+    const toggleOff = clear && io.on() === false;
+    let reason;
+    if (!done) {
+      reason = 'Not every entity could be made construction' + (rolledBack.every((r) => r.ok)
+        ? '; the shape was switched back to ordinary geometry' : '; switching it back failed too, see rolledBack');
+    } else if (!toggleOff) {
+      reason = clear ? 'The Construction toggle stayed on' : 'The selection could not be cleared to turn the Construction toggle off';
+    }
+    return { ok: done && toggleOff, reason, turned, read, rolledBack, toggleOff };
   }
 
   // Every read-back of readMapped in one list.
@@ -3449,7 +3488,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: standalone(newSketch), sketchOnFace: standalone(sketchOnFace), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities,
     closeSketch: inDialog(closeSketch),
     extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
     split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true),
