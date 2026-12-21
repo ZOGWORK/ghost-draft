@@ -1080,3 +1080,103 @@ describe('pattern in shapes (0.24.0)', () => {
       .rejects.toThrow(/No 3D viewport/);
   }, 20000);
 });
+
+describe('construction geometry in shapes (0.25.0)', () => {
+  it('works out where each entity of a shape is pressed and what it reads', () => {
+    const { gd } = setup();
+    const [c] = gd.entityPicks({ circle: { diameter: 10, center: [-75, 0], construction: true } });
+    expect(c.kind).toBe('circle');
+    expect(c.expected).toBe(10);
+    expect(c.at[0]).toEqual([-75, -5]); // the lowest point first, as for a diameter read
+    expect(c.at).toHaveLength(4);
+    const lines = gd.entityPicks({ rectangle: { width: 24, height: 40, center: [-75, 0] } });
+    expect(lines.map((e) => e.kind)).toEqual(['line', 'line', 'line', 'line']);
+    expect(lines.map((e) => e.expected)).toEqual([24, 40, 24, 40]);
+    expect(lines[0].at[0]).toEqual([-75, -20]); // the bottom side's middle first
+    // A rounded rectangle has four lines and four arcs; each arc pick lies on its arc.
+    const rounded = gd.entityPicks({ rectangle: { width: 24, height: 40, center: [0, 0], cornerRadius: 4 } });
+    const arcs = rounded.filter((e) => e.kind === 'arc');
+    expect(arcs).toHaveLength(4);
+    const plan = gd.planProfile(gd.roundedRectangle({ width: 24, height: 40, center: [0, 0], cornerRadius: 4 }));
+    const centres = plan.segments.filter((s) => s.kind === 'tangent').map((s) => s.center);
+    for (const [i, a] of arcs.entries()) {
+      for (const p of a.at) expect(Math.hypot(p[0] - centres[i][0], p[1] - centres[i][1])).toBeCloseTo(4, 9);
+    }
+    expect(rounded.filter((e) => e.kind === 'line').map((e) => e.expected)).toEqual([16, 32, 16, 32]);
+  });
+
+  it('refuses a construction option it cannot draw before touching the page', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+    const plate = { rectangle: { width: 40, height: 60, center: [-75, 0] } };
+    expect((await gd.shapes([plate, { circle: { diameter: 10, center: [-75, 0], construction: 'yes' } }])).reason)
+      .toMatch(/Shape 1: construction must be true or false/);
+    const layout = { circle: { diameter: 10, center: [-60, 5], construction: true } };
+    expect((await gd.shapes([layout, { mirror: { of: [0], about: 'u' } }])).reason).toMatch(/Shape 1: mirror of construction shapes is not supported/);
+    expect((await gd.shapes([layout, { pattern: { of: [0], count: 2, spacing: 20, along: 'v' } }])).reason)
+      .toMatch(/Shape 1: pattern of construction shapes is not supported/);
+    // construction: false is an ordinary shape; a valid list fails only for want of a canvas.
+    await expect(gd.shapes([plate, { circle: { diameter: 10, center: [-75, 0], construction: false } },
+      { rectangle: { width: 24, height: 40, center: [-75, 0], construction: true } }])).rejects.toThrow(/No 3D viewport/);
+  }, 20000);
+});
+
+describe('construction rollback (Loopy review)', () => {
+  // A sketch as Onshape behaved live: the toggle shows and switches the selected entity, or, with
+  // nothing selected, whether new geometry is drawn as construction.
+  function sketch({ unpickable = [], stuck = false } = {}) {
+    const s = { construction: {}, selected: null, mode: false, presses: [] };
+    const entities = ['a', 'b', 'c', 'd'].map((id) => ({ id, kind: 'line' }));
+    const io = {
+      select: async (e) => {
+        if (unpickable.includes(e.id)) return null;
+        s.selected = e.id;
+        return [0, 0];
+      },
+      release: async () => {
+        if (!stuck) s.selected = null;
+        return !s.selected;
+      },
+      on: () => (s.selected ? !!s.construction[s.selected] : s.mode),
+      toggle: async () => {
+        s.presses.push(s.selected);
+        if (s.selected) s.construction[s.selected] = !s.construction[s.selected];
+        else s.mode = !s.mode;
+      },
+      settle: async (f) => f(),
+      clear: () => !s.selected,
+    };
+    return { s, entities, io };
+  }
+
+  it('converts every entity and leaves the toggle off', async () => {
+    const { gd } = setup();
+    const { s, entities, io } = sketch();
+    const r = await gd.convertEntities(entities, io);
+    expect(r.ok).toBe(true);
+    expect(s.construction).toEqual({ a: true, b: true, c: true, d: true });
+    expect(s.mode).toBe(false);
+  });
+
+  it('switches converted entities back when a later one cannot be picked', async () => {
+    const { gd } = setup();
+    const { s, entities, io } = sketch({ unpickable: ['c'] });
+    const r = await gd.convertEntities(entities, io);
+    expect(r.ok).toBe(false);
+    expect(r.reason).toMatch(/switched back to ordinary geometry/);
+    expect(r.turned.map((t) => t.ok)).toEqual([true, true, false]);
+    expect(r.rolledBack.map((t) => t.ok)).toEqual([true, true]);
+    expect(s.construction).toEqual({ a: false, b: false });
+    expect(s.mode).toBe(false);
+  });
+
+  it('never presses the toggle off while an entity is still selected', async () => {
+    const { gd } = setup();
+    const { s, entities, io } = sketch({ stuck: true });
+    const r = await gd.convertEntities(entities.slice(0, 1), io);
+    expect(r.ok).toBe(false);
+    expect(r.toggleOff).toBe(false);
+    // Only the presses that meant to switch the entity: one on, one back off in the rollback.
+    expect(s.presses).toEqual(['a', 'a']);
+    expect(s.construction.a).toBe(false);
+  });
+});
