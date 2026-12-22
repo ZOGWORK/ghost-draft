@@ -3264,7 +3264,7 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /** Why a hole request cannot be run, or null. Exported for tests. */
-  function holeProblem({ points, diameter, end = 'Through all', depth, scope } = {}) {
+  function holeProblem({ points, diameter, end = 'Through all', depth, scope, counterbore, countersink } = {}) {
     const bad = edgesProblem(points);
     if (bad) return bad.replace(/^edges/, 'points');
     if (!(Number.isFinite(diameter) && diameter > 0)) return 'diameter must be a positive number of mm';
@@ -3275,6 +3275,18 @@ function createActions(doc, win, SEL, reader) {
       const names = [].concat(scope);
       if (!names.length || !names.every((n) => typeof n === 'string' && n.trim())) return 'scope needs a part name or a list of them';
     }
+    if (counterbore !== undefined && countersink !== undefined) return 'A hole takes counterbore or countersink, not both';
+    if (counterbore !== undefined) {
+      const { diameter: d, depth: h } = counterbore || {};
+      if (!(Number.isFinite(d) && d > diameter)) return 'counterbore.diameter must be a number of mm larger than the hole';
+      if (!(Number.isFinite(h) && h > 0)) return 'counterbore.depth must be a positive number of mm';
+      if (end === 'Blind' && h >= depth) return 'counterbore.depth must be less than the hole depth';
+    }
+    if (countersink !== undefined) {
+      const { diameter: d, angle } = countersink || {};
+      if (!(Number.isFinite(d) && d > diameter)) return 'countersink.diameter must be a number of mm larger than the hole';
+      if (!(Number.isFinite(angle) && angle > 0 && angle < 180)) return 'countersink.angle must be more than 0 and less than 180 degrees';
+    }
     return null;
   }
 
@@ -3284,11 +3296,13 @@ function createActions(doc, win, SEL, reader) {
    * position in that view's plane mm, and must read "Vertex of …". Metric and Simple are chosen every time
    * (Onshape opens on the last ones used). end is 'Through all' (default) or 'Blind' with depth. Onshape fills
    * Merge scope with the part under the points; scope, when given, must match it. opposite: true flips the
-   * hole's direction. The picks are read back before OK, and the part count must not change.
+   * hole's direction. counterbore: { diameter, depth } or countersink: { diameter, angle } (degrees) makes
+   * that style instead of Simple; every size is typed. The picks are read back before OK, and the part count
+   * must not change.
    */
   async function hole(opts = {}) {
-    const { points, diameter, end = 'Through all', depth, scope, opposite } = opts;
-    const problem = holeProblem({ points, diameter, end, depth, scope });
+    const { points, diameter, end = 'Through all', depth, scope, opposite, counterbore, countersink } = opts;
+    const problem = holeProblem({ points, diameter, end, depth, scope, counterbore, countersink });
     if (problem) return { ok: false, reason: problem };
     const aimed = await aimAt(points.view, points.at[0]);
     if (!aimed.ok) return aimed;
@@ -3303,8 +3317,9 @@ function createActions(doc, win, SEL, reader) {
     await sleep(500);
     const active = (option) => inspectDialog().choices.some((c) => c.options.includes(option) && c.active.includes(option));
     if (!active(SEL.labels.holeMetric)) await chooseOption(SEL.labels.holeMetric);
-    if (!active(SEL.labels.holeSimple)) await chooseOption(SEL.labels.holeSimple);
-    if (!active(SEL.labels.holeMetric) || !active(SEL.labels.holeSimple)) throw new Error('The Hole dialog did not take Metric and Simple');
+    const style = counterbore ? SEL.labels.holeStyles[1] : countersink ? SEL.labels.holeStyles[2] : SEL.labels.holeSimple;
+    if (!active(style)) await chooseOption(style);
+    if (!active(SEL.labels.holeMetric) || !active(style)) throw new Error('The Hole dialog did not take Metric and ' + style);
     let picked;
     try {
       picked = await fill(SEL.labels.holePoints, spots.map((at) => ({ at })));
@@ -3317,6 +3332,43 @@ function createActions(doc, win, SEL, reader) {
     const set = { diameter: await setNumber(SEL.labels.diameter, diameter) };
     set.end = await fill(SEL.labels.termination, end);
     if (end === 'Blind') set.depth = await setNumber(SEL.labels.depth, depth);
+    set.style = style;
+    // The style's sizes go in last, and are typed again if they change: Onshape works out its own defaults
+    // for them from the hole's other settings a moment later (seen live: a typed counterbore diameter of
+    // 8 mm read back as 101.6 mm).
+    const styleSizes = counterbore
+      ? [[SEL.labels.counterboreDiameter, counterbore.diameter], [SEL.labels.counterboreDepth, counterbore.depth]]
+      : countersink ? [[SEL.labels.countersinkDiameter, countersink.diameter], [SEL.labels.countersinkAngle, countersink.angle + ' deg']]
+        : [];
+    const typeSizes = async () => {
+      const read = [];
+      for (const [label, v] of styleSizes) {
+        let got = null;
+        for (let i = 0; i < 3 && got === null; i++) {
+          if (i) await sleep(1200);
+          try {
+            got = await setNumber(label, v);
+          } catch (e) {
+            if (i === 2) throw e;
+          }
+        }
+        read.push(got);
+      }
+      return read;
+    };
+    const sizesRead = () => styleSizes.map(([label, v]) => checkNumber(label, v));
+    if (styleSizes.length) {
+      for (let round = 0; ; round++) {
+        await typeSizes();
+        await sleep(1500);
+        try {
+          set[counterbore ? 'counterbore' : 'countersink'] = sizesRead();
+          break;
+        } catch (e) {
+          if (round === 2) throw e;
+        }
+      }
+    }
     let flipped = false;
     if (opposite) {
       const { from, to } = await flipDirection();
@@ -3333,6 +3385,7 @@ function createActions(doc, win, SEL, reader) {
         throw new Error('Merge scope is ' + merged.join(', ') + ', not ' + want.join(', '));
       }
     }
+    if (styleSizes.length) sizesRead();
     const nowPoints = entries(dialogParam(SEL.labels.holePoints));
     if (nowPoints.length !== picked.length || nowPoints.some((p, i) => p !== picked[i])) {
       throw new Error('The hole\'s points changed while it was set up: ' + nowPoints.join(', '));

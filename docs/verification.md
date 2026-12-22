@@ -16,6 +16,31 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Counterbore and countersink holes (0.34.0)
+
+Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592 to 635), Onshape
+build 1.225.1002124 (read from Help › About the same session).
+
+| Run | Result | Volume of Part 20 |
+| --- | --- | --- |
+| Test plate: Top, 30 × 16 rectangle at [−117, −5] (`Sketch 25`), extruded 5 mm New (`Extrude 19`, `Part 20`) | `ok: true` | 2400 mm³ |
+| Top: Ø10 circle at [−125, −5] (`Sketch 26`); `hole({ …[−125, −5]…, diameter: 4, scope: 'Part 20', counterbore: { diameter: 8, depth: 2 } })` | first run `ok: false`, "Field \"Counterbore diameter\" did not retain 8 mm (saw … 101.6 mm)", cancelled; after the retyping fix `ok: true`, `Ø 4 mm THRU \| ⌴Ø 8 mm ↧ 2 mm` | 2261.76992 mm³ = 2400 − (π·4²·2 + π·2²·3) = 2400 − 44π |
+| Top: Ø10 circle at [−111, −5] (`Sketch 27`); `hole({ …, diameter: 4, countersink: { diameter: 8, angle: 90 } })` | `ok: true`, `Ø 4 mm THRU \| ⌵Ø 8 mm X 90°`, angle read back `90 deg` | 2165.42775 mm³ = 2261.76992 − (π·2/3·(4² + 4·2 + 2²) + π·2²·3) = − 92π/3 |
+
+Read live first by hand: Counterbore adds `Counterbore diameter` (101.6 mm by default) and `Counterbore
+depth`; Countersink adds `Countersink diameter` (in inches by default) and `Countersink angle`, shown as
+"82 degree". With a 2.5 s wait after choosing Counterbore, a typed diameter stayed; typed after the hole's
+own diameter and end, it was replaced.
+
+Left from the hand probe: pressing Enter in the Counterbore diameter box confirmed the dialog and made
+`Ø 5 mm THRU | ⌴Ø 8 mm ↧ 66.675 mm`, a hole with no points, which shows an error in the tree. It is left in
+place until the user says it may be deleted. A circle at [−109, −5] could not be placed (the x dimension
+from Right read 107, the known placement limit on this page) and its sketch was cancelled.
+
+Feature tree after: `… #gd_n = 3, Sketch 25, Extrude 19, Sketch 26, Ø 5 mm THRU | ⌴Ø 8 … (error),
+Ø 4 mm THRU | ⌴Ø 8 mm ↧ 2 mm, Sketch 27, Ø 4 mm THRU | ⌵Ø 8 mm X 90°`; parts `Part 1 … Part 20`. Nothing was
+deleted.
+
 ## Variables (0.33.0)
 
 Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592), Onshape

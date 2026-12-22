@@ -75,10 +75,11 @@ var GD_SELECTORS = {
   // Onshape's own automation hook: "Volume: 7999.99929 mm³" etc. on the mass properties fields
   automationText: 'data-automation-tooltip-text',
   numberField: 'input.os-param-number',
-  quantityPattern: /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(mm|cm|m|in|ft|deg|rad|\u00b0)?$/,
+  quantityPattern: /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(mm|cm|m|in|ft|degrees|degree|deg|rad|\u00b0)?$/,
   unitFactors: {
     mm: ['length', 1], cm: ['length', 10], m: ['length', 1000], in: ['length', 25.4], ft: ['length', 304.8],
-    deg: ['angle', 1], '\u00b0': ['angle', 1], rad: ['angle', 180 / Math.PI],
+    // The Hole dialog shows an angle as "82 degree" (read live 2026-12-21).
+    deg: ['angle', 1], degree: ['angle', 1], degrees: ['angle', 1], '\u00b0': ['angle', 1], rad: ['angle', 180 / Math.PI],
     '': ['unitless', 1],
   },
   selectionList: '.os-param-selection-list',
@@ -283,6 +284,12 @@ var GD_SELECTORS = {
     sweepPath: 'Sweep path',
     holeMetric: 'Metric',
     holeSimple: 'Simple',
+    // Counterbore and Countersink add these fields (read live 2026-12-21); their defaults are left from
+    // earlier holes or in inches, so every size is typed.
+    counterboreDiameter: 'Counterbore diameter',
+    counterboreDepth: 'Counterbore depth',
+    countersinkDiameter: 'Countersink diameter',
+    countersinkAngle: 'Countersink angle',
     holeStyles: ['Simple', 'Counterbore', 'Countersink'],
     holePoints: 'Sketch points to place holes',
     diameter: 'Diameter',
