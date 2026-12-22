@@ -129,7 +129,8 @@ await G.extrude({ sketch: 'Sketch 24', depth: '#plate_t', operation: 'New' });
 await G.setVariable({ name: 'plate_t', value: 8 });                    // the extrude follows: 6 -> 8 mm
 ```
 
-A value given as text is typed as it is, so expressions work: `depth: '#plate_t * 2'`.
+A value given as text is typed as it is, so expressions work: `depth: '#plate_t * 2'`. A variable can only
+use variables defined above it in the feature list (Onshape answers "Enter a valid expression" otherwise).
 
 Surfaces: extrude a sketch's curves as an open surface, then thicken surfaces into a part:
 

@@ -3617,15 +3617,29 @@ function createActions(doc, win, SEL, reader) {
     }
     await confirmDialog();
     await sleep(1500);
-    const row = rowLabel(test);
-    const now = reader.text(row.closest(SEL.listItem).querySelector(SEL.listItemName));
+    // The edit is committed now: report what is found instead of throwing (Loopy review). The list is
+    // virtualized, so the row is revealed, not only looked for among the rows in the page.
+    let now = null;
+    try {
+      const row = await revealRow(test);
+      now = reader.text(row.closest(SEL.listItem).querySelector(SEL.listItemName));
+    } catch (e) {
+      now = null;
+    }
     await scrollListToEnd();
     const snapshot = reader.snapshot();
     const errorsAfter = snapshot.features.filter((f) => /\[.*error/.test(f)).length;
-    const want = prefix + ' ' + typed;
-    const ok = now === want && errorsAfter <= errorsBefore && !openDialog();
-    return { ok, row: now, value: set, errorsBefore, errorsAfter, snapshot,
-      reason: ok ? undefined : now !== want ? 'The row reads ' + now + ', not ' + want : 'A feature failed to regenerate' };
+    // A number shows in the row as typed ("#t = 8 mm"). Text can be an expression, which the row may show
+    // worked out: then the dialog's own read-back of the typed text (set) is the check, and the row need
+    // only still be there (Loopy review).
+    const want = typeof value === 'number' ? prefix + ' ' + typed : null;
+    const rowOk = now !== null && (want === null || now === want);
+    const ok = rowOk && errorsAfter <= errorsBefore && !openDialog();
+    const reason = ok ? undefined
+      : now === null ? 'The value was set, but the row ' + test.label + ' was not found afterwards'
+        : !rowOk ? 'The row reads ' + now + ', not ' + want
+          : 'A feature failed to regenerate';
+    return { ok, row: now, value: set, errorsBefore, errorsAfter, snapshot, reason };
   }
 
   /** An equal-distance chamfer of `distance` mm on edges picked as fillet's edges are. */
