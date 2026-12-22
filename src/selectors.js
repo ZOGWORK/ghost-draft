@@ -19,6 +19,14 @@ var GD_SELECTORS = {
   listItemName: '.os-list-item-name',
   listItemLabel: '.os-list-item-label',
   partsHeadingClass: 'os-parts-heading-item',
+  // Below the parts, other bodies come in their own groups (read live 2026-12-21: "Surfaces (1)", a
+  // row with notSelectableClass but not partsHeadingClass). Each starts a new group of the list.
+  notSelectableClass: 'ns-list-item-not-selectable',
+  groupHeadingPattern: /^(.+) \((\d+)\)$/,
+  surfacesGroup: 'Surfaces',
+  // A group heading's arrow; its icon has expandedIconClass while the group is open (read live).
+  groupExpander: '.node-expander',
+  expandedIconClass: 'expanded',
   defaultFeatureClass: 'ns-default-feature', // Origin, Top, Front, Right
   userFeatureClass: 'ns-user-feature',
   hiddenClass: 'ns-list-item-hidden',
@@ -175,6 +183,7 @@ var GD_SELECTORS = {
     hole: 'Hole',
     loft: 'Loft',
     sweep: 'Sweep',
+    thicken: 'Thicken',
     shell: 'Shell',
     mateConnector: 'Mate connector',
     plane: 'Plane',
@@ -246,6 +255,16 @@ var GD_SELECTORS = {
     // Loft and Sweep dialogs (read live 2026-12-21, build 1.225.1002124): Solid / Surface / Thin and
     // New / Add / Remove / Intersect choices, then Profiles (Loft) or the regions and Sweep path (Sweep).
     bodySolid: 'Solid',
+    // Extrude as Surface (read live 2026-12-21): the profile field becomes Sketch curves to extrude, a sketch
+    // row lands as "Edges of Sketch 21", the operations are New / Add, and the next Extrude opens on Surface.
+    bodySurface: 'Surface',
+    extrudeCurves: 'Sketch curves to extrude',
+    // Thicken: New / Add / Remove / Intersect, then these fields. A surface lands from its row in the
+    // Surfaces group of the parts list ("Surface 1"); a feature row does not land.
+    thickenFaces: 'Faces and surfaces to thicken',
+    midPlane: 'Mid plane',
+    thickness1: 'Thickness 1',
+    thickness2: 'Thickness 2',
     operationNew: 'New',
     loftProfiles: 'Profiles',
     sweepProfiles: 'Faces and sketch regions to sweep',

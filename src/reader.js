@@ -60,12 +60,17 @@ function createReader(doc, SEL) {
     );
   }
 
-  /** Feature rows and part rows, split at the "Parts (n)" heading. */
+  /**
+   * Feature rows and part rows, split at the "Parts (n)" heading. Later groups of the same list, such as
+   * "Surfaces (n)", are kept apart by name: their rows are not parts.
+   */
   function rows(countOnly = false) {
     const all = doc.querySelectorAll(SEL.listItem);
     const features = [];
     const parts = [];
+    const groups = {};
     let heading = null;
+    let group = null;
     let seen = 0;
     for (let i = 0, n = all.length; i < n; i++) {
       const el = all[i];
@@ -74,8 +79,14 @@ function createReader(doc, SEL) {
       const isDefault = tokens.includes(SEL.defaultFeatureClass);
       // A user feature or part may also be called "Default geometry".
       if (isDefault && text(el.querySelector(SEL.listItemName)) === SEL.defaultFolderName) continue;
-      if (heading) parts.push(el);
-      else if (tokens.includes(SEL.partsHeadingClass)) {
+      if (heading) {
+        const m = tokens.includes(SEL.notSelectableClass) && SEL.groupHeadingPattern.exec(text(el.querySelector(SEL.listItemName)));
+        if (m) {
+          group = { heading: el, rows: [] };
+          groups[m[1]] = group;
+        } else if (group) group.rows.push(el);
+        else parts.push(el);
+      } else if (tokens.includes(SEL.partsHeadingClass)) {
         heading = el;
         if (countOnly) break;
       } else {
@@ -85,7 +96,7 @@ function createReader(doc, SEL) {
         if ((isDefault || tokens.includes(SEL.userFeatureClass)) && !tokens.includes(SEL.nestedClass)) seen++;
       }
     }
-    return { features, heading, parts, seen };
+    return { features, heading, parts, groups, seen };
   }
 
   function iconRefs(el) {
@@ -159,6 +170,21 @@ function createReader(doc, SEL) {
     return m ? Number(m[1]) : null;
   }
 
+  /**
+   * The count in the "Surfaces (n)" heading, or null when that heading is not in the page (no surfaces, or
+   * not rendered: actions read it with the end of the parts list in view).
+   */
+  function surfaceCount() {
+    return surfacesIn(rows());
+  }
+
+  // The list is virtualized: a Surfaces heading that is not in the page may still exist further down
+  // (seen live: all 17 part rows rendered, the heading after them not), so its absence proves nothing.
+  function surfacesIn(list) {
+    const g = list.heading && list.groups[SEL.surfacesGroup];
+    return g ? headingCount(g.heading) : null;
+  }
+
   /** The count Onshape prints in "Parts (n)", or null when the heading is not shown. */
   function partCount() {
     return headingCount(rows().heading);
@@ -201,6 +227,7 @@ function createReader(doc, SEL) {
       complete: list.seen === count,
       partCount: headingCount(list.heading),
       parts: partNames(list.parts),
+      surfaceCount: surfacesIn(list),
     };
   }
 
@@ -228,6 +255,7 @@ function createReader(doc, SEL) {
       }),
       partCount: tree.partCount,
       parts: tree.parts,
+      surfaceCount: tree.surfaceCount,
     };
   }
 
@@ -244,6 +272,7 @@ function createReader(doc, SEL) {
     featuresComplete,
     parts,
     partCount,
+    surfaceCount,
     featureCount,
     tools,
     findTool,

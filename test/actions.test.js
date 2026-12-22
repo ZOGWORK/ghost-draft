@@ -1072,6 +1072,21 @@ describe('draft (0.29.0)', () => {
   });
 });
 
+describe('surfaces (0.32.0)', () => {
+  it('refuses a surface extrude or thicken it cannot set up before touching the page', async () => {
+    const { gd } = setup();
+    expect((await gd.surfaceExtrude({ depth: 10 })).reason).toMatch(/sketch needs/);
+    expect((await gd.surfaceExtrude({ sketch: 'Sketch 21', depth: 0 })).reason).toMatch(/depth must be/);
+    expect((await gd.thicken({ thickness: 2 })).reason).toMatch(/surfaces needs/);
+    expect((await gd.thicken({ surfaces: ['Surface 1', 'Surface 1'], thickness: 2 })).reason).toMatch(/surfaces needs/);
+    expect((await gd.thicken({ surfaces: 'Surface 1', thickness: -1 })).reason).toMatch(/thickness must be/);
+    expect((await gd.thicken({ surfaces: 'Surface 1', thickness: 2, operation: 'Add' })).reason).toMatch(/Only operation 'New'/);
+    expect(gd.openDialog()).toBeFalsy();
+    expect(gd.surfaceProblem('thicken', { surfaces: ['Surface 1', 'Surface 2'], thickness: 1.5 })).toBe(null);
+    expect(gd.surfaceProblem('extrude', { sketch: 'Sketch 21', depth: 10 })).toBe(null);
+  });
+});
+
 describe('loft and sweep (0.31.0)', () => {
   it('refuses a loft or sweep it cannot set up before touching the page', async () => {
     const { gd } = setup();

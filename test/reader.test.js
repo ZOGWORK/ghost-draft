@@ -27,7 +27,7 @@ it('reads the whole tree once per call and sees later mutations', () => {
   expect(scans).toBe(1);
   expect(view).toEqual({
     features: api.features(), parts: api.parts(), complete: api.featuresComplete(),
-    featureCount: api.featureCount(), partCount: api.partCount(),
+    featureCount: api.featureCount(), partCount: api.partCount(), surfaceCount: api.surfaceCount(),
   });
   doc.querySelectorAll('.os-part-list-name')[1].textContent = 'Replacement';
   expect(api.readTree().parts).toContain('Replacement');
@@ -165,6 +165,7 @@ describe('snapshot', () => {
       features: ['Sketch 1 [underdefined]', 'Extrude 1', 'Fillet 1 [error: Select edges or faces to fillet.]'],
       partCount: 1,
       parts: ['Part 1'],
+      surfaceCount: null,
     });
   });
 });
@@ -271,4 +272,42 @@ it('counts only exact feature tokens before the parts heading across DOM changes
   expect(reader.parts()).toContain('Extrude 1');
   heading.before(row);
   expect(reader.readTree().complete).toBe(true);
+});
+
+describe('body groups below the parts (0.32.0)', () => {
+  // Read live 2026-12-21: a surface extrude adds a "Surfaces (1)" heading after the parts; the reader
+  // used to list it (and any surface rows) as a part.
+  const row = (name, heading) => '<div class="os-list-item' + (heading ? ' ns-list-item-not-selectable' : '') +
+    '"><div class="os-list-item-inner"><div class="os-list-item-label"><div class="os-col ellipseOverflowText">' +
+    '<span class="os-part-list-name os-list-item-name">' + name + '</span></div></div></div></div>';
+  const withGroup = (extra) => {
+    const at = html.indexOf('</span></div></div></div></div>', html.indexOf('>Part 1<')) + '</span></div></div></div></div>'.length;
+    return html.slice(0, at) + extra + html.slice(at);
+  };
+
+  it('keeps a collapsed Surfaces group out of the parts and counts it', () => {
+    const reader = createReader(new JSDOM(withGroup(row('Surfaces (1)', true))).window.document, SEL);
+    expect(reader.parts()).toEqual(['Part 1']);
+    expect(reader.partCount()).toBe(1);
+    expect(reader.surfaceCount()).toBe(1);
+    expect(reader.snapshot()).toMatchObject({ parts: ['Part 1'], partCount: 1, surfaceCount: 1 });
+  });
+
+  it('keeps the rows of an open Surfaces group out of the parts too', () => {
+    const reader = createReader(new JSDOM(withGroup(row('Surfaces (2)', true) + row('Surface 1') + row('Surface 2'))).window.document, SEL);
+    expect(reader.parts()).toEqual(['Part 1']);
+    expect(reader.surfaceCount()).toBe(2);
+  });
+
+  it('does not guess 0 when no Surfaces heading is in the page: it may be scrolled out', () => {
+    // Seen live: every part row rendered and the Surfaces heading after them not.
+    const reader = createReader(new JSDOM(html).window.document, SEL);
+    expect(reader.surfaceCount()).toBe(null);
+    expect(reader.snapshot().surfaceCount).toBe(null);
+  });
+
+  it('does not take a part named like a heading for one: only a not-selectable row starts a group', () => {
+    const reader = createReader(new JSDOM(withGroup(row('Bracket (2)'))).window.document, SEL);
+    expect(reader.parts()).toEqual(['Part 1', 'Bracket (2)']);
+  });
 });

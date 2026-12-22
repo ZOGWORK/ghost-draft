@@ -216,6 +216,34 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
+   * The parts list's own scroll box, below the feature list's (read live 2026-12-21: two panes). null
+   * when the parts list fits and does not scroll.
+   */
+  function partsScroller() {
+    const items = doc.querySelectorAll(SEL.listItem);
+    const features = listScroller();
+    let el = items.length ? items[items.length - 1] : null;
+    while (el && el !== doc.body) {
+      const style = win.getComputedStyle(el);
+      if (el.scrollHeight > el.clientHeight + 5 && /(auto|scroll)/.test(style.overflowY)) return el === features ? null : el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  /**
+   * Bring the "Parts (n)" heading back into the page. The parts list is virtualized too: scrolled down (to
+   * pick a surface, say) it drops the heading, and the part count then reads as unknown.
+   */
+  async function scrollPartsToTop() {
+    const box = partsScroller();
+    if (!box || box.scrollTop === 0) return;
+    box.scrollTop = 0;
+    dispatch(box, new win.Event('scroll'));
+    await sleep(400);
+  }
+
+  /**
    * rowLabel for a row that may be scrolled out of the page: the list is virtualized, so only rows near
    * the visible part exist. Steps the list from the top until the row appears.
    */
@@ -224,21 +252,24 @@ function createActions(doc, win, SEL, reader) {
       return rowLabel(name);
     } catch (missing) {
       if (missing instanceof AmbiguousRow) throw missing;
-      const box = listScroller();
-      if (!box) throw missing;
+      // The feature list and the parts list scroll on their own (two panes): both are stepped through.
+      const boxes = [listScroller(), partsScroller()].filter(Boolean);
+      if (!boxes.length) throw missing;
       // A second, slower pass: a busy page can render the rows at a scroll position later than 300 ms
       // (seen live twice: "Top" and a just-renamed plane were missed by one pass).
       for (const wait of [300, 900]) {
-        for (let top = 0; top <= box.scrollHeight; top += Math.max(100, box.clientHeight * 0.8)) {
-          checkTab();
-          box.scrollTop = top;
-          dispatch(box, new win.Event('scroll'));
-          await sleep(wait);
-          try {
-            return rowLabel(name);
-          } catch (e) {
-            if (e instanceof AmbiguousRow) throw e;
-            // not rendered at this scroll position yet
+        for (const box of boxes) {
+          for (let top = 0; top <= box.scrollHeight; top += Math.max(100, box.clientHeight * 0.8)) {
+            checkTab();
+            box.scrollTop = top;
+            dispatch(box, new win.Event('scroll'));
+            await sleep(wait);
+            try {
+              return rowLabel(name);
+            } catch (e) {
+              if (e instanceof AmbiguousRow) throw e;
+              // not rendered at this scroll position yet
+            }
           }
         }
       }
@@ -414,6 +445,7 @@ function createActions(doc, win, SEL, reader) {
     // after its settings (a hole reads "Ø 5 mm THRU").
     const named = fresh.filter((f) => !expectPrefix ||
       (typeof expectPrefix === 'function' ? expectPrefix(f) : f.name.indexOf(expectPrefix) === 0));
+    await scrollPartsToTop();
     const partsAfter = reader.partCount();
     const partsOk = !expectParts || (Number.isInteger(partsBefore) && Number.isInteger(partsAfter) && expectParts(partsBefore, partsAfter));
     const ok = added === 1 && fresh.length === 1 && named.length === 1 && !bad.length && !openDialog() && partsOk;
@@ -2588,6 +2620,22 @@ function createActions(doc, win, SEL, reader) {
     throw new Error('Option "' + text + '" did not stay chosen');
   }
 
+  /**
+   * Choose an option of the open dialog unless it is already the active one. Onshape opens a dialog on the
+   * options used last (seen live: Extrude opened on Surface after a surface extrude), so a body type or
+   * unit is set every time; pressing an active option is skipped because its text can be shared with a
+   * field label.
+   */
+  async function ensureOption(option, onlyIfOffered = false) {
+    const choices = () => inspectDialog().choices.filter((c) => c.options.includes(option));
+    const active = () => choices().some((c) => c.active.includes(option));
+    if (onlyIfOffered && !choices().length) return null;
+    if (active()) return option;
+    await chooseOption(option);
+    if (!active()) throw new Error('The dialog did not take ' + option);
+    return option;
+  }
+
   // How Onshape names a picked row in a selection field. It can relabel a pick a moment after it
   // lands: "Origin" became "Vertex of Origin" live, and planes show as "Top plane".
   function entryName(entry) {
@@ -2850,6 +2898,7 @@ function createActions(doc, win, SEL, reader) {
     await activate(SEL.tools.extrude);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Extrude dialog did not open' };
     await sleep(500);
+    await ensureOption(SEL.labels.bodySolid, true);
     if (regions) {
       // Each press must add exactly one entry naming this sketch; fill throws (and the dialog is
       // cancelled by the caller's guard) when a press picks a part's face or drops an earlier region.
@@ -2922,6 +2971,7 @@ function createActions(doc, win, SEL, reader) {
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Revolve dialog did not open' };
     // Onshape sets its own defaults just after the dialog opens; choose after that, as extrude does.
     await sleep(500);
+    await ensureOption(SEL.labels.bodySolid, true);
     if (operation) await chooseOption(operation);
     const axisPicked = await fill(SEL.labels.revolveAxis, point);
     await sleep(400);
@@ -3357,6 +3407,139 @@ function createActions(doc, win, SEL, reader) {
       [SEL.labels.sweepProfiles, [].concat(opts.profiles)],
       [SEL.labels.sweepPath, [opts.path]],
     ]);
+  }
+
+  /** The heading row of a group below the parts ("Surfaces (1)"), or null when it is not rendered. */
+  function groupHeading(name) {
+    return Array.from(doc.querySelectorAll(SEL.listItem)).find((el) => {
+      if (!el.classList.contains(SEL.notSelectableClass)) return false;
+      const m = SEL.groupHeadingPattern.exec(reader.text(el.querySelector(SEL.listItemName)));
+      return !!m && m[1] === name;
+    }) || null;
+  }
+
+  /** Open a group of the parts list so its rows can be picked. Only the list's view changes. */
+  async function revealGroup(name) {
+    if (!groupHeading(name)) {
+      const box = partsScroller();
+      if (box) {
+        box.scrollTop = box.scrollHeight;
+        dispatch(box, new win.Event('scroll'));
+        await sleep(400);
+      }
+    }
+    const open = () => {
+      const icon = groupHeading(name) && groupHeading(name).querySelector(SEL.groupExpander + ' svg');
+      return !!icon && icon.classList.contains(SEL.expandedIconClass);
+    };
+    const h = groupHeading(name);
+    if (!h) return false;
+    if (open()) return true;
+    press(h.querySelector(SEL.groupExpander) || h);
+    return !!(await waitFor(() => open() || null, 2000));
+  }
+
+  /** Part and surface counts, read with the end of the list in view. */
+  async function bodyCounts() {
+    await scrollListToEnd();
+    await scrollPartsToTop();
+    const parts = reader.partCount();
+    let surfaces = reader.surfaceCount();
+    const box = partsScroller();
+    if (surfaces === null && box) {
+      // The Surfaces heading comes after every part: read it with the end of the parts list in the page,
+      // where no heading means no surfaces.
+      box.scrollTop = box.scrollHeight;
+      dispatch(box, new win.Event('scroll'));
+      await sleep(400);
+      const h = groupHeading(SEL.surfacesGroup);
+      const m = h && /\((\d+)\)/.exec(reader.text(h.querySelector(SEL.listItemName)));
+      surfaces = m ? Number(m[1]) : 0;
+      await scrollPartsToTop();
+    }
+    return { parts, surfaces };
+  }
+
+  /** Why a surface request cannot be run, or null. Exported for tests. */
+  function surfaceProblem(kind, opts = {}) {
+    if (kind === 'extrude') {
+      if (typeof opts.sketch !== 'string' || !opts.sketch.trim()) return 'sketch needs the name of the sketch whose curves are extruded';
+      if (!(Number.isFinite(opts.depth) && opts.depth > 0)) return 'depth must be a positive number of mm';
+    } else {
+      if (!rowNames(opts.surfaces, 1)) return "surfaces needs a surface's name from the Surfaces group, or a list of them";
+      if (!(Number.isFinite(opts.thickness) && opts.thickness > 0)) return 'thickness must be a positive number of mm';
+      if ((opts.operation || 'New') !== 'New') return "Only operation 'New' is offered for thicken so far";
+    }
+    return null;
+  }
+
+  /**
+   * An open surface from a sketch's curves, extruded Blind: surfaceExtrude({ sketch: 'Sketch 21', depth: 10 }).
+   * Surface and New are chosen every time. The part count must not change and the "Surfaces (n)" count must
+   * rise by one.
+   */
+  async function surfaceExtrude(opts = {}) {
+    const problem = surfaceProblem('extrude', opts);
+    if (problem) return { ok: false, reason: problem };
+    if (!(await clearSelection())) return selectionFailure();
+    const before = mark();
+    const counts = await bodyCounts();
+    if (!Number.isInteger(counts.parts) || !Number.isInteger(counts.surfaces)) return { ok: false, reason: 'Cannot read the starting part and surface counts' };
+    await activate(SEL.tools.extrude);
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Extrude dialog did not open' };
+    await sleep(500);
+    await ensureOption(SEL.labels.bodySurface);
+    await ensureOption(SEL.labels.operationNew);
+    const curves = await pickInto(SEL.labels.extrudeCurves, [opts.sketch]);
+    const depth = await setNumber(SEL.labels.depth, opts.depth);
+    await sleep(1000);
+    const now = entries(dialogParam(SEL.labels.extrudeCurves));
+    if (now.length !== 1 || !sameEntry(now[0], opts.sketch)) throw new Error('The curves changed while the dialog was set up: ' + now.join(', '));
+    await confirmDialog();
+    const result = await settle(before, SEL.tools.extrude, { curves, depth }, (b, a) => a === b, counts.parts);
+    const after = await bodyCounts();
+    if (result.ok && after.surfaces !== counts.surfaces + 1) {
+      return { ...result, ok: false, reason: 'Expected one more surface, saw ' + counts.surfaces + ' then ' + after.surfaces };
+    }
+    return { ...result, surfacesBefore: counts.surfaces, surfacesAfter: after.surfaces };
+  }
+
+  /**
+   * Thicken surfaces into a new part: thicken({ surfaces: 'Surface 1', thickness: 2 }). The surfaces are rows
+   * of the Surfaces group (opened if needed). Thickness 1 is typed, Thickness 2 set to 0 and Mid plane must be
+   * off, so the thickness goes one way; opposite: true flips it. Exactly one part must be added.
+   */
+  async function thicken(opts = {}) {
+    const problem = surfaceProblem('thicken', opts);
+    if (problem) return { ok: false, reason: problem };
+    const names = [].concat(opts.surfaces);
+    if (!(await clearSelection())) return selectionFailure();
+    const before = mark();
+    const counts = await bodyCounts();
+    if (!Number.isInteger(counts.parts)) return { ok: false, reason: 'Cannot read the starting part count' };
+    if (!(await revealGroup(SEL.surfacesGroup))) return { ok: false, reason: 'No Surfaces group to pick from in the parts list' };
+    await activate(SEL.tools.thicken);
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Thicken dialog did not open' };
+    await sleep(500);
+    await ensureOption(SEL.labels.operationNew);
+    const picked = await pickInto(SEL.labels.thickenFaces, names);
+    const mid = inspectDialog().fields.find((f) => f.label === SEL.labels.midPlane);
+    if (mid && mid.value) throw new Error('Mid plane is on in the Thicken dialog');
+    const set = { thickness: await setNumber(SEL.labels.thickness1, opts.thickness) };
+    set.second = await setNumber(SEL.labels.thickness2, 0);
+    let flipped = false;
+    if (opts.opposite) {
+      const { from, to } = await flipDirection();
+      if (to === from) throw new Error('Opposite direction did not change when pressed (' + from + ')');
+      flipped = true;
+    }
+    await sleep(1000);
+    const now = entries(dialogParam(SEL.labels.thickenFaces));
+    if (now.length !== names.length || names.some((n, i) => !sameEntry(now[i], n))) {
+      throw new Error(SEL.labels.thickenFaces + ' changed while the dialog was set up: ' + now.join(', '));
+    }
+    await confirmDialog();
+    return settle(before, SEL.tools.thicken, { surfaces: picked, ...set, flipped }, (b, a) => a === b + 1, counts.parts);
   }
 
   /** An equal-distance chamfer of `distance` mm on edges picked as fillet's edges are. */
@@ -3808,6 +3991,19 @@ function createActions(doc, win, SEL, reader) {
    * after, and the part is only pressed when it is not already selected (pressing a selected part removes
    * it from the measured set).
    */
+  /**
+   * Whether a list row is a part's: below the "Parts (n)" heading, or, when a long list has scrolled that
+   * heading out of the page, inside the parts pane's own scroll box and neither a heading nor a feature.
+   */
+  function isPartRow(row) {
+    if (!row) return false;
+    const heading = doc.querySelector(SEL.listItem + '.' + SEL.partsHeadingClass);
+    if (heading) return !!(heading.compareDocumentPosition(row) & win.Node.DOCUMENT_POSITION_FOLLOWING);
+    const pane = partsScroller();
+    return !!pane && pane.contains(row) && !row.classList.contains(SEL.notSelectableClass) &&
+      !row.classList.contains(SEL.userFeatureClass);
+  }
+
   async function massProperties(part) {
     // Only a missing reading after regeneration merits another attempt.
     const first = await readMassProperties(part);
@@ -3830,7 +4026,7 @@ function createActions(doc, win, SEL, reader) {
     if (!(await close())) return panelError();
     if (!(await clearSelection())) return { ...selectionFailure(), part };
     const target = await revealRow(part);
-    if (!reader.parts().includes(part)) return blocked('Requested row is not a rendered part');
+    if (!isPartRow(target && target.closest(SEL.listItem))) return blocked('Requested row is not a rendered part');
     press(target);
     await sleep(300);
     // Never trust the requested name alone. Re-read the current row after a render.
@@ -3838,9 +4034,7 @@ function createActions(doc, win, SEL, reader) {
       const selected = doc.querySelectorAll(SEL.listItem + '.' + SEL.selectedClass);
       if (selected.length !== 1) return false;
       const row = selected[0];
-      const heading = doc.querySelector(SEL.listItem + '.' + SEL.partsHeadingClass);
-      return !!heading && !!(heading.compareDocumentPosition(row) & win.Node.DOCUMENT_POSITION_FOLLOWING) &&
-        reader.text(row.querySelector(SEL.listItemName)) === part;
+      return isPartRow(row) && reader.text(row.querySelector(SEL.listItemName)) === part;
     };
     if (!selectedTarget()) return blocked('Requested part is not the sole selected row');
     press(byTooltip(SEL.massPropertiesTooltip));
@@ -3962,13 +4156,14 @@ function createActions(doc, win, SEL, reader) {
     newSketch: standalone(newSketch), sketchOnFace: standalone(sketchOnFace), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem, bodyProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem, bodyProblem, surfaceProblem,
     closeSketch: inDialog(closeSketch),
     extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
     split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true), chamfer: standalone(chamfer, true),
     linearPattern: standalone(linearPattern, true), circularPattern: standalone(circularPattern, true),
     draft: standalone(draft, true), hole: standalone(hole, true),
     loft: standalone(loft, true), sweep: standalone(sweep, true),
+    surfaceExtrude: standalone(surfaceExtrude, true), thicken: standalone(thicken, true), revealGroup,
     shell: standalone(shell, true), renameFeature: standalone(renameFeature), mateConnector: standalone(mateConnector),
     offsetPlane: standalone(offsetPlane, true),
     massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection,
