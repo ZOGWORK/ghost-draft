@@ -3284,6 +3284,81 @@ function createActions(doc, win, SEL, reader) {
       (b, a) => a === b, partsBefore);
   }
 
+  /** Names for a field of rows, or null when they cannot be used. */
+  function rowNames(value, min) {
+    const names = [].concat(value === undefined ? [] : value);
+    if (names.length < min || !names.every((n) => typeof n === 'string' && n.trim())) return null;
+    return new Set(names).size === names.length ? names : null;
+  }
+
+  /** Why a loft or sweep request cannot be run, or null. Exported for tests. */
+  function bodyProblem(kind, { profiles, path, operation = 'New' } = {}) {
+    if (operation !== 'New') return "Only operation 'New' is offered for " + kind + ' so far';
+    if (kind === 'loft') {
+      if (!rowNames(profiles, 2)) return 'profiles needs two or more different sketch names, in order';
+      if (path !== undefined) return 'A loft takes profiles, not path';
+    } else {
+      if (!rowNames(profiles, 1)) return 'profiles needs a sketch name or a list of them';
+      if (typeof path !== 'string' || !path.trim()) return 'path needs the name of the sketch that holds the path';
+      if ([].concat(profiles).includes(path)) return 'The path must be in a different sketch from the profile';
+    }
+    return null;
+  }
+
+  /**
+   * A Solid, New body from rows of the feature list: each [label, names] field gets exactly those rows (a
+   * sketch lands as "Faces of Sketch 17"), every field is read back before OK, and exactly one part must be
+   * added.
+   */
+  async function bodyFromRows(toolName, fields) {
+    if (!(await clearSelection())) return selectionFailure();
+    const before = mark();
+    const partsBefore = reader.partCount();
+    if (!Number.isInteger(partsBefore)) return { ok: false, reason: 'Cannot read the starting part count' };
+    await activate(toolName);
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: toolName + ' dialog did not open' };
+    await sleep(500);
+    const active = (option) => inspectDialog().choices.some((c) => c.options.includes(option) && c.active.includes(option));
+    for (const option of [SEL.labels.bodySolid, SEL.labels.operationNew]) {
+      if (!active(option)) await chooseOption(option);
+      if (!active(option)) throw new Error('The ' + toolName + ' dialog did not take ' + option);
+    }
+    const picked = {};
+    for (const [label, names] of fields) picked[label] = await pickInto(label, names);
+    await sleep(1500);
+    for (const [label, names] of fields) {
+      const now = entries(dialogParam(label));
+      if (now.length !== names.length || names.some((n, i) => !sameEntry(now[i], n))) {
+        throw new Error(label + ' changed while the dialog was set up: ' + now.join(', '));
+      }
+    }
+    await confirmDialog();
+    return settle(before, toolName, { picked }, (b, a) => a === b + 1, partsBefore);
+  }
+
+  /**
+   * Loft through two or more profile sketches, in order: loft({ profiles: ['Sketch 17', 'Sketch 18'] }).
+   * A Solid, New part; the profiles are rows of the feature list.
+   */
+  async function loft(opts = {}) {
+    const problem = bodyProblem('loft', opts);
+    if (problem) return { ok: false, reason: problem };
+    return bodyFromRows(SEL.tools.loft, [[SEL.labels.loftProfiles, [].concat(opts.profiles)]]);
+  }
+
+  /**
+   * Sweep a profile sketch along the curves of a path sketch: sweep({ profiles: 'Sketch 19', path: 'Sketch 20' }).
+   * A Solid, New part; both are rows of the feature list.
+   */
+  async function sweep(opts = {}) {
+    const problem = bodyProblem('sweep', opts);
+    if (problem) return { ok: false, reason: problem };
+    return bodyFromRows(SEL.tools.sweep, [
+      [SEL.labels.sweepProfiles, [].concat(opts.profiles)],
+      [SEL.labels.sweepPath, [opts.path]],
+    ]);
+  }
+
   /** An equal-distance chamfer of `distance` mm on edges picked as fillet's edges are. */
   async function chamfer({ edges, distance } = {}) {
     if (!(Number.isFinite(distance) && distance > 0)) return { ok: false, reason: 'distance must be a positive number of mm' };
@@ -3887,12 +3962,13 @@ function createActions(doc, win, SEL, reader) {
     newSketch: standalone(newSketch), sketchOnFace: standalone(sketchOnFace), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem, bodyProblem,
     closeSketch: inDialog(closeSketch),
     extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
     split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true), chamfer: standalone(chamfer, true),
     linearPattern: standalone(linearPattern, true), circularPattern: standalone(circularPattern, true),
     draft: standalone(draft, true), hole: standalone(hole, true),
+    loft: standalone(loft, true), sweep: standalone(sweep, true),
     shell: standalone(shell, true), renameFeature: standalone(renameFeature), mateConnector: standalone(mateConnector),
     offsetPlane: standalone(offsetPlane, true),
     massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection,

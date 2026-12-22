@@ -173,6 +173,8 @@ var GD_SELECTORS = {
     circularPattern: 'Circular pattern',
     draft: 'Draft',
     hole: 'Hole',
+    loft: 'Loft',
+    sweep: 'Sweep',
     shell: 'Shell',
     mateConnector: 'Mate connector',
     plane: 'Plane',
@@ -183,7 +185,9 @@ var GD_SELECTORS = {
   sketchFacesPrefix: 'Faces of ',
   // One picked region of a sketch, one entry per region (read live 2026-12-21, build 1.225.1001599).
   sketchFacePrefix: 'Face of ',
-  entryPrefixPattern: /^Vertex of /,
+  // A sketch row lands in a profile field as "Faces of Sketch 17" (Loft) and in a path field as
+  // "Edges of Sketch 19" (Sweep), read live 2026-12-21.
+  entryPrefixPattern: /^(Vertex|Faces|Edges) of /,
   edgeEntryPattern: /^Edge of ./,
   faceEntryPattern: /^Face of ./,
   vertexEntryPattern: /^Vertex of ./,
@@ -239,6 +243,13 @@ var GD_SELECTORS = {
     // Counterbore / Countersink choices (Inch first time, with inch sizes), then the points field. A whole
     // sketch's row lands as "Missing Vertices of Sketch 15" for a sketch of one circle; a press on the
     // circle's centre lands as "Vertex of Sketch 15", and Merge scope then fills itself with the part.
+    // Loft and Sweep dialogs (read live 2026-12-21, build 1.225.1002124): Solid / Surface / Thin and
+    // New / Add / Remove / Intersect choices, then Profiles (Loft) or the regions and Sweep path (Sweep).
+    bodySolid: 'Solid',
+    operationNew: 'New',
+    loftProfiles: 'Profiles',
+    sweepProfiles: 'Faces and sketch regions to sweep',
+    sweepPath: 'Sweep path',
     holeMetric: 'Metric',
     holeSimple: 'Simple',
     holeStyles: ['Simple', 'Counterbore', 'Countersink'],

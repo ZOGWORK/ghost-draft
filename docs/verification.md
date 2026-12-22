@@ -16,6 +16,33 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Loft and sweep (0.31.0)
+
+Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592), Onshape
+build 1.225.1002124 (read from Help › About the same session).
+
+| Run | Result | Volume |
+| --- | --- | --- |
+| Top: `shapes` 20 × 20 square at [−90, −30] (`Sketch 17`); `offsetPlane({ name: 'Loft top', from: 'Top', offset: 15 })`; on it a 10 × 10 square at [−90, −30] (`Sketch 18`) | all `ok: true` | |
+| `loft({ profiles: ['Sketch 17', 'Sketch 18'] })` | `ok: true`, `Loft 1`, Profiles `Faces of Sketch 17, Faces of Sketch 18`, parts 14 → 15 | `Part 15`: 3500 mm³ = 15/3·(400 + 100 + √(400·100)), a frustum: two profiles loft with straight sides |
+| Top: Ø30 circle at [76, 0] (`Sketch 19`, the path); Front: Ø10 circle at [61, 0] (`Sketch 20`, the profile, across the path where it meets the Front plane) | both `ok: true` | |
+| `sweep({ profiles: 'Sketch 20', path: 'Sketch 19' })` | `ok: true`, `Sweep 1`, `Faces of Sketch 20` / `Edges of Sketch 19`, parts 15 → 16 | `Part 16`: 7402.2033 mm³ = 2π·15 · π·5² = 750π² = 7402.2033 (a torus) |
+| `loft({ profiles: ['Sketch 17', 'Sketch 99'] })` | `ok: false`, "No row named \"Sketch 99\" …", dialog cancelled | none: parts stayed 16 |
+
+Read live first by hand: the Loft and Sweep dialogs (Solid / Surface / Thin and New / Add / Remove /
+Intersect, then `Profiles`, or `Faces and sketch regions to sweep` and `Sweep path`). A sketch row lands in
+Profiles as `Faces of Sketch 17`, and in Sweep path as `Edges of Sketch 19`; the first sweep run stopped
+on that second name ("did not land") and was cancelled before the prefix was added.
+
+Found on the way: a rounded-rectangle path near other parts could not be dimensioned on this small page
+(a 30 × 40 one with 9 mm corners read 89.4 and 96.7 mm for 88 and 97, and smaller ones had segments under
+30 px), so the sweep test uses a circular path; Ghost Draft cancelled each of those sketches itself.
+
+Feature tree after: `… Ø 4 mm THRU, Sketch 17, Loft top, Sketch 18, Loft 1, Sketch 19, Sketch 20,
+Sweep 1`; parts `Part 1 … Part 16`. Nothing was deleted.
+
+Not run live: a loft through three profiles, a sweep along an open path, and several profiles in one sweep.
+
 ## Hole (0.30.0)
 
 Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592, about

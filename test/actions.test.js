@@ -1072,6 +1072,33 @@ describe('draft (0.29.0)', () => {
   });
 });
 
+describe('loft and sweep (0.31.0)', () => {
+  it('refuses a loft or sweep it cannot set up before touching the page', async () => {
+    const { gd } = setup();
+    const loft = (o) => gd.loft({ profiles: ['Sketch 17', 'Sketch 18'], ...o }).then((x) => x.reason);
+    const sweep = (o) => gd.sweep({ profiles: 'Sketch 20', path: 'Sketch 19', ...o }).then((x) => x.reason);
+    expect(await loft({ profiles: 'Sketch 17' })).toMatch(/two or more different/);
+    expect(await loft({ profiles: ['Sketch 17', 'Sketch 17'] })).toMatch(/two or more different/);
+    expect(await loft({ profiles: ['Sketch 17', ''] })).toMatch(/two or more different/);
+    expect(await loft({ path: 'Sketch 19' })).toMatch(/takes profiles, not path/);
+    expect(await loft({ operation: 'Add' })).toMatch(/Only operation 'New'/);
+    expect(await sweep({ profiles: [] })).toMatch(/profiles needs/);
+    expect(await sweep({ path: '' })).toMatch(/path needs/);
+    expect(await sweep({ path: undefined })).toMatch(/path needs/);
+    expect(await sweep({ path: 'Sketch 20' })).toMatch(/different sketch/);
+    expect(await sweep({ operation: 'Remove' })).toMatch(/Only operation 'New'/);
+    expect(gd.openDialog()).toBeFalsy();
+    expect(gd.bodyProblem('sweep', { profiles: ['Sketch 20', 'Sketch 21'], path: 'Sketch 19' })).toBe(null);
+  });
+
+  it('reads a sketch row that landed as its faces or its edges as that sketch', () => {
+    expect('Faces of Sketch 17'.replace(SEL.entryPrefixPattern, '')).toBe('Sketch 17');
+    expect('Edges of Sketch 19'.replace(SEL.entryPrefixPattern, '')).toBe('Sketch 19');
+    expect('Vertex of Origin'.replace(SEL.entryPrefixPattern, '')).toBe('Origin');
+    expect('Face of Extrude 11'.replace(SEL.entryPrefixPattern, '')).toBe('Face of Extrude 11');
+  });
+});
+
 describe('hole (0.30.0)', () => {
   it('refuses a hole it cannot set up before touching the page', async () => {
     const { gd } = setup();
