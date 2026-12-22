@@ -172,6 +172,7 @@ var GD_SELECTORS = {
     linearPattern: 'Linear pattern',
     circularPattern: 'Circular pattern',
     draft: 'Draft',
+    hole: 'Hole',
     shell: 'Shell',
     mateConnector: 'Mate connector',
     plane: 'Plane',
@@ -185,6 +186,9 @@ var GD_SELECTORS = {
   entryPrefixPattern: /^Vertex of /,
   edgeEntryPattern: /^Edge of ./,
   faceEntryPattern: /^Face of ./,
+  vertexEntryPattern: /^Vertex of ./,
+  // A Hole feature is named after its settings ("Ø 5 mm THRU", read live 2026-12-21), so it is found by type.
+  holeFeatureType: 'hole',
   entryPlaneSuffixPattern: / plane$/,
 
   // Field labels in feature dialogs, exactly as shown (seen 1.224.1000707)
@@ -231,6 +235,17 @@ var GD_SELECTORS = {
     neutralPlane: 'Neutral plane',
     entitiesToDraft: 'Entities to draft',
     draftAngle: 'Draft angle',
+    // Hole dialog (read live 2026-12-21, build 1.225.1002124): unlabelled Inch / Metric and Simple /
+    // Counterbore / Countersink choices (Inch first time, with inch sizes), then the points field. A whole
+    // sketch's row lands as "Missing Vertices of Sketch 15" for a sketch of one circle; a press on the
+    // circle's centre lands as "Vertex of Sketch 15", and Merge scope then fills itself with the part.
+    holeMetric: 'Metric',
+    holeSimple: 'Simple',
+    holeStyles: ['Simple', 'Counterbore', 'Countersink'],
+    holePoints: 'Sketch points to place holes',
+    diameter: 'Diameter',
+    termination: 'Termination',
+    holeEnds: ['Blind', 'Through all'],
     hollow: 'Hollow',
     partsToHollow: 'Parts to hollow',
     shellThickness: 'Shell thickness',

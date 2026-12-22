@@ -410,7 +410,10 @@ function createActions(doc, win, SEL, reader) {
       added = fresh.length;
     }
     const bad = fresh.filter((f) => f.error || f.warning);
-    const named = fresh.filter((f) => !expectPrefix || f.name.indexOf(expectPrefix) === 0);
+    // expectPrefix is the new feature's name prefix, or a test of the feature where Onshape names it
+    // after its settings (a hole reads "Ø 5 mm THRU").
+    const named = fresh.filter((f) => !expectPrefix ||
+      (typeof expectPrefix === 'function' ? expectPrefix(f) : f.name.indexOf(expectPrefix) === 0));
     const partsAfter = reader.partCount();
     const partsOk = !expectParts || (Number.isInteger(partsBefore) && Number.isInteger(partsAfter) && expectParts(partsBefore, partsAfter));
     const ok = added === 1 && fresh.length === 1 && named.length === 1 && !bad.length && !openDialog() && partsOk;
@@ -3202,6 +3205,85 @@ function createActions(doc, win, SEL, reader) {
       (b, a) => a === b, partsBefore);
   }
 
+  /** Why a hole request cannot be run, or null. Exported for tests. */
+  function holeProblem({ points, diameter, end = 'Through all', depth, scope } = {}) {
+    const bad = edgesProblem(points);
+    if (bad) return bad.replace(/^edges/, 'points');
+    if (!(Number.isFinite(diameter) && diameter > 0)) return 'diameter must be a positive number of mm';
+    if (!SEL.labels.holeEnds.includes(end)) return 'end must be ' + SEL.labels.holeEnds.map((e) => "'" + e + "'").join(' or ');
+    if (end === 'Blind' && !(Number.isFinite(depth) && depth > 0)) return 'A Blind hole needs a positive depth in mm';
+    if (end !== 'Blind' && depth !== undefined) return 'Only a Blind hole takes a depth';
+    if (scope !== undefined) {
+      const names = [].concat(scope);
+      if (!names.length || !names.every((n) => typeof n === 'string' && n.trim())) return 'scope needs a part name or a list of them';
+    }
+    return null;
+  }
+
+  /**
+   * Simple metric holes: hole({ points: { view: 'Top', at: [[u, v], ...] }, diameter: 5, end: 'Through all' }).
+   * Each point is a sketch point or a circle's centre in a shown sketch, pressed in a named view at its
+   * position in that view's plane mm, and must read "Vertex of …". Metric and Simple are chosen every time
+   * (Onshape opens on the last ones used). end is 'Through all' (default) or 'Blind' with depth. Onshape fills
+   * Merge scope with the part under the points; scope, when given, must match it. opposite: true flips the
+   * hole's direction. The picks are read back before OK, and the part count must not change.
+   */
+  async function hole(opts = {}) {
+    const { points, diameter, end = 'Through all', depth, scope, opposite } = opts;
+    const problem = holeProblem({ points, diameter, end, depth, scope });
+    if (problem) return { ok: false, reason: problem };
+    const aimed = await aimAt(points.view, points.at[0]);
+    if (!aimed.ok) return aimed;
+    const spots = points.at.map((p) => toPx(aimed.look, p));
+    if (!onCanvas(aimed.look, spots, 40)) return { ok: false, reason: 'A hole point is off the canvas in the ' + points.view + ' view' };
+    if (!(await clearSelection())) return selectionFailure();
+    const before = mark();
+    const partsBefore = reader.partCount();
+    if (!Number.isInteger(partsBefore)) return { ok: false, reason: 'Cannot read the starting part count' };
+    await activate(SEL.tools.hole);
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Hole dialog did not open' };
+    await sleep(500);
+    const active = (option) => inspectDialog().choices.some((c) => c.options.includes(option) && c.active.includes(option));
+    if (!active(SEL.labels.holeMetric)) await chooseOption(SEL.labels.holeMetric);
+    if (!active(SEL.labels.holeSimple)) await chooseOption(SEL.labels.holeSimple);
+    if (!active(SEL.labels.holeMetric) || !active(SEL.labels.holeSimple)) throw new Error('The Hole dialog did not take Metric and Simple');
+    let picked;
+    try {
+      picked = await fill(SEL.labels.holePoints, spots.map((at) => ({ at })));
+    } catch (e) {
+      throw new Error('A hole point did not pick one sketch point. ' + e.message);
+    }
+    if (picked.length !== spots.length || !picked.every((p) => SEL.vertexEntryPattern.test(p))) {
+      throw new Error('Expected ' + spots.length + ' sketch point(s) in ' + SEL.labels.holePoints + ', saw ' + picked.join(', '));
+    }
+    const set = { diameter: await setNumber(SEL.labels.diameter, diameter) };
+    set.end = await fill(SEL.labels.termination, end);
+    if (end === 'Blind') set.depth = await setNumber(SEL.labels.depth, depth);
+    let flipped = false;
+    if (opposite) {
+      const { from, to } = await flipDirection();
+      if (to === from) throw new Error('Opposite direction did not change when pressed (' + from + ')');
+      flipped = true;
+    }
+    await sleep(1000);
+    const merged = entries(dialogParam(SEL.labels.mergeScope));
+    if (!merged.length) throw new Error('Merge scope stayed empty: the points are not over a part');
+    if (scope !== undefined) {
+      const want = [].concat(scope).slice().sort();
+      const have = merged.slice().sort();
+      if (want.length !== have.length || want.some((n, i) => !sameEntry(have[i], n))) {
+        throw new Error('Merge scope is ' + merged.join(', ') + ', not ' + want.join(', '));
+      }
+    }
+    const nowPoints = entries(dialogParam(SEL.labels.holePoints));
+    if (nowPoints.length !== picked.length || nowPoints.some((p, i) => p !== picked[i])) {
+      throw new Error('The hole\'s points changed while it was set up: ' + nowPoints.join(', '));
+    }
+    await confirmDialog();
+    return settle(before, (f) => f.type === SEL.holeFeatureType, { points: picked, scope: merged, ...set, flipped },
+      (b, a) => a === b, partsBefore);
+  }
+
   /** An equal-distance chamfer of `distance` mm on edges picked as fillet's edges are. */
   async function chamfer({ edges, distance } = {}) {
     if (!(Number.isFinite(distance) && distance > 0)) return { ok: false, reason: 'distance must be a positive number of mm' };
@@ -3805,12 +3887,12 @@ function createActions(doc, win, SEL, reader) {
     newSketch: standalone(newSketch), sketchOnFace: standalone(sketchOnFace), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem,
     closeSketch: inDialog(closeSketch),
     extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
     split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true), chamfer: standalone(chamfer, true),
     linearPattern: standalone(linearPattern, true), circularPattern: standalone(circularPattern, true),
-    draft: standalone(draft, true),
+    draft: standalone(draft, true), hole: standalone(hole, true),
     shell: standalone(shell, true), renameFeature: standalone(renameFeature), mateConnector: standalone(mateConnector),
     offsetPlane: standalone(offsetPlane, true),
     massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection,
