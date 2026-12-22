@@ -2,6 +2,18 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.30.0
+
+- `hole({ points: { view, at: [[u, v], ...] }, diameter, end, depth, scope, opposite })`: Onshape's Hole,
+  simple and metric. Each point is a sketch point or a circle's centre in a shown sketch, pressed in a
+  named view at its position in that view's plane mm, and must read "Vertex of …". Metric and Simple are
+  chosen every time (Onshape opens on the last ones used, Inch at first). `end` is `'Through all'`
+  (default) or `'Blind'` with `depth`. Onshape fills Merge scope with the part under the points; it must
+  not stay empty, and `scope`, when given, must match it. The points are read back before OK and the part
+  count must not change.
+- `settle` takes a test of the new feature as well as a name prefix: Onshape names a hole after its
+  settings ("Ø 5 mm THRU"), so a hole is found by its type.
+
 ## 0.29.0
 
 - `draft({ faces: { view, at: [[u, v], ...] }, neutral, angle, opposite })`: Onshape's Draft in Neutral

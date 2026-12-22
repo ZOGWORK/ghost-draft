@@ -16,6 +16,35 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Hole (0.30.0)
+
+Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592, about
+2.7 px/mm), Top view, Onshape build 1.225.1002124 (read from Help › About the same session).
+
+| Run | Result | Volume of Part 14 |
+| --- | --- | --- |
+| Top: `shapes` Ø10 circle at [108, −50] (`Sketch 15`); `hole({ points: { view: 'Top', at: [[108, −50]] }, diameter: 5, scope: 'Part 14' })` | Feature `Ø 5 mm THRU`, point `Vertex of Sketch 15`, scope `Part 14`, parts stayed 14; reported `ok: false` only because `settle` looked for a name starting "Hole" (fixed: found by type) | 5803.06704 mm³ = 5999.41659 − π·2.5²·10 = 5803.06705 |
+| Top: Ø10 circle at [120, −45] (`Sketch 16`); `hole({ points: { view: 'Top', at: [[120, −45]] }, diameter: 4, scope: 'Part 14' })` | `ok: true`, `Ø 4 mm THRU`, `Vertex of Sketch 16`, end `Through all`, parts stayed 14 | 5677.40334 mm³ = 5803.06704 − π·2²·10 = 5677.40333 |
+| `hole` at [140, −50], beside the block | `ok: false`, "… Sketch points to place holes: nothing was picked", dialog cancelled | none: features stayed 41 |
+| `hole` at [108, −50] again, `scope: 'Part 9'` (meant to test the scope check) | `ok: false`, "nothing was picked": the first hole hid `Sketch 15`, so its centre cannot be pressed | none |
+
+Read live first by hand: the Hole dialog (Inch / Metric and Simple / Counterbore / Countersink choices,
+Inch first with inch sizes; then `Sketch points to place holes`, `Merge scope`, Diameter, Start plane
+`Start from part`, Termination, Opposite direction, Depth, Tip angle style). Sketch 15's row from the
+feature list landed as `Missing Vertices of Sketch 15`, not a point; a press on the circle's centre
+landed as `Vertex of Sketch 15` and filled Merge scope with `Part 14`.
+
+Found on the way: on this small page, sketch dimensions on circles near the block failed twice (a second
+Ø10 circle at [122, −50], and one at [115, −50] read back at 114): the dimension presses missed or measured
+another item. Both sketches were cancelled by Ghost Draft, so nothing was left; [108, −50] and [120, −45]
+placed cleanly. Placement on a crowded, zoomed-out view is a follow-up.
+
+Feature tree before: `… Draft 2, Draft 3` (Features 37); after: `… Draft 3, Sketch 15, Ø 5 mm THRU,
+Sketch 16, Ø 4 mm THRU` (Features 41); parts `Part 1 … Part 14`. Nothing was deleted.
+
+Not run live: a Blind hole, `opposite`, several points in one hole, a scope that does not match,
+counterbore and countersink (not offered yet).
+
 ## Draft (0.29.0)
 
 Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592), Onshape

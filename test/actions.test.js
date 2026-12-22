@@ -1072,6 +1072,31 @@ describe('draft (0.29.0)', () => {
   });
 });
 
+describe('hole (0.30.0)', () => {
+  it('refuses a hole it cannot set up before touching the page', async () => {
+    const { gd } = setup();
+    const top = { view: 'Top', at: [[108, -50]] };
+    const r = (o) => gd.hole({ points: top, diameter: 5, ...o }).then((x) => x.reason);
+    expect(await r({ points: undefined })).toMatch(/points needs/);
+    expect(await r({ points: { view: 'Top', at: [[1, 2], [1, 2]] } })).toMatch(/same point twice/);
+    expect(await r({ diameter: 0 })).toMatch(/diameter must be/);
+    expect(await r({ end: 'Up to next' })).toMatch(/end must be 'Blind' or 'Through all'/);
+    expect(await r({ end: 'Blind' })).toMatch(/Blind hole needs a positive depth/);
+    expect(await r({ end: 'Blind', depth: -2 })).toMatch(/Blind hole needs a positive depth/);
+    expect(await r({ depth: 4 })).toMatch(/Only a Blind hole takes a depth/);
+    expect(await r({ scope: [] })).toMatch(/scope needs/);
+    expect(await r({ scope: ['Part 14', ''] })).toMatch(/scope needs/);
+    expect(gd.openDialog()).toBeFalsy();
+    expect(gd.holeProblem({ points: top, diameter: 4, end: 'Blind', depth: 6, scope: 'Part 14' })).toBe(null);
+  });
+
+  it('recognises a sketch point entry and nothing else', () => {
+    expect(SEL.vertexEntryPattern.test('Vertex of Sketch 15')).toBe(true);
+    expect(SEL.vertexEntryPattern.test('Missing Vertices of Sketch 15')).toBe(false);
+    expect(SEL.vertexEntryPattern.test('Face of Extrude 11')).toBe(false);
+  });
+});
+
 describe('fillet and chamfer on edges picked by model mm (0.27.0)', () => {
   it('refuses edge picks and sizes it cannot use before touching the page', async () => {
     const { gd } = setup();
