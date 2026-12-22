@@ -858,6 +858,13 @@ function createActions(doc, win, SEL, reader) {
     return { x: p[0] - a[hx] * sx, y: p[1] - a[vy] * sy, sx, sy, pxPerMm: Math.abs(sx) };
   }
 
+  // Calibration line ends as fractions of the canvas size from its centre (x right, y down).
+  const FRAME_SPOTS = [
+    [[-0.17, 0.11], [0.13, -0.15]],
+    [[0.19, 0.17], [-0.11, -0.09]],
+    [[-0.21, -0.18], [0.07, 0.14]],
+  ];
+
   /**
    * The open sketch's view, measured rather than assumed: a throwaway line is drawn between two screen
    * points, Onshape's readout gives the model coordinates of its ends, and the line is undone. Returns
@@ -869,9 +876,19 @@ function createActions(doc, win, SEL, reader) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     const vp = viewport();
     const r = vp.el.getBoundingClientRect();
-    // Unequal spans across and up, so swapped axes cannot pass the uniform-scale check below.
-    const p = [-0.17 * r.width, 0.11 * r.height];
-    const q = [0.13 * r.width, -0.15 * r.height];
+    // An end that lands on drawn or shown geometry snaps to it (seen live: a hole's centre under the
+    // first end gave unequal scales across and up), so other spots are tried before giving up. Each
+    // pair spans unequal distances across and up, so swapped axes cannot pass the uniform-scale check.
+    let last = null;
+    for (const [p, q] of FRAME_SPOTS) {
+      last = await frameFrom(vp, r, [p[0] * r.width, p[1] * r.height], [q[0] * r.width, q[1] * r.height]);
+      if (last.ok || !last.retry) break;
+    }
+    if (last.retry) delete last.retry;
+    return last;
+  }
+
+  async function frameFrom(vp, r, p, q) {
     await activate(SEL.sketchTools.line);
     await sleep(300);
     await pressCanvas(vp, p[0], p[1]);
@@ -891,12 +908,12 @@ function createActions(doc, win, SEL, reader) {
     }
     if (!a || !b) return { ok: false, reason: 'Could not read the calibration line' };
     const moved = [0, 1, 2].filter((i) => Math.abs(b[i] - a[i]) > 1e-6);
-    if (moved.length !== 2) return { ok: false, reason: 'The sketch plane is not one of Top, Front or Right' };
+    if (moved.length !== 2) return { ok: false, retry: true, reason: 'The sketch plane is not one of Top, Front or Right' };
     const [hu, hv] = moved;
     const sx = (q[0] - p[0]) / (b[hu] - a[hu]);
     const sy = (q[1] - p[1]) / (b[hv] - a[hv]);
     if (!(Math.abs(Math.abs(sx) - Math.abs(sy)) <= 0.02 * Math.abs(sx))) {
-      return { ok: false, reason: 'The view is not straight onto the sketch plane' };
+      return { ok: false, retry: true, reason: 'The view is not straight onto the sketch plane' };
     }
     const ox = p[0] - a[hu] * sx;
     const oy = p[1] - a[hv] * sy;

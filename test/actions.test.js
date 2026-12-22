@@ -838,6 +838,38 @@ describe('sketchFrame calibration', () => {
     expect(undone).toEqual([]);
     expect(doc.querySelector('canvas')).toBeTruthy();
   }, 20000);
+
+  it('tries other spots when a line end snaps to drawn geometry (0.28.0)', async () => {
+    // Seen live: the first spot sat on a hole's centre, the end snapped to it and the scales across
+    // and up differed. A fake Top view at 4 px/mm, origin at the canvas centre (500, 250).
+    const page = '<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>' +
+      '<div class="tool" data-bs-original-title="Line (l)"></div><canvas></canvas>' +
+      '<div class="primary-measurements"></div>';
+    const { doc, window, gd } = setup(page);
+    window.setTimeout = (fn) => fn();
+    const canvas = doc.querySelector('canvas');
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 500, right: 1000, bottom: 500 });
+    const readout = doc.querySelector('.primary-measurements');
+    let drawn = false;
+    let lines = 0;
+    gd.findTool('Line').addEventListener('click', () => { drawn = true; lines++; });
+    gd.findTool('Undo').addEventListener('click', () => { drawn = false; });
+    doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') readout.textContent = ''; });
+    canvas.addEventListener('mousedown', (e) => {
+      if (!drawn) { readout.textContent = ''; return; }
+      let x = (e.clientX - 500) / 4;
+      const y = -(e.clientY - 250) / 4;
+      // The first spot pair's lower-left end, (330, 305), snaps 3 mm to the right.
+      if (Math.abs(e.clientX - 330) < 1 && Math.abs(e.clientY - 305) < 1) x += 3;
+      readout.textContent = `Point:${x.toFixed(3)} mm ${y.toFixed(3)} mm 0.000 mm`;
+    });
+    const frame = await gd.sketchFrame();
+    expect(frame).toMatchObject({ ok: true, axes: [0, 1] });
+    expect(frame.pxPerMm).toBeCloseTo(4, 6);
+    expect(frame.origin[0]).toBeCloseTo(0, 6);
+    expect(frame.origin[1]).toBeCloseTo(0, 6);
+    expect(lines).toBe(2);
+  }, 20000);
 });
 
 describe('planProfile', () => {

@@ -2,6 +2,22 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.28.0
+
+- `linearPattern({ of, type, direction: { view, at: [u, v] }, distance, count, opposite })` and
+  `circularPattern({ of, type, axis: { view, at: [u, v] }, count, angle })`: Onshape's Linear and
+  Circular pattern features. `of` is the parts (`type: 'part'`, the default) or features
+  (`type: 'feature'`) to repeat, picked from the lists; the direction or axis is an edge picked at a point
+  in a named view's plane mm, as `fillet` takes edges, and must read "Edge of …" (a straight edge for a
+  direction; a circular edge's axis for a circular pattern). `count` includes the original; `angle`
+  defaults to 360 and is shared out evenly. The picks are read back before OK, and a part pattern must add
+  `(count − 1)` parts for each part patterned while a feature pattern must leave the part count alone.
+  Circular pattern opens through Onshape's tool search where the toolbar has no room for it.
+- Every action refuses to start while Onshape shows "Your Onshape session has timed out", returning
+  `sessionTimedOut: true`, instead of failing later with a misleading message.
+- The view calibration tries two more spots when a calibration line end snaps to drawn geometry (seen
+  live: a hole's centre under the first spot made the view read as not straight on).
+
 ## 0.27.0
 
 - `fillet({ edges: { view, at: [[u, v], ...] }, radius })` puts several edges into one Fillet feature,

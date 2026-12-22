@@ -1,6 +1,6 @@
 ---
 name: ghost-draft
-description: Model parts in Onshape through the user's signed-in browser tab, without the Onshape API. Inject Ghost Draft, sketch with typed dimensions and constraints, extrude, revolve, fillet, chamfer, shell, split, boolean and mirror, and check every step by reading the feature list and the part's volume.
+description: Model parts in Onshape through the user's signed-in browser tab, without the Onshape API. Inject Ghost Draft, sketch with typed dimensions and constraints, extrude, revolve, fillet, chamfer, pattern, shell, split, boolean and mirror, and check every step by reading the feature list and the part's volume.
 ---
 
 # Modelling in Onshape with Ghost Draft
@@ -121,6 +121,17 @@ await G.fillet({ edges: { view: 'Top', at: [[-45, 65], [-45, 45]] }, radius: 1 }
 await G.chamfer({ edges: { view: 'Top', at: [[-45, -50]] }, distance: 1 });  // a Ø10 disc's top edge
 ```
 
+Repeat parts or features with a pattern rather than drawing them again. The direction or axis is an edge
+picked at a point on it, as for `fillet`:
+
+```js
+// Four discs about the circular edge of a Ø10 disc at [-30, -50]; the original counts as one
+await G.circularPattern({ of: 'Part 7', axis: { view: 'Top', at: [-25, -50] }, count: 4 });
+// A hole cut (Extrude 10) repeated 12 mm along the plate's long edge: the part count stays the same
+await G.linearPattern({ of: 'Extrude 10', type: 'feature', direction: { view: 'Top', at: [-55, 65] },
+  distance: 12, count: 2 });
+```
+
 A row of equal holes or slots is drawn once and patterned, so one count and one spacing hold them all:
 
 ```js
@@ -204,6 +215,8 @@ part count changed the way the operation should.
 | `revolve({ sketch, axisAt, axisLabel, operation })` | Pick a line at a viewport offset. Optional `axisLabel` requires the exact observed selection text. For a separate solid use `operation: 'New'` to require exactly one additional part. New checks unverified live. |
 | `fillet({ edges, radius })` | `edges: { view: 'Top' \| 'Front' \| 'Right', at: [[u, v], ...] }`: a point on each edge in that view's plane mm; all edges go into one feature and each pick must read "Edge of …". Where two edges overlap in the view, Onshape should pick the one nearest the camera (not verified live). The older `edgesAt` (viewport px) is unchecked. |
 | `chamfer({ edges, distance })` | Equal-distance chamfer; `edges` as for `fillet`. |
+| `linearPattern({ of, type, direction, distance, count, opposite })` | `of`: part or feature name(s); `type`: `'part'` (default) or `'feature'`. `direction: { view, at: [u, v] }`: a point on a straight edge, read back as "Edge of …". `count` includes the original. A part pattern must add `(count − 1)` parts per part; a feature pattern must not change the part count. |
+| `circularPattern({ of, type, axis, count, angle })` | As `linearPattern`, about `axis: { view, at }`, an edge whose axis Onshape uses (a circular edge for its centre). `angle` defaults to 360, spread evenly. |
 | `shell({ parts, thickness })`, `shell({ faceAt, thickness })` | Hollow whole parts, or remove the face under a viewport point (open shell). |
 | `split({ parts, plane })`, `boolean({ parts, operation, targets })`, `mirror({ parts, plane })` | Union, split and mirror verified. Subtract and intersect are verified through `feature('Boolean', { operation: 'Subtract' | 'Intersect', Tools, Targets })`. |
 | `renameFeature(from, to)` | |
