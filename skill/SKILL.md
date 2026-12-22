@@ -1,6 +1,6 @@
 ---
 name: ghost-draft
-description: Model parts in Onshape through the user's signed-in browser tab, without the Onshape API. Inject Ghost Draft, sketch with typed dimensions and constraints, extrude, revolve, loft, sweep, fillet, chamfer, hole, draft, pattern, shell, split, boolean and mirror, and check every step by reading the feature list and the part's volume.
+description: Model parts in Onshape through the user's signed-in browser tab, without the Onshape API. Inject Ghost Draft, sketch with typed dimensions and constraints, extrude, surface extrude, thicken, revolve, loft, sweep, fillet, chamfer, hole, draft, pattern, shell, split, boolean and mirror, and check every step by reading the feature list and the part's volume.
 ---
 
 # Modelling in Onshape with Ghost Draft
@@ -120,6 +120,16 @@ await G.fillet({ edges: { view: 'Top', at: [[-45, 65], [-45, 45]] }, radius: 1 }
 // volume 4000 - 2*40*(1 - pi/4) = 3982.83
 await G.chamfer({ edges: { view: 'Top', at: [[-45, -50]] }, distance: 1 });  // a Ø10 disc's top edge
 ```
+
+Surfaces: extrude a sketch's curves as an open surface, then thicken surfaces into a part:
+
+```js
+await G.surfaceExtrude({ sketch: 'Sketch 23', depth: 10 });     // a Ø20 circle: an open tube, no part
+await G.thicken({ surfaces: 'Surface 2', thickness: 2 });       // the newest surface; names come from the Surfaces group
+```
+
+Onshape keeps only one copy of a surface where an identical one already lies, so extruding the same
+curves twice as a surface adds nothing the second time (and `surfaceExtrude` reports it).
 
 Loft between profiles on parallel planes, and sweep a profile along a path; each makes a new part:
 
@@ -250,6 +260,8 @@ part count changed the way the operation should.
 | `revolve({ sketch, axisAt, axisLabel, operation })` | Pick a line at a viewport offset. Optional `axisLabel` requires the exact observed selection text. For a separate solid use `operation: 'New'` to require exactly one additional part. New checks unverified live. |
 | `fillet({ edges, radius })` | `edges: { view: 'Top' \| 'Front' \| 'Right', at: [[u, v], ...] }`: a point on each edge in that view's plane mm; all edges go into one feature and each pick must read "Edge of …". Where two edges overlap in the view, Onshape should pick the one nearest the camera (not verified live). The older `edgesAt` (viewport px) is unchecked. |
 | `chamfer({ edges, distance })` | Equal-distance chamfer; `edges` as for `fillet`. |
+| `surfaceExtrude({ sketch, depth })` | Open surface from a sketch's curves, Blind; `surfacesAfter` must be one more. |
+| `thicken({ surfaces, thickness, opposite })` | Surfaces (rows of the Surfaces group) into one new part, one way by `thickness`. |
 | `loft({ profiles })` | Solid, New loft through two or more profile sketches, in order (rows of the feature list). |
 | `sweep({ profiles, path })` | Solid, New sweep of profile sketch(es) along the curves of another sketch. |
 | `hole({ points, diameter, end, depth, scope, opposite })` | Simple metric hole. `points: { view, at: [[u, v], ...] }`: sketch points or circle centres in a shown sketch, each read back as "Vertex of …". `end`: `'Through all'` (default) or `'Blind'` with `depth`. Merge scope fills itself with the part under the points; `scope` must match it when given. The feature is named after its size ("Ø 4 mm THRU"). |

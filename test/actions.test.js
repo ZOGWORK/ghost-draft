@@ -1072,6 +1072,44 @@ describe('draft (0.29.0)', () => {
   });
 });
 
+describe('surfaces (0.32.0)', () => {
+  it('refuses a surface extrude or thicken it cannot set up before touching the page', async () => {
+    const { gd } = setup();
+    expect((await gd.surfaceExtrude({ depth: 10 })).reason).toMatch(/sketch needs/);
+    expect((await gd.surfaceExtrude({ sketch: 'Sketch 21', depth: 0 })).reason).toMatch(/depth must be/);
+    expect((await gd.thicken({ thickness: 2 })).reason).toMatch(/surfaces needs/);
+    expect((await gd.thicken({ surfaces: ['Surface 1', 'Surface 1'], thickness: 2 })).reason).toMatch(/surfaces needs/);
+    expect((await gd.thicken({ surfaces: 'Surface 1', thickness: -1 })).reason).toMatch(/thickness must be/);
+    expect((await gd.thicken({ surfaces: 'Surface 1', thickness: 2, operation: 'Add' })).reason).toMatch(/Only operation 'New'/);
+    expect(gd.openDialog()).toBeFalsy();
+    expect(gd.surfaceProblem('thicken', { surfaces: ['Surface 1', 'Surface 2'], thickness: 1.5 })).toBe(null);
+    expect(gd.surfaceProblem('extrude', { sketch: 'Sketch 21', depth: 10 })).toBe(null);
+  });
+});
+
+describe('which rows are parts (0.32.0, Loopy review)', () => {
+  it('takes rows under the Parts heading and refuses surface rows, group headings and features', () => {
+    const row = (name, icon, cls = '') => '<div class="os-list-item' + cls + '"><div class="os-list-item-inner">' +
+      (icon ? '<svg><use href="' + icon + '"></use></svg>' : '') +
+      '<div class="os-list-item-label"><span class="os-list-item-name">' + name + '</span></div></div></div>';
+    const { doc, gd } = setup('<div id="parts">' +
+      row('Parts (2)', null, ' ns-list-item-not-selectable os-parts-heading-item') +
+      row('Part 1', '#svg-icon-part') + row('Part 2', '#svg-icon-part') +
+      row('Surfaces (1)', null, ' ns-list-item-not-selectable') + row('Surface 1', SEL.surfaceIcon) +
+      row('Odd 1', '#svg-icon-part') + '</div>');
+    const named = (n) => Array.from(doc.querySelectorAll('#parts .os-list-item'))
+      .find((r) => r.querySelector('.os-list-item-name').textContent === n);
+    expect(gd.isPartRow(named('Part 1'))).toBe(true);
+    expect(gd.isPartRow(named('Part 2'))).toBe(true);
+    expect(gd.isPartRow(named('Surface 1'))).toBe(false);
+    // Under the Surfaces heading, even without the surface icon.
+    expect(gd.isPartRow(named('Odd 1'))).toBe(false);
+    expect(gd.isPartRow(named('Surfaces (1)'))).toBe(false);
+    expect(gd.isPartRow(named('Parts (2)'))).toBe(false);
+    expect(gd.isPartRow(null)).toBe(false);
+  });
+});
+
 describe('loft and sweep (0.31.0)', () => {
   it('refuses a loft or sweep it cannot set up before touching the page', async () => {
     const { gd } = setup();

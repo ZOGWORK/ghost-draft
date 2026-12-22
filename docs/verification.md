@@ -16,6 +16,41 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Surfaces (0.32.0)
+
+Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592), Onshape
+build 1.225.1002124 (read from Help › About the same session).
+
+| Run | Result | Volume |
+| --- | --- | --- |
+| By hand first: Top, Ø20 circle at [−90, 30] (`Sketch 21`); Extrude as Surface, `Sketch curves to extrude` = `Edges of Sketch 21`, 10 mm (`Extrude 12`) | parts stayed 16; `Surfaces (1)` / `Surface 1` appeared below the parts | |
+| `thicken({ surfaces: 'Surface 1', thickness: 2 })` | `ok: true`, `Thicken 1`, `Surface 1`, Thickness 2 `0 mm`, parts 16 → 17 (the surface was used up) | `Part 17`: 1382.30077 mm³ = π·(12² − 10²)·10 = 440π: outward |
+| Top: Ø20 circle at [−120, 30] (`Sketch 23`); `surfaceExtrude({ sketch: 'Sketch 23', depth: 10 })` | `ok: true`, `Extrude 16`, `Edges of Sketch 23`, parts stayed 17, surfaces 1 → 2 | |
+| Right after it, `extrude({ sketch: 'Sketch 23', depth: 5, operation: 'New' })` (Extrude now opened on Surface) | `ok: true`, `Extrude 17`, parts 17 → 18 | `Part 18`: 1570.79633 mm³ = π·10²·5: a solid |
+| `thicken({ surfaces: 'Surface 9', thickness: 1 })` | `ok: false`, "No row named \"Surface 9\" …", dialog cancelled | none |
+
+Found on the way, each fixed in this version and the run above repeated after the fix:
+
+- After the hand-made surface extrude, Extrude opened on Surface: `extrude` now chooses Solid.
+- The reader listed `Surfaces (1)` as a part (17 names for `Parts (16)`).
+- With the Surfaces group opened, the parts pane was scrolled and the `Parts (n)` heading left the page:
+  `thicken` could not read the part count, `revealRow` could not find `Surface 1` (it only stepped through
+  the feature list), and `massProperties('Part 18')` refused a part revealed far down the list.
+- `surfaceExtrude` first read `Surfaces (n)` with the parts pane at its top, where the heading below 17
+  parts is not rendered, and saw 0 then 0: it now reads it at the end of the pane. Three surface extrudes
+  of `Sketch 22` (`Extrude 13`, `14`, `15`) left one surface: Onshape does not keep an identical copy, so
+  the later two added nothing and were reported as failures; they are left in place.
+
+Feature tree after: `… Sweep 1, Sketch 21, Extrude 12, Thicken 1, Sketch 22, Extrude 13, Extrude 14,
+Extrude 15, Sketch 23, Extrude 16, Extrude 17`; parts `Part 1 … Part 18`; surfaces `Surface 1`, `Surface 2`.
+Nothing was deleted.
+
+After the Loopy review (an open Surfaces group's rows also follow the Parts heading), `isPartRow` refuses
+rows with the surface icon or under a later group's heading: live, `massProperties('Surface 1')` is refused
+("Requested row is not a rendered part") and `massProperties('Part 18')` still reads 1570.79633 mm³.
+
+Not run live: `opposite`, several surfaces in one thicken, Add / Remove / Intersect.
+
 ## Loft and sweep (0.31.0)
 
 Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592), Onshape

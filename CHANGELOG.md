@@ -2,6 +2,20 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.32.0
+
+- `surfaceExtrude({ sketch, depth })`: an open surface from a sketch's curves, extruded Blind. Surface and
+  New are chosen every time; the part count must not change and the "Surfaces (n)" count must rise by one.
+- `thicken({ surfaces, thickness, opposite })`: surfaces from the Surfaces group (opened if collapsed) made
+  into one new part, Thickness 1 typed, Thickness 2 set to 0 and Mid plane required off.
+- `extrude` and `revolve` choose Solid when the dialog offers it. Onshape opens Extrude on the body type
+  used last, so after any surface extrude (by hand too) a plain `extrude` used to make a surface.
+- The reader no longer lists the "Surfaces (n)" heading or surface rows as parts, and reports
+  `surfaceCount` (null when the heading is not in the page: the list is virtualized).
+- The parts list is its own scroll pane: `revealRow` now steps through it as well as the feature list,
+  `settle` scrolls it back to the top before reading the part count, and `massProperties` accepts a part
+  revealed far down a long list with the "Parts (n)" heading out of the page.
+
 ## 0.31.0
 
 - `loft({ profiles: ['Sketch 17', 'Sketch 18'] })` and `sweep({ profiles: 'Sketch 20', path: 'Sketch 19' })`:
