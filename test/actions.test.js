@@ -1072,6 +1072,31 @@ describe('draft (0.29.0)', () => {
   });
 });
 
+describe('variables (0.33.0)', () => {
+  it('refuses a variable it cannot make or change before touching the page', async () => {
+    const { gd } = setup();
+    for (const f of [gd.variable, gd.setVariable]) {
+      expect((await f({ name: '#t', value: 6 })).reason).toMatch(/name must be/);
+      expect((await f({ name: '2t', value: 6 })).reason).toMatch(/name must be/);
+      expect((await f({ name: 'plate t', value: 6 })).reason).toMatch(/name must be/);
+      expect((await f({ name: 't', value: 6, type: 'Other' })).reason).toMatch(/type must be Length, Angle, Number/);
+      expect((await f({ name: 't' })).reason).toMatch(/value must be/);
+      expect((await f({ name: 't', value: NaN })).reason).toMatch(/value must be/);
+      expect((await f({ name: 't', value: '  ' })).reason).toMatch(/value must be/);
+    }
+    expect(gd.openDialog()).toBeFalsy();
+    expect(gd.variableProblem({ name: 'plate_t2', value: '#a * 2' })).toBe(null);
+    expect(gd.variableProblem({ name: '_n', value: 3, type: 'Number' })).toBe(null);
+  });
+
+  it('finds a row by a test of its name as well as by its exact name', () => {
+    const { gd } = setup('<div class="os-list-item"><div class="os-list-item-label"><span class="os-list-item-name">#gd_t = 6 mm</span></div></div>');
+    const test = Object.assign((t) => t.indexOf('#gd_t =') === 0, { label: '"#gd_t = …"' });
+    expect(gd.rowLabel(test).textContent).toBe('#gd_t = 6 mm');
+    expect(() => gd.rowLabel(Object.assign(() => false, { label: '"#nope = …"' }))).toThrow(/No row named "#nope = …"/);
+  });
+});
+
 describe('surfaces (0.32.0)', () => {
   it('refuses a surface extrude or thicken it cannot set up before touching the page', async () => {
     const { gd } = setup();

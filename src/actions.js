@@ -195,12 +195,15 @@ function createActions(doc, win, SEL, reader) {
 
   class AmbiguousRow extends Error {}
 
+  /** name: a row's exact name, or a test of the name (a variable's row reads "#t = 6 mm" whatever its value). */
   function rowLabel(name) {
+    const test = typeof name === 'function' ? name : (text) => text === name;
+    const shown = typeof name === 'function' ? (name.label || 'matching the test') : '"' + name + '"';
     const all = Array.from(doc.querySelectorAll(SEL.listItem));
-    const matches = all.filter((el) => reader.text(el.querySelector(SEL.listItemName)) === name);
-    if (matches.length > 1) throw new AmbiguousRow('Multiple rendered rows named "' + name + '"');
+    const matches = all.filter((el) => test(reader.text(el.querySelector(SEL.listItemName))));
+    if (matches.length > 1) throw new AmbiguousRow('Multiple rendered rows named ' + shown);
     const row = matches[0];
-    if (!row) throw new Error('No row named "' + name + '" in the feature or part list (long lists: filter first)');
+    if (!row) throw new Error('No row named ' + shown + ' in the feature or part list (long lists: filter first)');
     return row.querySelector(SEL.listItemLabel) || row;
   }
 
@@ -241,6 +244,12 @@ function createActions(doc, win, SEL, reader) {
     box.scrollTop = 0;
     dispatch(box, new win.Event('scroll'));
     await sleep(400);
+  }
+
+  /** The "Parts (n)" count with the heading brought back into the page first; null if still unreadable. */
+  async function partCountNow() {
+    await scrollPartsToTop();
+    return reader.partCount();
   }
 
   /**
@@ -585,7 +594,7 @@ function createActions(doc, win, SEL, reader) {
     if (reader.features().some((f) => f.name === name)) return { ok: false, reason: 'A feature named "' + name + '" exists' };
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
-    const partsBefore = reader.partCount();
+    const partsBefore = await partCountNow();
     await activate(SEL.tools.plane);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Plane dialog did not open' };
     await sleep(300);
@@ -2756,7 +2765,6 @@ function createActions(doc, win, SEL, reader) {
     return new Map(Array.from(doc.querySelectorAll(SEL.noticeMessage)).filter(visible).map((e) => [e, reader.text(e)]));
   }
 
-  /** Press the open dialog's direction arrow (beside Extrude's end type, or the Plane's offset). */
   /**
    * Press the open dialog's direction arrow. Returns the arrow's icon before and after the press: the
    * Draft dialog's icon changes with its state, so a caller there can check that the press took.
@@ -2889,7 +2897,7 @@ function createActions(doc, win, SEL, reader) {
     }
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
-    const partsBefore = reader.partCount();
+    const partsBefore = await partCountNow();
     const seen = noticeMark();
     if (!regions) {
       const blocked = await selectSketch(sketch);
@@ -2963,7 +2971,7 @@ function createActions(doc, win, SEL, reader) {
     const point = { at: axisAt.slice(), expect: axisLabel };
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
-    const partsBefore = reader.partCount();
+    const partsBefore = await partCountNow();
     if (operation && !Number.isInteger(partsBefore)) return { ok: false, reason: 'Cannot verify starting part count' };
     const blocked = await selectSketch(sketch);
     if (blocked) return blocked;
@@ -2985,7 +2993,7 @@ function createActions(doc, win, SEL, reader) {
   async function mirror({ parts, plane }) {
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
-    const partsBefore = reader.partCount();
+    const partsBefore = await partCountNow();
     await activate(SEL.tools.mirror);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Mirror dialog did not open' };
     const picked = await pickInto(SEL.labels.entitiesToMirror, parts);
@@ -2998,7 +3006,7 @@ function createActions(doc, win, SEL, reader) {
   async function split({ parts, plane }) {
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
-    const partsBefore = reader.partCount();
+    const partsBefore = await partCountNow();
     await activate(SEL.tools.split);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Split dialog did not open' };
     const picked = await pickInto(SEL.labels.partsToSplit, parts);
@@ -3011,7 +3019,7 @@ function createActions(doc, win, SEL, reader) {
   async function boolean({ parts, operation = 'Union', targets }) {
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
-    const partsBefore = reader.partCount();
+    const partsBefore = await partCountNow();
     await activate(SEL.tools.boolean);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Boolean dialog did not open' };
     if (operation !== 'Union') await chooseOption(operation);
@@ -3052,7 +3060,7 @@ function createActions(doc, win, SEL, reader) {
     if (!onCanvas(aimed.look, spots, 40)) return { ok: false, reason: 'An edge point is off the canvas in the ' + edges.view + ' view' };
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
-    const partsBefore = reader.partCount();
+    const partsBefore = await partCountNow();
     await activate(toolName);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: toolName + ' dialog did not open' };
     await sleep(500);
@@ -3131,7 +3139,7 @@ function createActions(doc, win, SEL, reader) {
     const spot = toPx(aimed.look, pick.at[0]);
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
-    const partsBefore = reader.partCount();
+    const partsBefore = await partCountNow();
     if (!Number.isInteger(partsBefore)) return { ok: false, reason: 'Cannot read the starting part count' };
     await activate(toolName);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: toolName + ' dialog did not open' };
@@ -3216,7 +3224,7 @@ function createActions(doc, win, SEL, reader) {
     if (!onCanvas(aimed.look, spots, 40)) return { ok: false, reason: 'A face point is off the canvas in the ' + faces.view + ' view' };
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
-    const partsBefore = reader.partCount();
+    const partsBefore = await partCountNow();
     if (!Number.isInteger(partsBefore)) return { ok: false, reason: 'Cannot read the starting part count' };
     await activate(SEL.tools.draft);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Draft dialog did not open' };
@@ -3288,7 +3296,7 @@ function createActions(doc, win, SEL, reader) {
     if (!onCanvas(aimed.look, spots, 40)) return { ok: false, reason: 'A hole point is off the canvas in the ' + points.view + ' view' };
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
-    const partsBefore = reader.partCount();
+    const partsBefore = await partCountNow();
     if (!Number.isInteger(partsBefore)) return { ok: false, reason: 'Cannot read the starting part count' };
     await activate(SEL.tools.hole);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Hole dialog did not open' };
@@ -3363,7 +3371,7 @@ function createActions(doc, win, SEL, reader) {
   async function bodyFromRows(toolName, fields) {
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
-    const partsBefore = reader.partCount();
+    const partsBefore = await partCountNow();
     if (!Number.isInteger(partsBefore)) return { ok: false, reason: 'Cannot read the starting part count' };
     await activate(toolName);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: toolName + ' dialog did not open' };
@@ -3540,6 +3548,84 @@ function createActions(doc, win, SEL, reader) {
     }
     await confirmDialog();
     return settle(before, SEL.tools.thicken, { surfaces: picked, ...set, flipped }, (b, a) => a === b + 1, counts.parts);
+  }
+
+  /** Why a variable request cannot be run, or null. Exported for tests. */
+  function variableProblem({ name, value, type = 'Length' } = {}) {
+    if (typeof name !== 'string' || !SEL.variableNamePattern.test(name)) return 'name must be letters, digits and _ (not starting with a digit), without the #';
+    if (!Object.prototype.hasOwnProperty.call(SEL.labels.variableTypes, type)) return 'type must be ' + Object.keys(SEL.labels.variableTypes).join(', ');
+    if (!(Number.isFinite(value) || (typeof value === 'string' && value.trim()))) return 'value must be a number, or an expression as text';
+    return null;
+  }
+
+  /**
+   * A variable the model can refer to as #name: variable({ name: 'plate_t', value: 6 }) makes "#plate_t = 6 mm".
+   * type is 'Length' (mm, default), 'Angle' (deg) or 'Number'; a text value is typed as it is (an expression,
+   * or a value with its own unit). Assigned and the type are chosen every time. Use it in another feature as a
+   * text value: extrude({ ..., depth: '#plate_t' }).
+   */
+  async function variable(opts = {}) {
+    const { name, value, type = 'Length' } = opts;
+    const problem = variableProblem({ name, value, type });
+    if (problem) return { ok: false, reason: problem };
+    if (!(await clearSelection())) return selectionFailure();
+    const before = mark();
+    const partsBefore = await partCountNow();
+    await activate(SEL.tools.variable);
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Variable dialog did not open' };
+    await sleep(500);
+    await ensureOption(SEL.labels.variableAssigned);
+    await ensureOption(type);
+    const box = dialogParam(SEL.labels.variableName).querySelector('input');
+    if (!box) throw new Error('The Variable dialog has no Name box');
+    await setField(box, name);
+    await sleep(300);
+    const typed = typeof value === 'number' ? value + SEL.labels.variableTypes[type] : value;
+    const set = await setNumber(SEL.labels.variableValue, typed);
+    await sleep(800);
+    const nameNow = dialogParam(SEL.labels.variableName).querySelector('input');
+    if (!nameNow || nameNow.value !== name) throw new Error('The variable name reads ' + (nameNow ? '"' + nameNow.value + '"' : 'nothing') + ', not ' + name);
+    await confirmDialog();
+    const row = '#' + name + ' =';
+    return settle(before, (f) => f.type === SEL.variableFeatureType && f.name.indexOf(row) === 0,
+      { name: '#' + name, value: set, type }, (b, a) => a === b, partsBefore);
+  }
+
+  /**
+   * Give an existing variable a new value: setVariable({ name: 'plate_t', value: 8 }). Its row is found by
+   * "#plate_t =", opened with Edit, and the value typed in the variable's own type (type: 'Length' by default
+   * adds mm to a number, 'Angle' deg, 'Number' nothing; text is typed as it is). ok when the row then reads
+   * the new value and no feature has gained an error in the regeneration that follows.
+   */
+  async function setVariable(opts = {}) {
+    const { name, value, type = 'Length' } = opts;
+    const problem = variableProblem({ name, value, type });
+    if (problem) return { ok: false, reason: problem };
+    const prefix = '#' + name + ' =';
+    const test = Object.assign((text) => text.indexOf(prefix) === 0, { label: '"' + prefix + ' …"' });
+    await scrollListToEnd();
+    const errorsBefore = reader.snapshot().features.filter((f) => /\[.*error/.test(f)).length;
+    const opened = await editFeature(test);
+    if (!opened.ok) return opened;
+    const typed = typeof value === 'number' ? value + SEL.labels.variableTypes[type] : value;
+    let set;
+    try {
+      set = await setNumber(SEL.labels.variableValue, typed);
+    } catch (e) {
+      await cancelDialog();
+      return { ok: false, reason: e.message, cancelled: true };
+    }
+    await confirmDialog();
+    await sleep(1500);
+    const row = rowLabel(test);
+    const now = reader.text(row.closest(SEL.listItem).querySelector(SEL.listItemName));
+    await scrollListToEnd();
+    const snapshot = reader.snapshot();
+    const errorsAfter = snapshot.features.filter((f) => /\[.*error/.test(f)).length;
+    const want = prefix + ' ' + typed;
+    const ok = now === want && errorsAfter <= errorsBefore && !openDialog();
+    return { ok, row: now, value: set, errorsBefore, errorsAfter, snapshot,
+      reason: ok ? undefined : now !== want ? 'The row reads ' + now + ', not ' + want : 'A feature failed to regenerate' };
   }
 
   /** An equal-distance chamfer of `distance` mm on edges picked as fillet's edges are. */
@@ -3859,7 +3945,7 @@ function createActions(doc, win, SEL, reader) {
   async function feature(toolName, fields = {}, options = {}) {
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
-    const partsBefore = reader.partCount();
+    const partsBefore = await partCountNow();
     const seen = noticeMark();
     await activate(toolName);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: toolName + ' dialog did not open' };
@@ -4163,7 +4249,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: standalone(newSketch), sketchOnFace: standalone(sketchOnFace), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem, bodyProblem, surfaceProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
     split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true), chamfer: standalone(chamfer, true),
@@ -4171,6 +4257,7 @@ function createActions(doc, win, SEL, reader) {
     draft: standalone(draft, true), hole: standalone(hole, true),
     loft: standalone(loft, true), sweep: standalone(sweep, true),
     surfaceExtrude: standalone(surfaceExtrude, true), thicken: standalone(thicken, true), revealGroup, isPartRow,
+    variable: standalone(variable, true), setVariable: standalone(setVariable, true),
     shell: standalone(shell, true), renameFeature: standalone(renameFeature), mateConnector: standalone(mateConnector),
     offsetPlane: standalone(offsetPlane, true),
     massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection,

@@ -186,6 +186,7 @@ var GD_SELECTORS = {
     loft: 'Loft',
     sweep: 'Sweep',
     thicken: 'Thicken',
+    variable: 'Variable',
     shell: 'Shell',
     mateConnector: 'Mate connector',
     plane: 'Plane',
@@ -204,6 +205,8 @@ var GD_SELECTORS = {
   vertexEntryPattern: /^Vertex of ./,
   // A Hole feature is named after its settings ("Ø 5 mm THRU", read live 2026-12-21), so it is found by type.
   holeFeatureType: 'hole',
+  variableFeatureType: 'assign-variable',
+  variableNamePattern: /^[A-Za-z_][A-Za-z0-9_]*$/,
   entryPlaneSuffixPattern: / plane$/,
 
   // Field labels in feature dialogs, exactly as shown (seen 1.224.1000707)
@@ -264,6 +267,13 @@ var GD_SELECTORS = {
     // Thicken: New / Add / Remove / Intersect, then these fields. A surface lands from its row in the
     // Surfaces group of the parts list ("Surface 1"); a feature row does not land.
     thickenFaces: 'Faces and surfaces to thicken',
+    // Variable (read live 2026-12-21, opened through the tool search): Assigned / Measured / From import and
+    // Length / Angle / Number / Other choices, then Name (a text box), Value and Description. The row reads
+    // "#gd_t = 6 mm" and its type is assign-variable.
+    variableAssigned: 'Assigned',
+    variableTypes: { Length: ' mm', Angle: ' deg', Number: '' },
+    variableName: 'Name',
+    variableValue: 'Value',
     midPlane: 'Mid plane',
     thickness1: 'Thickness 1',
     thickness2: 'Thickness 2',
