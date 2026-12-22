@@ -16,6 +16,29 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Variables (0.33.0)
+
+Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592), Onshape
+build 1.225.1002124 (read from Help › About the same session).
+
+| Run | Result | Volume |
+| --- | --- | --- |
+| By hand first: Variable, Name `gd_t`, Value 6 | row `#gd_t = 6 mm`, type `assign-variable` | |
+| Top: Ø20 circle at [−120, 60] (`Sketch 24`); `extrude({ sketch: 'Sketch 24', depth: '#gd_t', operation: 'New' })` | `Extrude 18`, depth read back `Depth: #gd_t`; reported `ok: false` only because `partsBefore` read null (fixed: counts are read with the parts list at its top) | `Part 19`: 1884.95559 mm³ = π·10²·6 |
+| `variable({ name: 'gd_w', value: 12 })`; `variable({ name: 'gd_n', value: 3, type: 'Number' })` | `ok: true`, rows `#gd_w = 12 mm` and `#gd_n = 3`, parts stayed 19 | |
+| `setVariable({ name: 'gd_t', value: 8 })` | `ok: true`, row `#gd_t = 8 mm`, no feature errors before or after | `Part 19`: 2513.27412 mm³ = π·10²·8: the extrude followed |
+| After the Loopy review: `setVariable({ name: 'gd_t', value: '#gd_w / 2' })` | `ok: false`, "Field \"Value\" did not retain #gd_w / 2 (saw Enter a valid expression.)", dialog cancelled: `#gd_w` comes after `#gd_t` in the tree, and a variable can only use those above it | unchanged, 2513.27412 mm³ |
+| `setVariable({ name: 'gd_t', value: '3 mm + 3 mm' })` | `ok: true`; the dialog keeps `Value: 3 mm + 3 mm` and the row shows it worked out, `#gd_t = 6 mm` | `Part 19`: 1884.95559 mm³ = π·10²·6 |
+| `setVariable({ name: 'gd_missing', value: 3 })`; `variable({ name: '#gd x', value: 3 })` | `ok: false`: no row `"#gd_missing = …"`; the name refused before anything opened | none |
+
+Read live first by hand: the Variable dialog opens through tool search, with Assigned / Measured / From
+import and Length / Angle / Number / Other choices, a Name text box, Value and Description.
+
+Feature tree after: `… Extrude 17, #gd_t = 8 mm, Sketch 24, Extrude 18, #gd_w = 12 mm, #gd_n = 3`; parts
+`Part 1 … Part 19`. Nothing was deleted.
+
+Not run live: an Angle variable and a variable used in a pattern count.
+
 ## Surfaces (0.32.0)
 
 Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592), Onshape

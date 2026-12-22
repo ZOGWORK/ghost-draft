@@ -121,6 +121,17 @@ await G.fillet({ edges: { view: 'Top', at: [[-45, 65], [-45, 45]] }, radius: 1 }
 await G.chamfer({ edges: { view: 'Top', at: [[-45, -50]] }, distance: 1 });  // a Ø10 disc's top edge
 ```
 
+Drive sizes from variables so one change resizes the model:
+
+```js
+await G.variable({ name: 'plate_t', value: 6 });                       // #plate_t = 6 mm
+await G.extrude({ sketch: 'Sketch 24', depth: '#plate_t', operation: 'New' });
+await G.setVariable({ name: 'plate_t', value: 8 });                    // the extrude follows: 6 -> 8 mm
+```
+
+A value given as text is typed as it is, so expressions work: `depth: '#plate_t * 2'`. A variable can only
+use variables defined above it in the feature list (Onshape answers "Enter a valid expression" otherwise).
+
 Surfaces: extrude a sketch's curves as an open surface, then thicken surfaces into a part:
 
 ```js
@@ -260,6 +271,8 @@ part count changed the way the operation should.
 | `revolve({ sketch, axisAt, axisLabel, operation })` | Pick a line at a viewport offset. Optional `axisLabel` requires the exact observed selection text. For a separate solid use `operation: 'New'` to require exactly one additional part. New checks unverified live. |
 | `fillet({ edges, radius })` | `edges: { view: 'Top' \| 'Front' \| 'Right', at: [[u, v], ...] }`: a point on each edge in that view's plane mm; all edges go into one feature and each pick must read "Edge of …". Where two edges overlap in the view, Onshape should pick the one nearest the camera (not verified live). The older `edgesAt` (viewport px) is unchecked. |
 | `chamfer({ edges, distance })` | Equal-distance chamfer; `edges` as for `fillet`. |
+| `variable({ name, value, type })` | `#name = value`. `type`: 'Length' (default, mm), 'Angle' (deg), 'Number'. Use as `'#name'` in any value. |
+| `setVariable({ name, value, type })` | New value for `#name` through Edit; ok when its row reads it and nothing fails to regenerate. |
 | `surfaceExtrude({ sketch, depth })` | Open surface from a sketch's curves, Blind; `surfacesAfter` must be one more. |
 | `thicken({ surfaces, thickness, opposite })` | Surfaces (rows of the Surfaces group) into one new part, one way by `thickness`. |
 | `loft({ profiles })` | Solid, New loft through two or more profile sketches, in order (rows of the feature list). |

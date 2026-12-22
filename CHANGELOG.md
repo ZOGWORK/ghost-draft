@@ -2,6 +2,20 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.33.0
+
+- `variable({ name, value, type })` makes an Onshape variable, `#name = value`. The type is 'Length' (mm,
+  the default), 'Angle' (deg) or 'Number'; text is typed as it is. Any feature can use it as a text value:
+  `extrude({ ..., depth: '#plate_t' })`.
+- `setVariable({ name, value, type })` gives an existing variable a new value through Edit. It is ok when
+  the row then reads the new value and no feature has picked up an error in the regeneration that follows,
+  so a model driven by the variable can be resized in one call. A number must show in the row as typed;
+  an expression is checked by the dialog's read-back, since the row shows it worked out ("#t = 6 mm").
+- `rowLabel`, `revealRow` and `editFeature` take a test of a row's name as well as its exact name.
+- Every action reads its starting part count with the parts list scrolled to its top. A part revealed
+  further down the list used to leave `partsBefore` unknown, and the next action reported failure after
+  doing its work.
+
 ## 0.32.0
 
 - `surfaceExtrude({ sketch, depth })`: an open surface from a sketch's curves, extruded Blind. Surface and
