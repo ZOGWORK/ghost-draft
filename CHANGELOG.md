@@ -2,6 +2,18 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.29.0
+
+- `draft({ faces: { view, at: [[u, v], ...] }, neutral, angle, opposite })`: Onshape's Draft in Neutral
+  plane mode. Each face is pressed in a named view at a point in that view's plane mm and must read
+  "Face of …"; side faces are seen edge-on from above, so they are picked from Front or Right. `neutral`
+  is a plane's row in the feature list (`'Top'` by default). The angle is typed every time, since Onshape
+  keeps the last one used. `opposite: true` presses Opposite direction, and the press must change the
+  control's icon. The picks are read back before OK and the part count must not change.
+- `flipDirection()` knows the Draft dialog's Opposite direction icon and returns the icon before and
+  after the press.
+- A viewport press that picks nothing now says "nothing was picked" instead of an empty list.
+
 ## 0.28.0
 
 - `linearPattern({ of, type, direction: { view, at: [u, v] }, distance, count, opposite })` and

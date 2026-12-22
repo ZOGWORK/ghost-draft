@@ -95,6 +95,9 @@ var GD_SELECTORS = {
   flipDirectionIcon: '#svg-icon-flip-direction',
   // The Plane dialog's "Opposite direction" arrow beside Offset distance (read live)
   oppositeDirectionIcon: '#svg-icon-flip-direction-opposite',
+  // The Draft dialog's Opposite direction (read live 2026-12-21, build 1.225.1002124): a boolean shown as
+  // an inline icon that reads flip-rotation-opposite when off and flip-rotation once pressed.
+  flipRotationIcons: ['#svg-icon-flip-rotation-opposite', '#svg-icon-flip-rotation'],
   noticeMessage: '.osx-bubble-message',
   noIntersectPattern: /do not intersect/i,
   // Both seen live when Onshape refuses constraint picks.
@@ -168,6 +171,7 @@ var GD_SELECTORS = {
     chamfer: 'Chamfer',
     linearPattern: 'Linear pattern',
     circularPattern: 'Circular pattern',
+    draft: 'Draft',
     shell: 'Shell',
     mateConnector: 'Mate connector',
     plane: 'Plane',
@@ -180,6 +184,7 @@ var GD_SELECTORS = {
   sketchFacePrefix: 'Face of ',
   entryPrefixPattern: /^Vertex of /,
   edgeEntryPattern: /^Edge of ./,
+  faceEntryPattern: /^Face of ./,
   entryPlaneSuffixPattern: / plane$/,
 
   // Field labels in feature dialogs, exactly as shown (seen 1.224.1000707)
@@ -218,6 +223,14 @@ var GD_SELECTORS = {
     instanceCount: 'Instance count',
     angle: 'Angle',
     equalSpacing: 'Equal spacing',
+    // Draft dialog (read live 2026-12-21, build 1.225.1002124): an unlabelled Neutral plane / Parting line
+    // choice, then the Neutral plane and Entities to draft fields. A plane row lands in Neutral plane as
+    // "Top plane". The angle opened at 30 deg, the last one used.
+    draftNeutralMode: 'Neutral plane',
+    draftPartingMode: 'Parting line',
+    neutralPlane: 'Neutral plane',
+    entitiesToDraft: 'Entities to draft',
+    draftAngle: 'Draft angle',
     hollow: 'Hollow',
     partsToHollow: 'Parts to hollow',
     shellThickness: 'Shell thickness',
