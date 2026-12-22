@@ -2,6 +2,13 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.34.0
+
+- `hole` takes `counterbore: { diameter, depth }` or `countersink: { diameter, angle }`. Every size is typed,
+  and typed again when Onshape replaces it with its own default a moment later (seen live: 8 mm read back
+  as 101.6 mm). The sizes are checked once more just before OK.
+- Angles shown as "82 degree" or "90 degrees" are read as angles.
+
 ## 0.33.0
 
 - `variable({ name, value, type })` makes an Onshape variable, `#name = value`. The type is 'Length' (mm,

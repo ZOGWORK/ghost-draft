@@ -1180,6 +1180,29 @@ describe('hole (0.30.0)', () => {
     expect(gd.holeProblem({ points: top, diameter: 4, end: 'Blind', depth: 6, scope: 'Part 14' })).toBe(null);
   });
 
+  it('refuses counterbore and countersink sizes it cannot use (0.34.0)', async () => {
+    const { gd } = setup();
+    const top = { view: 'Top', at: [[-125, -5]] };
+    const r = (o) => gd.hole({ points: top, diameter: 4, ...o }).then((x) => x.reason);
+    expect(await r({ counterbore: { diameter: 8, depth: 2 }, countersink: { diameter: 8, angle: 90 } })).toMatch(/not both/);
+    expect(await r({ counterbore: { diameter: 4, depth: 2 } })).toMatch(/counterbore.diameter must be/);
+    expect(await r({ counterbore: { diameter: 8 } })).toMatch(/counterbore.depth must be/);
+    expect(await r({ counterbore: null })).toMatch(/counterbore.diameter must be/);
+    expect(await r({ end: 'Blind', depth: 3, counterbore: { diameter: 8, depth: 3 } })).toMatch(/less than the hole depth/);
+    expect(await r({ countersink: { diameter: 3, angle: 90 } })).toMatch(/countersink.diameter must be/);
+    expect(await r({ countersink: { diameter: 8, angle: 180 } })).toMatch(/countersink.angle must be/);
+    expect(await r({ countersink: { diameter: 8 } })).toMatch(/countersink.angle must be/);
+    expect(gd.openDialog()).toBeFalsy();
+    expect(gd.holeProblem({ points: top, diameter: 4, countersink: { diameter: 8, angle: 82 } })).toBe(null);
+  });
+
+  it('reads an angle shown as "82 degree" (0.34.0)', () => {
+    expect(SEL.quantityPattern.exec('82 degree')[2]).toBe('degree');
+    expect(SEL.quantityPattern.exec('90 degrees')[2]).toBe('degrees');
+    expect(SEL.quantityPattern.exec('90 deg')[2]).toBe('deg');
+    expect(SEL.unitFactors.degree).toEqual(['angle', 1]);
+  });
+
   it('recognises a sketch point entry and nothing else', () => {
     expect(SEL.vertexEntryPattern.test('Vertex of Sketch 15')).toBe(true);
     expect(SEL.vertexEntryPattern.test('Missing Vertices of Sketch 15')).toBe(false);

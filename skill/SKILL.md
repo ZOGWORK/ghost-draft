@@ -165,6 +165,12 @@ await G.hole({ points: { view: 'Top', at: [[120, -45]] }, diameter: 4, scope: 'P
 ```
 
 A hole hides its sketch, so a sketch's points serve one hole feature: put all its holes in one call.
+Counterbored and countersunk holes take their sizes the same way:
+
+```js
+await G.hole({ points, diameter: 4, counterbore: { diameter: 8, depth: 2 } });   // removes pi*4^2*2 + pi*2^2*(t-2)
+await G.hole({ points, diameter: 4, countersink: { diameter: 8, angle: 90 } });
+```
 
 Draft side walls about a plane. Side faces are seen edge-on from above, so pick them from Front or Right:
 
@@ -277,7 +283,7 @@ part count changed the way the operation should.
 | `thicken({ surfaces, thickness, opposite })` | Surfaces (rows of the Surfaces group) into one new part, one way by `thickness`. |
 | `loft({ profiles })` | Solid, New loft through two or more profile sketches, in order (rows of the feature list). |
 | `sweep({ profiles, path })` | Solid, New sweep of profile sketch(es) along the curves of another sketch. |
-| `hole({ points, diameter, end, depth, scope, opposite })` | Simple metric hole. `points: { view, at: [[u, v], ...] }`: sketch points or circle centres in a shown sketch, each read back as "Vertex of …". `end`: `'Through all'` (default) or `'Blind'` with `depth`. Merge scope fills itself with the part under the points; `scope` must match it when given. The feature is named after its size ("Ø 4 mm THRU"). |
+| `hole({ points, diameter, end, depth, scope, opposite, counterbore, countersink })` | Metric hole, Simple unless `counterbore: { diameter, depth }` or `countersink: { diameter, angle }` is given. `points: { view, at: [[u, v], ...] }`: sketch points or circle centres in a shown sketch, each read back as "Vertex of …". `end`: `'Through all'` (default) or `'Blind'` with `depth`. Merge scope fills itself with the part under the points; `scope` must match it when given. The feature is named after its size ("Ø 4 mm THRU"). |
 | `draft({ faces, neutral, angle, opposite })` | Neutral-plane draft. `faces: { view, at: [[u, v], ...] }`: a point inside each face in that view's plane mm, each read back as "Face of …". `neutral`: a plane's name (default `'Top'`). `angle` in degrees, more than 0 and under 90. `opposite: true` flips the pull direction (the press is checked). |
 | `linearPattern({ of, type, direction, distance, count, opposite })` | `of`: part or feature name(s); `type`: `'part'` (default) or `'feature'`. `direction: { view, at: [u, v] }`: a point on a straight edge, read back as "Edge of …". `count` includes the original. A part pattern must add `(count − 1)` parts per part; a feature pattern must not change the part count. |
 | `circularPattern({ of, type, axis, count, angle })` | As `linearPattern`, about `axis: { view, at }`, an edge whose axis Onshape uses (a circular edge for its centre). `angle` defaults to 360, spread evenly. |
