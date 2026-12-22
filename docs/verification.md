@@ -16,6 +16,37 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Draft (0.29.0)
+
+Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592), Onshape
+build 1.225.1002124 (read from Help › About the same session).
+
+| Run | Result | Volume |
+| --- | --- | --- |
+| Test block first: Top, `shapes` 30 × 20 at [115, −50] (`Sketch 14`), extruded 10 mm New (`Extrude 11`, `Part 14`) | `ok: true` | 6000 mm³ |
+| `draft({ faces: { view: 'Front', at: [[115, 5]] }, neutral: 'Top', angle: 5 })`, the block's front face (y = −60) | `ok: true`, `Draft 1`, neutral `Top plane`, face `Face of Extrude 11`, parts stayed 14 | 5868.767 mm³ = 6000 − 30·10²·tan 5°/2 = 5868.767 (tapers inward going up) |
+| `draft({ faces: { view: 'Right', at: [[−50, 5]] }, neutral: 'Top', angle: 3, opposite: true })`, the right face (x = 130) | `ok: true`, `Draft 2`, `flipped: true`, parts stayed 14 | 5919.64642 mm³ = 5868.767 + tan 3°·(20·10²/2 − tan 5°·10³/3) = 5919.646 (flipped: grows outward going up; the face narrows with height because of Draft 1) |
+| `draft({ faces: { view: 'Front', at: [[115, 10]] }, angle: 2 })`, meant as a refusal on the top edge | `ok: true`, `Draft 3`, face `Face of Extrude 11` | 5999.41659 mm³; the front face redrafted at 2° (from 5°, about +78.9 by itself) |
+| `draft` with the point above the block, Front [115, 20] | `ok: false`, "A face point did not pick one new face. Unexpected viewport selection in Entities to draft: " (now "nothing was picked"), dialog cancelled | none: features stayed 37 |
+
+The third run was meant to land on the block's top edge, but in Front view that edge and the drafted
+front face lie on the same pixels and Onshape took the face. The read-back named it as a face, so the
+check behaved as written; the SKILL now says to keep points well inside their faces. `Draft 3` is left
+in place.
+
+Read live first by hand: the Draft dialog (an unlabelled Neutral plane / Parting line choice, then
+`Neutral plane`, `Entities to draft`, Draft angle at 30 deg from the last use, Opposite direction,
+Tangent propagation, Reapply fillet), that the Top plane row lands in Neutral plane as `Top plane`, and
+that Opposite direction is a boolean drawn as an inline icon, `#svg-icon-flip-rotation-opposite` off and
+`#svg-icon-flip-rotation` on. The first `opposite` run failed with "No direction arrow in the open
+dialog" (the icon was unknown) and was cancelled; nothing changed.
+
+Feature tree before: `… Extrude 10, Linear pattern 2` (Features 32); after: `… Linear pattern 2,
+Sketch 14, Extrude 11, Draft 1, Draft 2, Draft 3` (Features 37); parts `Part 1 … Part 14`. Nothing was
+deleted.
+
+Not run live: Parting line mode, several faces in one draft, a neutral plane other than Top.
+
 ## Linear and circular patterns (0.28.0)
 
 Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592, about

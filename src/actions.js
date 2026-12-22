@@ -2706,15 +2706,24 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /** Press the open dialog's direction arrow (beside Extrude's end type, or the Plane's offset). */
+  /**
+   * Press the open dialog's direction arrow. Returns the arrow's icon before and after the press: the
+   * Draft dialog's icon changes with its state, so a caller there can check that the press took.
+   */
   async function flipDirection() {
-    const d = openDialog();
-    const arrows = [SEL.flipDirectionIcon, SEL.oppositeDirectionIcon];
-    const use = d && Array.from(d.querySelectorAll('use')).find(
-      (u) => arrows.includes(u.getAttribute('href') || u.getAttribute('xlink:href')),
-    );
+    const arrows = [SEL.flipDirectionIcon, SEL.oppositeDirectionIcon].concat(SEL.flipRotationIcons);
+    const href = (u) => u.getAttribute('href') || u.getAttribute('xlink:href');
+    const arrow = () => {
+      const d = openDialog();
+      return d && Array.from(d.querySelectorAll('use')).find((u) => arrows.includes(href(u)));
+    };
+    const use = arrow();
     if (!use) throw new Error('No direction arrow in the open dialog');
+    const from = href(use);
     press(use.parentElement.closest(SEL.iconButton) || use.parentElement);
     await sleep(1200);
+    const after = arrow();
+    return { from, to: after ? href(after) : null };
   }
 
   async function selectSketch(sketch) {
@@ -3128,6 +3137,71 @@ function createActions(doc, win, SEL, reader) {
       async () => ({ angle: await setNumber(SEL.labels.angle, angle + ' deg') }));
   }
 
+  /** Why a draft request cannot be run, or null. Exported for tests. */
+  function draftProblem({ faces, neutral = 'Top', angle } = {}) {
+    const bad = edgesProblem(faces);
+    if (bad) return bad.replace(/^edges/, 'faces');
+    if (typeof neutral !== 'string' || !neutral.trim()) return "neutral needs the name of a plane, such as 'Top'";
+    if (!(Number.isFinite(angle) && angle > 0 && angle < 90)) return 'angle must be more than 0 and less than 90 degrees';
+    return null;
+  }
+
+  /**
+   * Draft (neutral plane mode): draft({ faces: { view: 'Front', at: [[u, v], ...] }, neutral: 'Top', angle: 5 }).
+   * Each face is pressed in a named view at a point in that view's plane mm and must read "Face of …"; the
+   * neutral plane is a plane's row in the feature list ('Top' by default). Side faces are seen edge-on from
+   * above, so they are picked from Front or Right. opposite: true flips the pull direction. The picks are
+   * read back before OK, and the part count must not change.
+   */
+  async function draft(opts = {}) {
+    const { faces, neutral = 'Top', angle, opposite } = opts;
+    const problem = draftProblem({ faces, neutral, angle });
+    if (problem) return { ok: false, reason: problem };
+    const aimed = await aimAt(faces.view, faces.at[0]);
+    if (!aimed.ok) return aimed;
+    const spots = faces.at.map((p) => toPx(aimed.look, p));
+    if (!onCanvas(aimed.look, spots, 40)) return { ok: false, reason: 'A face point is off the canvas in the ' + faces.view + ' view' };
+    if (!(await clearSelection())) return selectionFailure();
+    const before = mark();
+    const partsBefore = reader.partCount();
+    if (!Number.isInteger(partsBefore)) return { ok: false, reason: 'Cannot read the starting part count' };
+    await activate(SEL.tools.draft);
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Draft dialog did not open' };
+    await sleep(500);
+    // The mode's option shares its text with the Neutral plane field's label, so it is pressed only when
+    // another mode is active.
+    const modes = inspectDialog().choices.find((c) => c.options.includes(SEL.labels.draftPartingMode));
+    if (!modes) throw new Error('No Neutral plane / Parting line choice in the Draft dialog');
+    if (!modes.active.includes(SEL.labels.draftNeutralMode)) await chooseOption(SEL.labels.draftNeutralMode);
+    const plane = await pickInto(SEL.labels.neutralPlane, [neutral]);
+    let picked;
+    try {
+      picked = await fill(SEL.labels.entitiesToDraft, spots.map((at) => ({ at })));
+    } catch (e) {
+      throw new Error('A face point did not pick one new face. ' + e.message);
+    }
+    if (picked.length !== spots.length || !picked.every((p) => SEL.faceEntryPattern.test(p))) {
+      throw new Error('Expected ' + spots.length + ' face(s) in ' + SEL.labels.entitiesToDraft + ', saw ' + picked.join(', '));
+    }
+    const set = await setNumber(SEL.labels.draftAngle, angle + ' deg');
+    let flipped = false;
+    if (opposite) {
+      const { from, to } = await flipDirection();
+      if (to === from) throw new Error('Opposite direction did not change when pressed (' + from + ')');
+      flipped = true;
+    }
+    await sleep(1000);
+    const nowPlane = entries(dialogParam(SEL.labels.neutralPlane));
+    const nowFaces = entries(dialogParam(SEL.labels.entitiesToDraft));
+    if (nowPlane.length !== 1 || nowPlane[0] !== plane[0] ||
+        nowFaces.length !== picked.length || nowFaces.some((p, i) => p !== picked[i])) {
+      throw new Error('The draft\'s picks changed while it was set up: ' + nowPlane.join(', ') + ' / ' + nowFaces.join(', '));
+    }
+    await confirmDialog();
+    return settle(before, SEL.tools.draft, { neutral: plane[0], faces: picked, angle: set, flipped },
+      (b, a) => a === b, partsBefore);
+  }
+
   /** An equal-distance chamfer of `distance` mm on edges picked as fillet's edges are. */
   async function chamfer({ edges, distance } = {}) {
     if (!(Number.isFinite(distance) && distance > 0)) return { ok: false, reason: 'distance must be a positive number of mm' };
@@ -3418,7 +3492,7 @@ function createActions(doc, win, SEL, reader) {
           added.splice(index, 1);
         }
         if (added.length !== 1 || !added[0] || (expect !== undefined && added[0] !== expect)) {
-          throw new Error('Unexpected viewport selection in ' + label + ': ' + added.join(', '));
+          throw new Error('Unexpected viewport selection in ' + label + ': ' + (added.length ? added.join(', ') : 'nothing was picked'));
         }
         picked = after;
       }
@@ -3731,11 +3805,12 @@ function createActions(doc, win, SEL, reader) {
     newSketch: standalone(newSketch), sketchOnFace: standalone(sketchOnFace), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem,
     closeSketch: inDialog(closeSketch),
     extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
     split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true), chamfer: standalone(chamfer, true),
     linearPattern: standalone(linearPattern, true), circularPattern: standalone(circularPattern, true),
+    draft: standalone(draft, true),
     shell: standalone(shell, true), renameFeature: standalone(renameFeature), mateConnector: standalone(mateConnector),
     offsetPlane: standalone(offsetPlane, true),
     massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection,

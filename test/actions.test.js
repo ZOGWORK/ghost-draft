@@ -689,7 +689,7 @@ describe('generic viewport selection checks', () => {
       if (fault !== 'miss') add(fault === 'wrong' ? 'Wrong' : 'Edge');
     };
     await expect(gd.fill('Entities to mirror', ['Part 1', { at: [10, 10], expect: 'Edge' }]))
-      .rejects.toThrow(/selection/);
+      .rejects.toThrow(fault === 'miss' ? /selection in Entities to mirror: nothing was picked/ : /selection/);
   });
 
   it.each(['resize', 'focus'])('stops before clicking if %s changes during hover', async (fault) => {
@@ -1034,6 +1034,41 @@ describe('linear and circular patterns (0.28.0)', () => {
     expect(await circ({ direction: dir })).toMatch(/takes axis, not direction/);
     expect(gd.openDialog()).toBeFalsy();
     expect(gd.patternProblem({ of: ['Extrude 10'], type: 'feature', along: { view: 'Front', at: [[0, 0]] }, count: 4 }, 'axis')).toBe(null);
+  });
+});
+
+describe('draft (0.29.0)', () => {
+  it('refuses a draft it cannot set up before touching the page', async () => {
+    const { gd } = setup();
+    const front = { view: 'Front', at: [[115, 5]] };
+    const r = (o) => gd.draft({ faces: front, angle: 5, ...o }).then((x) => x.reason);
+    expect(await r({ faces: undefined })).toMatch(/faces needs/);
+    expect(await r({ faces: { view: 'Iso', at: [[0, 0]] } })).toMatch(/faces needs/);
+    expect(await r({ faces: { view: 'Front', at: [[1, 2], [1, 2]] } })).toMatch(/same point twice/);
+    expect(await r({ neutral: '' })).toMatch(/neutral needs/);
+    expect(await r({ neutral: 3 })).toMatch(/neutral needs/);
+    expect(await r({ angle: 0 })).toMatch(/angle must be/);
+    expect(await r({ angle: 90 })).toMatch(/angle must be/);
+    expect(await r({ angle: undefined })).toMatch(/angle must be/);
+    expect(gd.openDialog()).toBeFalsy();
+    expect(gd.draftProblem({ faces: { view: 'Right', at: [[-50, 5], [-45, 5]] }, angle: 3 })).toBe(null);
+  });
+
+  it('recognises a face entry and nothing else', () => {
+    expect(SEL.faceEntryPattern.test('Face of Extrude 11')).toBe(true);
+    expect(SEL.faceEntryPattern.test('Edge of Extrude 11')).toBe(false);
+    expect(SEL.faceEntryPattern.test('Top plane')).toBe(false);
+  });
+
+  it("presses the Draft dialog's Opposite direction and reports its icon before and after", async () => {
+    // Read live: a boolean shown as an inline icon, flip-rotation-opposite when off, flip-rotation when on.
+    const [off, on] = SEL.flipRotationIcons;
+    const page = '<div class="feature-dialog"><osc-svg-icon class="os-param-icon-button" id="flip"><svg><use href="' +
+      off + '"></use></svg></osc-svg-icon></div>';
+    const { doc, window, gd } = setup(page);
+    window.setTimeout = (fn) => fn();
+    doc.getElementById('flip').addEventListener('click', () => doc.querySelector('#flip use').setAttribute('href', on));
+    expect(await gd.flipDirection()).toEqual({ from: off, to: on });
   });
 });
 
