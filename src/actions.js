@@ -3993,15 +3993,22 @@ function createActions(doc, win, SEL, reader) {
    */
   /**
    * Whether a list row is a part's: below the "Parts (n)" heading, or, when a long list has scrolled that
-   * heading out of the page, inside the parts pane's own scroll box and neither a heading nor a feature.
+   * heading out of the page, inside the parts pane's own scroll box; never a heading, a feature, a row
+   * under a later group's heading ("Surfaces (n)") or a row with the surface icon (Loopy review: an open
+   * Surfaces group's rows also follow the Parts heading).
    */
   function isPartRow(row) {
-    if (!row) return false;
-    const heading = doc.querySelector(SEL.listItem + '.' + SEL.partsHeadingClass);
-    if (heading) return !!(heading.compareDocumentPosition(row) & win.Node.DOCUMENT_POSITION_FOLLOWING);
+    if (!row || row.classList.contains(SEL.notSelectableClass) || row.classList.contains(SEL.userFeatureClass)) return false;
+    if (Array.from(row.querySelectorAll('use')).some((u) => (u.getAttribute('href') || u.getAttribute('xlink:href')) === SEL.surfaceIcon)) return false;
+    // The nearest heading above the row must be the Parts heading, if one is in the page.
+    // Rows are siblings, so this needs no scan of the whole list.
+    for (let el = row.previousElementSibling; el; el = el.previousElementSibling) {
+      if (!el.matches(SEL.listItem)) continue;
+      if (el.classList.contains(SEL.partsHeadingClass)) return true;
+      if (el.classList.contains(SEL.notSelectableClass)) return false;
+    }
     const pane = partsScroller();
-    return !!pane && pane.contains(row) && !row.classList.contains(SEL.notSelectableClass) &&
-      !row.classList.contains(SEL.userFeatureClass);
+    return !!pane && pane.contains(row);
   }
 
   async function massProperties(part) {
@@ -4163,7 +4170,7 @@ function createActions(doc, win, SEL, reader) {
     linearPattern: standalone(linearPattern, true), circularPattern: standalone(circularPattern, true),
     draft: standalone(draft, true), hole: standalone(hole, true),
     loft: standalone(loft, true), sweep: standalone(sweep, true),
-    surfaceExtrude: standalone(surfaceExtrude, true), thicken: standalone(thicken, true), revealGroup,
+    surfaceExtrude: standalone(surfaceExtrude, true), thicken: standalone(thicken, true), revealGroup, isPartRow,
     shell: standalone(shell, true), renameFeature: standalone(renameFeature), mateConnector: standalone(mateConnector),
     offsetPlane: standalone(offsetPlane, true),
     massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection,

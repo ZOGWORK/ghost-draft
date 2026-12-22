@@ -24,6 +24,8 @@ var GD_SELECTORS = {
   notSelectableClass: 'ns-list-item-not-selectable',
   groupHeadingPattern: /^(.+) \((\d+)\)$/,
   surfacesGroup: 'Surfaces',
+  // A surface's row shows this icon where a part's shows #svg-icon-part (read live 2026-12-21).
+  surfaceIcon: '#svg-icon-surface',
   // A group heading's arrow; its icon has expandedIconClass while the group is open (read live).
   groupExpander: '.node-expander',
   expandedIconClass: 'expanded',

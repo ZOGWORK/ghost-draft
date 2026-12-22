@@ -45,6 +45,10 @@ Feature tree after: `… Sweep 1, Sketch 21, Extrude 12, Thicken 1, Sketch 22, E
 Extrude 15, Sketch 23, Extrude 16, Extrude 17`; parts `Part 1 … Part 18`; surfaces `Surface 1`, `Surface 2`.
 Nothing was deleted.
 
+After the Loopy review (an open Surfaces group's rows also follow the Parts heading), `isPartRow` refuses
+rows with the surface icon or under a later group's heading: live, `massProperties('Surface 1')` is refused
+("Requested row is not a rendered part") and `massProperties('Part 18')` still reads 1570.79633 mm³.
+
 Not run live: `opposite`, several surfaces in one thicken, Add / Remove / Intersect.
 
 ## Loft and sweep (0.31.0)

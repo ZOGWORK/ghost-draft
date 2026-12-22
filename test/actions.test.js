@@ -1087,6 +1087,29 @@ describe('surfaces (0.32.0)', () => {
   });
 });
 
+describe('which rows are parts (0.32.0, Loopy review)', () => {
+  it('takes rows under the Parts heading and refuses surface rows, group headings and features', () => {
+    const row = (name, icon, cls = '') => '<div class="os-list-item' + cls + '"><div class="os-list-item-inner">' +
+      (icon ? '<svg><use href="' + icon + '"></use></svg>' : '') +
+      '<div class="os-list-item-label"><span class="os-list-item-name">' + name + '</span></div></div></div>';
+    const { doc, gd } = setup('<div id="parts">' +
+      row('Parts (2)', null, ' ns-list-item-not-selectable os-parts-heading-item') +
+      row('Part 1', '#svg-icon-part') + row('Part 2', '#svg-icon-part') +
+      row('Surfaces (1)', null, ' ns-list-item-not-selectable') + row('Surface 1', SEL.surfaceIcon) +
+      row('Odd 1', '#svg-icon-part') + '</div>');
+    const named = (n) => Array.from(doc.querySelectorAll('#parts .os-list-item'))
+      .find((r) => r.querySelector('.os-list-item-name').textContent === n);
+    expect(gd.isPartRow(named('Part 1'))).toBe(true);
+    expect(gd.isPartRow(named('Part 2'))).toBe(true);
+    expect(gd.isPartRow(named('Surface 1'))).toBe(false);
+    // Under the Surfaces heading, even without the surface icon.
+    expect(gd.isPartRow(named('Odd 1'))).toBe(false);
+    expect(gd.isPartRow(named('Surfaces (1)'))).toBe(false);
+    expect(gd.isPartRow(named('Parts (2)'))).toBe(false);
+    expect(gd.isPartRow(null)).toBe(false);
+  });
+});
+
 describe('loft and sweep (0.31.0)', () => {
   it('refuses a loft or sweep it cannot set up before touching the page', async () => {
     const { gd } = setup();
