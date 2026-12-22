@@ -2,6 +2,15 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.31.0
+
+- `loft({ profiles: ['Sketch 17', 'Sketch 18'] })` and `sweep({ profiles: 'Sketch 20', path: 'Sketch 19' })`:
+  Onshape's Loft and Sweep as a Solid, New part. The profiles and the path are rows of the feature list.
+  Solid and New are chosen every time, every field is read back before OK, and exactly one part must be
+  added. Add, Remove and Intersect are refused until their scope is read live.
+- A sketch row that lands as "Faces of Sketch 17" (a profile) or "Edges of Sketch 19" (a path) counts as
+  that sketch when rows are checked.
+
 ## 0.30.0
 
 - `hole({ points: { view, at: [[u, v], ...] }, diameter, end, depth, scope, opposite })`: Onshape's Hole,

@@ -1,6 +1,6 @@
 ---
 name: ghost-draft
-description: Model parts in Onshape through the user's signed-in browser tab, without the Onshape API. Inject Ghost Draft, sketch with typed dimensions and constraints, extrude, revolve, fillet, chamfer, hole, draft, pattern, shell, split, boolean and mirror, and check every step by reading the feature list and the part's volume.
+description: Model parts in Onshape through the user's signed-in browser tab, without the Onshape API. Inject Ghost Draft, sketch with typed dimensions and constraints, extrude, revolve, loft, sweep, fillet, chamfer, hole, draft, pattern, shell, split, boolean and mirror, and check every step by reading the feature list and the part's volume.
 ---
 
 # Modelling in Onshape with Ghost Draft
@@ -121,6 +121,17 @@ await G.fillet({ edges: { view: 'Top', at: [[-45, 65], [-45, 45]] }, radius: 1 }
 await G.chamfer({ edges: { view: 'Top', at: [[-45, -50]] }, distance: 1 });  // a Ø10 disc's top edge
 ```
 
+Loft between profiles on parallel planes, and sweep a profile along a path; each makes a new part:
+
+```js
+// A 20 x 20 square on Top and a 10 x 10 square on a plane 15 mm up: a frustum, 15/3 * (400 + 100 + 200) = 3500
+await G.loft({ profiles: ['Sketch 17', 'Sketch 18'] });
+// A Ø10 circle on Front at [61, 0] swept round a Ø30 circle on Top centred at [76, 0]: a torus, 750 * pi^2
+await G.sweep({ profiles: 'Sketch 20', path: 'Sketch 19' });
+```
+
+The profile of a sweep should sit across the start of the path, square to it.
+
 Holes go at sketch points. A circle's centre is one, so sketch a circle where each hole goes, close the
 sketch, and press the centres:
 
@@ -239,6 +250,8 @@ part count changed the way the operation should.
 | `revolve({ sketch, axisAt, axisLabel, operation })` | Pick a line at a viewport offset. Optional `axisLabel` requires the exact observed selection text. For a separate solid use `operation: 'New'` to require exactly one additional part. New checks unverified live. |
 | `fillet({ edges, radius })` | `edges: { view: 'Top' \| 'Front' \| 'Right', at: [[u, v], ...] }`: a point on each edge in that view's plane mm; all edges go into one feature and each pick must read "Edge of …". Where two edges overlap in the view, Onshape should pick the one nearest the camera (not verified live). The older `edgesAt` (viewport px) is unchecked. |
 | `chamfer({ edges, distance })` | Equal-distance chamfer; `edges` as for `fillet`. |
+| `loft({ profiles })` | Solid, New loft through two or more profile sketches, in order (rows of the feature list). |
+| `sweep({ profiles, path })` | Solid, New sweep of profile sketch(es) along the curves of another sketch. |
 | `hole({ points, diameter, end, depth, scope, opposite })` | Simple metric hole. `points: { view, at: [[u, v], ...] }`: sketch points or circle centres in a shown sketch, each read back as "Vertex of …". `end`: `'Through all'` (default) or `'Blind'` with `depth`. Merge scope fills itself with the part under the points; `scope` must match it when given. The feature is named after its size ("Ø 4 mm THRU"). |
 | `draft({ faces, neutral, angle, opposite })` | Neutral-plane draft. `faces: { view, at: [[u, v], ...] }`: a point inside each face in that view's plane mm, each read back as "Face of …". `neutral`: a plane's name (default `'Top'`). `angle` in degrees, more than 0 and under 90. `opposite: true` flips the pull direction (the press is checked). |
 | `linearPattern({ of, type, direction, distance, count, opposite })` | `of`: part or feature name(s); `type`: `'part'` (default) or `'feature'`. `direction: { view, at: [u, v] }`: a point on a straight edge, read back as "Edge of …". `count` includes the original. A part pattern must add `(count − 1)` parts per part; a feature pattern must not change the part count. |
