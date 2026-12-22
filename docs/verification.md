@@ -16,6 +16,46 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Linear and circular patterns (0.28.0)
+
+Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592, about
+2.7 px/mm), Top view, Onshape build 1.225.1002124 (read from Help › About the same session).
+
+| Run | Result | Volume |
+| --- | --- | --- |
+| `circularPattern({ of: 'Part 7', axis: { view: 'Top', at: [−25, −50] }, count: 4 })`, about Part 8's top circular edge (centre [−30, −50]) | `ok: true`, `Circular pattern 1`, type `Part pattern`, edge `Edge of Extrude 8`, angle 360 deg, parts 9 → 12 | `Part 10`, `Part 11`, `Part 12`: 220.95868 mm³ each, the same as Part 7 |
+| `linearPattern({ of: 'Part 9', direction: { view: 'Top', at: [−25, 55] }, distance: 30, count: 2 })`, along Part 9's short end edge | `ok: true`, `Linear pattern 1`, edge `Edge of Extrude 9`, parts 12 → 13 | `Part 13`: 3982.8313 mm³, the same as the filleted Part 9 |
+| Hole first: Top, `shapes` Ø10 at [−45, 55] (`Sketch 13`), `extrude` Through all, Remove, scope Part 9 (`Extrude 10`) | `ok: true`, parts stayed 13 | not read alone: the next row reads both holes |
+| `linearPattern({ of: 'Extrude 10', type: 'feature', direction: { view: 'Top', at: [−55, 65] }, distance: 12, count: 2 })` | `ok: true`, `Linear pattern 2`, type `Feature pattern`, edge `Edge of Fillet 1`, parts stayed 13 | Part 9: 3197.43313 mm³ = 3982.8313 − 2·π·5²·5 = 3197.43314 |
+| `linearPattern` of Part 13 with the direction point inside Part 9's top face, [−60, 50] | `ok: false`, "Expected an edge in Direction, saw Face of Extrude 9", dialog cancelled | none: features stayed 32, parts 13 |
+
+Read live first by hand: the Linear pattern dialog (Pattern type `Part pattern` by default, `Entities to
+pattern`, `Direction`, Distance, Instance count, Opposite direction), and that a plane picked from the
+feature list did not land in Direction, so the direction is an edge. Circular pattern is not on the
+toolbar at this window width and opens through tool search; its fields are `Axis of pattern`, Angle
+(360 deg by default), Instance count and Equal spacing.
+
+Found on the way and fixed in this version:
+
+- The first try ran into a timed-out Onshape session (the tab then went to the sign-in page) and failed
+  as "Could not open a sketch on Top to calibrate the view". Actions now refuse to start on the time-out
+  banner (`sessionTimedOut`). That guard is covered by unit tests; the banner did not come back during
+  the runs, so it has not refused a live action.
+- With more parts on the page, the view calibration's first line end landed on a hole's centre in
+  Part 1, snapped to it and read as "The view is not straight onto the sketch plane" every time. The
+  calibration now tries two more spots; the runs above passed on the second.
+- Two sketches made while finding that, `Sketch 10` and `Sketch 11`, are empty: the test script closed
+  the sketch instead of cancelling it after the shape failed. They are left in place (nothing is deleted
+  without the user's OK). A Ø4 and a Ø8 hole were also refused before any edit as too small to pick at
+  2.7 px/mm; those sketches were cancelled.
+
+Feature tree before: `… Fillet 1, Chamfer 1` (Features 25); parts `Part 1 … Part 9`. After:
+`… Chamfer 1, Circular pattern 1, Linear pattern 1, Sketch 10, Sketch 11, Sketch 13, Extrude 10,
+Linear pattern 2` (Features 32); parts `Part 1 … Part 13`. Nothing was deleted.
+
+Not run live: a pattern in the Front or Right view, `opposite`, a circular pattern with an angle under 360,
+and a pattern of several parts at once.
+
 ## Fillet and chamfer on edges picked by model mm (0.27.0)
 
 Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592, about

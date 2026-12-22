@@ -151,6 +151,10 @@ var GD_SELECTORS = {
   // The sketch dialog once a part's face is its plane
   sketchOnFacePattern: /Sketch plane\s*Face of /,
 
+  // Onshape's banner once the session has lapsed (seen 2026-12-21, build 1.225.1001599): the page stops
+  // taking edits until "Click here to reconnect", and may then send the tab to the sign-in page.
+  sessionTimedOutPattern: /Your Onshape session has timed out/,
+
   // Toolbar tools by tooltip name
   tools: {
     newSketch: 'Create new sketch',
@@ -162,6 +166,8 @@ var GD_SELECTORS = {
     boolean: 'Boolean',
     fillet: 'Fillet',
     chamfer: 'Chamfer',
+    linearPattern: 'Linear pattern',
+    circularPattern: 'Circular pattern',
     shell: 'Shell',
     mateConnector: 'Mate connector',
     plane: 'Plane',
@@ -201,6 +207,17 @@ var GD_SELECTORS = {
     chamferType: 'Chamfer type',
     chamferEqual: 'Equal distance',
     distance: 'Distance',
+    // Linear and Circular pattern dialogs (read live 2026-12-21, build 1.225.1001599). Circular pattern is
+    // folded out of a narrow toolbar and opens through the tool search. A plane row does not land in
+    // Direction; an edge does.
+    patternType: 'Pattern type',
+    patternTypes: { part: 'Part pattern', feature: 'Feature pattern' },
+    entitiesToPattern: [/^(Entities|Features|Parts|Faces) to pattern$/],
+    patternDirection: 'Direction',
+    patternAxis: 'Axis of pattern',
+    instanceCount: 'Instance count',
+    angle: 'Angle',
+    equalSpacing: 'Equal spacing',
     hollow: 'Hollow',
     partsToHollow: 'Parts to hollow',
     shellThickness: 'Shell thickness',

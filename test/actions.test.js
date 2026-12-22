@@ -838,6 +838,38 @@ describe('sketchFrame calibration', () => {
     expect(undone).toEqual([]);
     expect(doc.querySelector('canvas')).toBeTruthy();
   }, 20000);
+
+  it('tries other spots when a line end snaps to drawn geometry (0.28.0)', async () => {
+    // Seen live: the first spot sat on a hole's centre, the end snapped to it and the scales across
+    // and up differed. A fake Top view at 4 px/mm, origin at the canvas centre (500, 250).
+    const page = '<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>' +
+      '<div class="tool" data-bs-original-title="Line (l)"></div><canvas></canvas>' +
+      '<div class="primary-measurements"></div>';
+    const { doc, window, gd } = setup(page);
+    window.setTimeout = (fn) => fn();
+    const canvas = doc.querySelector('canvas');
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 500, right: 1000, bottom: 500 });
+    const readout = doc.querySelector('.primary-measurements');
+    let drawn = false;
+    let lines = 0;
+    gd.findTool('Line').addEventListener('click', () => { drawn = true; lines++; });
+    gd.findTool('Undo').addEventListener('click', () => { drawn = false; });
+    doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') readout.textContent = ''; });
+    canvas.addEventListener('mousedown', (e) => {
+      if (!drawn) { readout.textContent = ''; return; }
+      let x = (e.clientX - 500) / 4;
+      const y = -(e.clientY - 250) / 4;
+      // The first spot pair's lower-left end, (330, 305), snaps 3 mm to the right.
+      if (Math.abs(e.clientX - 330) < 1 && Math.abs(e.clientY - 305) < 1) x += 3;
+      readout.textContent = `Point:${x.toFixed(3)} mm ${y.toFixed(3)} mm 0.000 mm`;
+    });
+    const frame = await gd.sketchFrame();
+    expect(frame).toMatchObject({ ok: true, axes: [0, 1] });
+    expect(frame.pxPerMm).toBeCloseTo(4, 6);
+    expect(frame.origin[0]).toBeCloseTo(0, 6);
+    expect(frame.origin[1]).toBeCloseTo(0, 6);
+    expect(lines).toBe(2);
+  }, 20000);
 });
 
 describe('planProfile', () => {
@@ -958,6 +990,50 @@ describe('extrude end types (0.21.0)', () => {
     expect(await r({ depth: 5, symmetric: true, flip: true })).toMatch(/no direction to flip/);
     expect(await r({ depth: 5, symmetric: 'yes' })).toMatch(/symmetric must be/);
     expect(gd.openDialog()).toBeFalsy();
+  });
+});
+
+describe('session timeout guard (0.28.0)', () => {
+  it('stops every action while Onshape shows its session-timed-out banner', async () => {
+    const { gd } = setup('<div class="banner">Your Onshape session has timed out. Your document is saved. ' +
+      '<a>Click here to reconnect.</a></div>');
+    expect(gd.sessionTimedOut()).toBe(true);
+    for (const r of [await gd.newSketch('Top'), await gd.extrude({ sketch: 'Sketch 1', depth: 3 }),
+      await gd.massProperties('Part 1')]) {
+      expect(r.ok).toBe(false);
+      expect(r.sessionTimedOut).toBe(true);
+      expect(r.reason).toMatch(/timed out/);
+    }
+    expect(gd.actionInProgress()).toBeFalsy();
+  });
+
+  it('does not see a timeout on an ordinary page', () => {
+    const { gd } = setup();
+    expect(gd.sessionTimedOut()).toBe(false);
+  });
+});
+
+describe('linear and circular patterns (0.28.0)', () => {
+  it('refuses patterns it cannot set up before touching the page', async () => {
+    const { gd } = setup();
+    const dir = { view: 'Top', at: [-45, 65] };
+    const lin = (o) => gd.linearPattern({ of: 'Part 9', direction: dir, distance: 25, count: 2, ...o }).then((r) => r.reason);
+    const circ = (o) => gd.circularPattern({ of: 'Part 7', axis: dir, count: 4, ...o }).then((r) => r.reason);
+    expect(await lin({ of: [] })).toMatch(/of needs/);
+    expect(await lin({ of: ['Part 9', ''] })).toMatch(/of needs/);
+    expect(await lin({ type: 'face' })).toMatch(/type must be/);
+    expect(await lin({ count: 1 })).toMatch(/count must be/);
+    expect(await lin({ count: 2.5 })).toMatch(/count must be/);
+    expect(await lin({ distance: 0 })).toMatch(/distance must be/);
+    expect(await lin({ direction: { view: 'Iso', at: [0, 0] } })).toMatch(/direction needs/);
+    expect(await lin({ direction: { view: 'Top', at: [[0, 0], [1, 1]] } })).toMatch(/direction needs/);
+    expect(await lin({ axis: dir })).toMatch(/takes direction, not axis/);
+    expect(await circ({ angle: 0 })).toMatch(/angle must be/);
+    expect(await circ({ angle: 400 })).toMatch(/angle must be/);
+    expect(await circ({ axis: undefined })).toMatch(/axis needs/);
+    expect(await circ({ direction: dir })).toMatch(/takes axis, not direction/);
+    expect(gd.openDialog()).toBeFalsy();
+    expect(gd.patternProblem({ of: ['Extrude 10'], type: 'feature', along: { view: 'Front', at: [[0, 0]] }, count: 4 }, 'axis')).toBe(null);
   });
 });
 
