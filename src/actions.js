@@ -3623,7 +3623,7 @@ function createActions(doc, win, SEL, reader) {
     try {
       const row = await revealRow(test);
       now = reader.text(row.closest(SEL.listItem).querySelector(SEL.listItemName));
-    } catch (e) {
+    } catch {
       now = null;
     }
     await scrollListToEnd();
