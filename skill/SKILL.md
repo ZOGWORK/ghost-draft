@@ -272,7 +272,8 @@ part count changed the way the operation should.
 | `line({ from, to, length })`, `arc({ from, to, through, radius })`, `spline({ points })` | |
 | `constrain(name, picks)` | `name` from `SEL.constraints` (Coincident, Concentric, Parallel, Tangent, Horizontal, Vertical, Perpendicular, Equal, Midpoint, Normal, Pierce, Symmetric, Fix, Curvature). `picks`: viewport points `[dx, dy]` on the geometry, or row names such as `'Origin'`. Returns `{ ok, state }`; an unsolvable result is undone. |
 | `sketchState()` | `'defined'`, `'underdefined'` or `'error: …'` for the open sketch. |
-| `closeSketch()` | Confirms the sketch; `made[0]` is its name. |
+| `closeSketch()` | Confirms the sketch; `made[0]` is its name. Shows the parts again if they were hidden for it (`partsShown`). |
+| `hideParts()`, `restoreParts()` | Hide every part in the open sketch (false, hiding nothing, when the user hid one already); show the parts Ghost Draft hid again. |
 | `extrude({ sketch, depth, operation, scope, flip, end, upTo, symmetric, regions })` | `operation`: New, Add, Remove, Intersect. `scope`: part(s) a Remove/Add/Intersect acts on. Flips by itself when Onshape says the cut misses. `end`: `'Blind'` (default, needs `depth`), `'Through all'`, `'Up to next'`, `'Up to part'` (`upTo: 'Part 3'`) or `'Up to face'` (`upTo: { view: 'Top', at: [u, v] }`, the face as `sketchOnFace` takes it). `symmetric: true` for Blind (depth is the total) or Through all. `regions: { view, at: [[u, v], ...] }` extrudes only the sketch regions under those points (one point inside each region, in the view's plane mm; the sketch must be shown). |
 | `revolve({ sketch, axisAt, axisLabel, operation })` | Pick a line at a viewport offset. Optional `axisLabel` requires the exact observed selection text. For a separate solid use `operation: 'New'` to require exactly one additional part. New checks unverified live. |
 | `fillet({ edges, radius })` | `edges: { view: 'Top' \| 'Front' \| 'Right', at: [[u, v], ...] }`: a point on each edge in that view's plane mm; all edges go into one feature and each pick must read "Edge of …". Where two edges overlap in the view, Onshape should pick the one nearest the camera (not verified live). The older `edgesAt` (viewport px) is unchecked. |
@@ -328,6 +329,14 @@ and `await G.dimensionAt([x, y], [px, py], 25)` (one entity) or `dimensionAt([[x
 Always check volumes after a feature that changes solids (`massProperties`) against your own arithmetic,
 and re-read `parts()`: Onshape renumbers parts when one is consumed.
 
+## Parts hidden while sketching
+
+The first rectangle, circle or profile in a sketch hides every part (the eye on the "Parts (n)" heading),
+so a press meant for the sketch cannot take a part's edge that lies under it. `closeSketch()` shows them
+again; a cancelled sketch gets them back from Onshape. To pick a part's edge in the sketch (Use, a
+dimension to it), call `await G.restoreParts()` first. `await G.hideParts()` hides them by hand; it hides
+nothing, and returns false, when the user has hidden a part already.
+
 ## Avoid interrupting an open sketch
 
 Unverified live (offline tests only).
@@ -377,8 +386,12 @@ Onshape marks an underdefined sketch with an overlay on its row; Ghost Draft rea
 
 ## Known limits (see docs/verification.md)
 
-- Anchoring to the Origin worked on Top and Front but did not take on the Right plane in a crowded view.
-  Always check `state`, and if it is still `underdefined`, tell the user instead of guessing.
+- Crowded views: shapes are drawn with Shift held (no snapping to nearby geometry) and every part is hidden
+  while the sketch is open, then shown again by `closeSketch` (`partsShown: true`). If the user has hidden
+  some parts themselves, nothing is hidden and presses can still land on a part: check `state`, and if it
+  is still `underdefined`, tell the user instead of guessing.
+- A shape under about 24 px across (12 px radius for a circle) is refused with "Too small on screen to
+  pick: zoom in" before anything is drawn.
 - Each plane's named view has its own zoom. Use a `pxPerMm` only on the plane it came from.
 - In long feature trees only rows near the visible part exist; `revealRow` scrolls to find them.
 - Not verified yet: the Pierce constraint (pick the edge in a view where it is not seen end-on), and

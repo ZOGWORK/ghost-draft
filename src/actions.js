@@ -351,8 +351,14 @@ function createActions(doc, win, SEL, reader) {
     return { el: c, get cx() { return centre()[0]; }, get cy() { return centre()[1]; } };
   }
 
+  // True while a shape is drawn with Shift held (see unsnapped): every pointer event then carries
+  // shiftKey, which Onshape reads as "no inferred constraints".
+  let shiftHeld = false;
   function move(vp, x, y) {
-    const init = { bubbles: true, cancelable: true, view: win, clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+    const init = {
+      bubbles: true, cancelable: true, view: win, clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', isPrimary: true,
+      shiftKey: shiftHeld,
+    };
     dispatch(vp.el, mouseEvent('pointermove', init));
     dispatch(vp.el, mouseEvent('mousemove', init));
   }
@@ -364,8 +370,29 @@ function createActions(doc, win, SEL, reader) {
     move(vp, x, y);
     await sleep(120);
     if (beforePress) beforePress();
-    press(vp.el, { x, y, target: vp.el, double });
+    press(vp.el, { x, y, target: vp.el, double, shift: shiftHeld });
     await sleep(250);
+  }
+
+  /**
+   * Run fn (presses that draw a shape) with Shift held. While drawing, Onshape infers constraints from
+   * whatever lies under the pointer: an edge drawn 1 mm from a plane's line snaps onto it, so the shape
+   * comes out the wrong size and later dimension picks land on the line (seen live 2026-12-22: an 8 mm
+   * side became 7.03 mm). Holding Shift turns inferencing off. Sizes and positions come from typed
+   * dimensions anyway, so nothing is lost.
+   */
+  async function unsnapped(fn) {
+    const shiftKey = (type) => dispatch(doc.body, new win.KeyboardEvent(type, {
+      key: 'Shift', code: 'ShiftLeft', keyCode: 16, which: 16, shiftKey: type === 'keydown', bubbles: true, cancelable: true,
+    }));
+    shiftKey('keydown');
+    shiftHeld = true;
+    try {
+      return await fn();
+    } finally {
+      shiftHeld = false;
+      shiftKey('keyup');
+    }
   }
 
   // ---------- result checking ----------
@@ -491,7 +518,11 @@ function createActions(doc, win, SEL, reader) {
   async function cancelSketch(count) {
     await cancelDialog();
     if (count !== null && count !== undefined) await waitFor(() => reader.featureCount() === count, 5000);
-    return !openDialog();
+    const closed = !openDialog();
+    if (closed) partsTriedIn = null;
+    // Onshape shows the parts again by itself; this only makes sure.
+    if (closed && partsHiddenIn) await restoreParts();
+    return closed;
   }
 
   /**
@@ -935,9 +966,13 @@ function createActions(doc, win, SEL, reader) {
   async function frameFrom(vp, r, p, q) {
     await activate(SEL.sketchTools.line);
     await sleep(300);
-    await pressCanvas(vp, p[0], p[1]);
-    for (let i = 1; i <= 5; i++) move(vp, vp.cx + p[0] + ((q[0] - p[0]) * i) / 5, vp.cy + p[1] + ((q[1] - p[1]) * i) / 5);
-    await pressCanvas(vp, q[0], q[1]);
+    // Unsnapped: an end that snaps to a nearby point (a hole's centre) is read back somewhere else and
+    // spoils the scale.
+    await unsnapped(async () => {
+      await pressCanvas(vp, p[0], p[1]);
+      for (let i = 1; i <= 5; i++) move(vp, vp.cx + p[0] + ((q[0] - p[0]) * i) / 5, vp.cy + p[1] + ((q[1] - p[1]) * i) / 5);
+      await pressCanvas(vp, q[0], q[1]);
+    });
     key('Escape');
     await sleep(300);
     const a = await pointAt(vp, p[0], p[1]);
@@ -1187,12 +1222,15 @@ function createActions(doc, win, SEL, reader) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     if (center) return placedRectangle({ width, height, center });
     const vp = viewport();
+    await hidePartsForSketch();
     const [ax, ay] = at;
     await activate(SEL.sketchTools.rectangle);
     await sleep(300);
-    await pressCanvas(vp, ax, ay);
-    for (let i = 1; i <= 6; i++) move(vp, vp.cx + ax + (i * size[0]) / 6, vp.cy + ay - (i * size[1]) / 6);
-    await pressCanvas(vp, ax + size[0], ay - size[1]);
+    await unsnapped(async () => {
+      await pressCanvas(vp, ax, ay);
+      for (let i = 1; i <= 6; i++) move(vp, vp.cx + ax + (i * size[0]) / 6, vp.cy + ay - (i * size[1]) / 6);
+      await pressCanvas(vp, ax + size[0], ay - size[1]);
+    });
     key('Escape');
     await sleep(300);
     const dims = [];
@@ -1274,12 +1312,15 @@ function createActions(doc, win, SEL, reader) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     if (center) return placedCircle({ diameter, center });
     const vp = viewport();
+    await hidePartsForSketch();
     const [x, y] = at;
     await activate(SEL.sketchTools.circle);
     await sleep(300);
-    await pressCanvas(vp, x, y);
-    for (let i = 1; i <= 5; i++) move(vp, vp.cx + x + (i * radiusPx) / 5, vp.cy + y);
-    await pressCanvas(vp, x + radiusPx, y);
+    await unsnapped(async () => {
+      await pressCanvas(vp, x, y);
+      for (let i = 1; i <= 5; i++) move(vp, vp.cx + x + (i * radiusPx) / 5, vp.cy + y);
+      await pressCanvas(vp, x + radiusPx, y);
+    });
     key('Escape');
     await sleep(300);
     const dims = [];
@@ -1443,6 +1484,99 @@ function createActions(doc, win, SEL, reader) {
     return result;
   }
 
+  // The sketch Ghost Draft hid the parts in. A cancelled sketch brings them back by itself, a closed one
+  // leaves them hidden (both seen live 2026-12-22), so closeSketch shows them again.
+  let partsHiddenIn = null;
+  let partsTriedIn = null;
+
+  /**
+   * The part rows in the page. Rows are siblings, so those after the Parts heading up to the next heading
+   * are read without a scan of the whole list per row (isPartRow scans for a row with no heading above
+   * it, which is only so once the parts list is scrolled past its heading).
+   */
+  function partRowsInPage() {
+    const heading = doc.querySelector('.' + SEL.partsHeadingClass);
+    if (!heading) return Array.from(doc.querySelectorAll(SEL.listItem)).filter(isPartRow);
+    const rows = [];
+    for (let el = heading.nextElementSibling; el; el = el.nextElementSibling) {
+      if (!el.matches(SEL.listItem)) continue;
+      if (el.classList.contains(SEL.notSelectableClass)) break;
+      if (isPartRow(el)) rows.push(el);
+    }
+    return rows;
+  }
+
+  /** Every part as name -> hidden, read through the whole virtualized parts list. */
+  async function partVisibility() {
+    const seen = new Map();
+    const take = () => {
+      for (const r of partRowsInPage()) seen.set(reader.text(r), r.classList.contains(SEL.hiddenRowClass));
+    };
+    const box = partsScroller();
+    const scrollTo = async (top) => {
+      box.scrollTop = top;
+      dispatch(box, new win.Event('scroll'));
+      await sleep(250);
+    };
+    if (box && box.scrollTop) await scrollTo(0);
+    take();
+    if (box) {
+      for (let i = 0; i < 200 && box.scrollTop + box.clientHeight < box.scrollHeight - 2; i++) {
+        await scrollTo(box.scrollTop + Math.max(60, box.clientHeight - 40));
+        take();
+      }
+      // Back to the top, where the Parts heading and its eye are.
+      if (box.scrollTop) await scrollTo(0);
+    }
+    return seen;
+  }
+
+  /**
+   * Hide or show every part with the eye on the "Parts (n)" heading, which reads "Hide all parts" while
+   * any part shows and "Show all parts" once all are hidden (read live 2026-12-22, also inside a sketch).
+   * One press, no menu, and nothing gets selected. True once every part row in the page is as asked
+   * (also when there are no parts).
+   */
+  async function setAllParts(show) {
+    // partVisibility, always read first, leaves the parts list at its top, where the heading is.
+    const done = () => partRowsInPage().every((r) => r.classList.contains(SEL.hiddenRowClass) !== show);
+    if (done()) return true;
+    const eye = doc.querySelector(SEL.partsHeadingEye);
+    const title = eye && (eye.getAttribute('data-bs-original-title') || eye.getAttribute('title'));
+    if (title !== (show ? SEL.menu.showAllParts : SEL.menu.hideAllParts)) return false;
+    press(eye);
+    return !!(await waitFor(done, 3000));
+  }
+
+  /**
+   * Hide every part for the rest of the open sketch, tried once per sketch. In a crowded Part Studio a
+   * press meant for the sketch can take a part's edge that lies under it on screen, and the Dimension
+   * tool then waits for a third pick and opens no value box (seen live 2026-12-22: a rectangle's side on
+   * a part's edge). Parts the user hid already mean a view they chose: then nothing is hidden, so
+   * showing all parts again later cannot undo their choice.
+   */
+  async function hidePartsForSketch() {
+    const name = openSketchName();
+    if (!name) return false;
+    if (partsTriedIn === name) return partsHiddenIn === name;
+    partsTriedIn = name;
+    const parts = await partVisibility();
+    if (!parts.size) return true;
+    if (Array.from(parts.values()).some((hidden) => hidden)) return false;
+    if (!(await setAllParts(false))) return false;
+    partsHiddenIn = name;
+    return true;
+  }
+
+  /** Show the parts this session hid for a sketch again, once the sketch is closed or cancelled. */
+  async function restoreParts() {
+    if (!partsHiddenIn) return null;
+    const parts = await partVisibility();
+    const ok = !Array.from(parts.values()).some((hidden) => hidden) || (await setAllParts(true));
+    if (ok) partsHiddenIn = null;
+    return ok;
+  }
+
   const rectangle = (options) => iconsHidden(() => drawRectangle(options));
   const circle = (options) => iconsHidden(() => drawCircle(options));
 
@@ -1582,6 +1716,7 @@ function createActions(doc, win, SEL, reader) {
       const l = Math.hypot(...[0, 1].map((k) => px(sg.to)[k] - px(sg.from)[k]));
       if (l < 30) return { ok: false, reason: 'A segment is under 30 px on screen: zoom in', frame };
     }
+    await hidePartsForSketch();
     const glide = (pts) => {
       for (const q of pts) move(vp, vp.cx + q[0], vp.cy + q[1]);
     };
@@ -2591,8 +2726,12 @@ function createActions(doc, win, SEL, reader) {
       row = null;
     }
     const ok = !!row && !row.error && !openDialog();
+    // A sketch reopened later under the same name (editFeature) is tried again.
+    if (!openDialog()) partsTriedIn = null;
+    const partsShown = openDialog() ? null : await restoreParts();
     return {
       ok,
+      ...(partsShown === null ? {} : { partsShown }),
       made: row ? [name + (row.error ? ' [error: ' + row.message + ']' : '')] : [],
       state: row ? (row.states.includes('underdefined') ? 'underdefined' : 'defined') : null,
       snapshot: reader.snapshot(),
@@ -4331,6 +4470,7 @@ function createActions(doc, win, SEL, reader) {
     // Any feature or sketch tool
     describeDialog, inspectDialog, fill, feature: standalone(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(draw), dimensionAt: inDialog(dimensionAt),
+    hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };
 }
 

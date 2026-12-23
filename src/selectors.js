@@ -327,7 +327,15 @@ var GD_SELECTORS = {
   menu: {
     rename: 'Rename',
     edit: 'Edit…',
+    // The Parts heading's eye, read live 2026-12-22 (build 1.225.1002124): titled "Hide all parts" while
+    // any part shows, "Show all parts" once all are hidden. Hidden inside an open sketch, the parts come
+    // back by themselves when the sketch is cancelled, not when it is closed.
+    hideAllParts: 'Hide all parts',
+    showAllParts: 'Show all parts',
   },
+  partsHeadingEye: '.os-parts-heading-item .ns-visibility-icon',
+  // A hidden part's row in the parts list carries this class
+  hiddenRowClass: 'ns-list-item-hidden',
 
   // Sketch constraint tools, by their tooltip names (seen 1.224.1000707)
   constraints: [

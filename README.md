@@ -34,7 +34,7 @@ result back. Calls marked *(unverified)* exist but have not been run live yet.
 | --- | --- |
 | [Batch plans](docs/plans.md) *(unverified)* | Preview and run blocks, cylinders and tubes. Check sketch constraints, rename features, compare volumes and stop on failure. |
 | Extrude ends | Blind, `symmetric`, Through all, Up to next, Up to part, Up to face (a face picked from a named view) |
-| Sketches | `shapes([...])` (an outline and its holes in one sketch, equal holes, rounded corners, mirrored copies, linear patterns), `newSketch('Top' \| 'Front' \| 'Right' \| named plane)`, `sketchOnFace` (a part face picked from a named view), `offsetPlane`, `rectangle` and `circle` placed anywhere by dimensions (`center: [u, v]` mm), constrained `profile`s of lines and tangent arcs, `line`, `arc`, typed dimensions, `spline`, `closeSketch` |
+| Sketches | Work in crowded Part Studios (parts hidden while drawing, no snapping); `shapes([...])` (an outline and its holes in one sketch, equal holes, rounded corners, mirrored copies, linear patterns), `newSketch('Top' \| 'Front' \| 'Right' \| named plane)`, `sketchOnFace` (a part face picked from a named view), `offsetPlane`, `rectangle` and `circle` placed anywhere by dimensions (`center: [u, v]` mm), constrained `profile`s of lines and tangent arcs, `line`, `arc`, typed dimensions, `spline`, `closeSketch` |
 | Constraints | `constrain(name, picks)` for the sketch toolbar's constraint tools (Coincident, Horizontal, Vertical, Perpendicular, Parallel, Equal, Tangent, Concentric, Fix, Midpoint, Normal, Symmetric, Curvature; Pierce *(unverified)*); `anchor: 'origin'` for fully defined sketches; `sketchState()` → `defined` / `underdefined` / `error` |
 | Features | `extrude` (New, Add, Remove, Intersect with scope, auto direction flip), `revolve`, `fillet` and `chamfer` (many edges in one feature, picked by model mm and checked), `variable` and `setVariable` (#names any value can use; change one and the model follows), `surfaceExtrude` and `thicken` (open surfaces, then a part from them), `loft` and `sweep` (new parts from profile and path sketches), `hole` (simple, counterbore or countersink, metric, at sketch points picked by model mm), `draft` (faces picked by model mm about a named plane), `linearPattern` and `circularPattern` (parts or features, about an edge picked by model mm), `shell` (hollow or open), `split`, `boolean` (union, subtract, intersect), `mirror`, `renameFeature` |
 | **Any other feature** | `describeDialog()` reads any open feature dialog; `feature(toolName, fields)` fills and confirms it, drop-downs included; `editFeature` / `finishEdit` change an existing one |
@@ -133,9 +133,9 @@ To try it by hand: run `npm install && npm run bundle`, open your Part Studio, p
 ## Limits
 
 - Where to draw is given in screen pixels from the viewport centre; sizes come from typed dimensions.
-  Keep the sketch area clear of existing parts so presses land on your own geometry.
-- Pinning a rectangle to the Origin was reliable on Top and Front but not on a crowded Right view.
-  Results report `state`, so an agent can tell.
+  Parts are hidden while a sketch is drawn and shown again when it closes, so a crowded Part Studio works
+  (verified on a crowded Right view). Results report `state`, so an agent can tell when a sketch is not
+  fully defined.
 - Onshape renumbers parts when one is consumed (for example by a Boolean). Re-read `parts()` after such a step.
 - The Pierce constraint is not verified yet. See [docs/verification.md](docs/verification.md).
 
