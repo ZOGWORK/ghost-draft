@@ -1540,12 +1540,17 @@ function createActions(doc, win, SEL, reader) {
   async function setAllParts(show) {
     // partVisibility, always read first, leaves the parts list at its top, where the heading is.
     const done = () => partRowsInPage().every((r) => r.classList.contains(SEL.hiddenRowClass) !== show);
-    if (done()) return true;
-    const eye = doc.querySelector(SEL.partsHeadingEye);
-    const title = eye && (eye.getAttribute('data-bs-original-title') || eye.getAttribute('title'));
-    if (title !== (show ? SEL.menu.showAllParts : SEL.menu.hideAllParts)) return false;
-    press(eye);
-    return !!(await waitFor(done, 3000));
+    const want = show ? SEL.menu.showAllParts : SEL.menu.hideAllParts;
+    // Some parts hidden and some shown, the eye reads "Hide all parts": to show them all it is pressed
+    // twice, hiding the rest first.
+    for (let i = 0; i < (show ? 2 : 1) && !done(); i++) {
+      const eye = doc.querySelector(SEL.partsHeadingEye);
+      const title = eye && (eye.getAttribute('data-bs-original-title') || eye.getAttribute('title'));
+      if (title !== want && !(show && title === SEL.menu.hideAllParts)) return false;
+      press(eye);
+      await waitFor(() => done() || (title !== want && eye.getAttribute('data-bs-original-title') !== title), 3000);
+    }
+    return done();
   }
 
   /**
@@ -1563,9 +1568,10 @@ function createActions(doc, win, SEL, reader) {
     const parts = await partVisibility();
     if (!parts.size) return true;
     if (Array.from(parts.values()).some((hidden) => hidden)) return false;
-    if (!(await setAllParts(false))) return false;
+    // Recorded before the press: a hide that takes longer than the wait still has to be undone by
+    // closeSketch. No part was hidden before, so showing them all again is always right.
     partsHiddenIn = name;
-    return true;
+    return setAllParts(false);
   }
 
   /** Show the parts this session hid for a sketch again, once the sketch is closed or cancelled. */

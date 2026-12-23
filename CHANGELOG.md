@@ -13,7 +13,9 @@ All notable changes. Versions follow [semver](https://semver.org/).
   lying on a part's edge never opened its value box). `closeSketch` shows them again and reports
   `partsShown`; a cancelled sketch gets them back from Onshape. Nothing is hidden when the user has hidden
   a part already, so their view is left as it was.
-- `hideParts()` and `restoreParts()` do the same by hand.
+- `hideParts()` and `restoreParts()` do the same by hand. A hide is recorded as soon as the eye is pressed,
+  so a page slower than the wait still gets its parts back; parts left partly hidden are shown in two
+  presses (the eye reads "Hide all parts" until all are hidden).
 
 ## 0.34.0
 

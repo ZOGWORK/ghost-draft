@@ -44,6 +44,7 @@ With 0.35.0:
 | `Sketch 28`: `shapes([10 × 8 rectangle at [−38, 6], Ø6 at [−10, −30], Ø5 at [40, 2]])`, extruded 5 mm New (`Extrude 20`, Parts 21–23) | all three `ok: true`, sketch `defined`, 17 part rows hidden while drawing | 400 mm³ (10·8·5), 141.37167 mm³ (π·3²·5), 98.17477 mm³ (π·2.5²·5) |
 | `Sketch 29`: 8 × 6 rectangle at [−28, 14]; then reopened with `editFeature` and given Ø6 at [25, −25] and Ø7 at [−30, −38]; extruded 4 mm New (`Extrude 21`, Parts 24–26) | `ok: true`, `defined`; `closeSketch` reported `partsShown: true` and 0 rows left hidden | 192 mm³ (8·6·4), 113.09734 mm³ (π·3²·4), 153.93804 mm³ (π·3.5²·4) |
 | `Sketch 29` reopened again, `hideParts()`, then `cancelSketch()` | `true`, 17 rows hidden, all shown after the cancel | unchanged |
+| `Sketch 29` reopened, `hideParts()`, Part 1 shown again by its own eye (16 of 17 hidden, heading eye reads "Hide all parts"), `restoreParts()`, then `cancelSketch()` | `true`: the eye pressed twice, every part shown, nothing left selected | unchanged |
 
 In `Sketch 29` a Ø4 circle at [25, −25] was refused before drawing ("Too small on screen to pick: zoom in",
 10.6 px radius); the Ø6 replaced it. The reopened sketch first did not hide the parts, because the sketch
