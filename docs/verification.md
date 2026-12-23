@@ -16,6 +16,45 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Sketches in crowded views (0.35.0)
+
+Run live 2026-12-22 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 635), Onshape build
+1.225.1002124, all on the Right plane among the parts of earlier runs (about 5.3 px/mm).
+
+Before the change (0.34.0), in one throwaway sketch, cancelled afterwards:
+
+| Shape | Result |
+| --- | --- |
+| 20 × 12 rectangle at [15, 10] | `ok: true`, fully defined |
+| Ø6 circle at [−10, −30], on a part's face | `ok: true` |
+| 10 × 8 rectangle at [−38, 6], over two parts | `ok: false`: the 8 mm dimension opened no value box (its side lay on a part's edge); left underdefined |
+| Ø5 circle at [40, 2] | placed exactly, but `ok: false` because the sketch was left underdefined by the rectangle |
+| 10 × 8 rectangle at [−22, 3], parts hidden by hand | `ok: false`: drawn, the side 1 mm from the Top plane's line snapped onto it (8 mm became 7.03 mm) |
+
+After drawing with Shift held: the rectangle at [−22, 3] came out `ok: true`, fully defined, corners read
+back as [−27, −1] and [−17, 7]. At [−38, 6] it still failed until the parts were also hidden; then
+`ok: true`, corners [−43, 2] and [−33, 10]. Read live: the Parts heading's eye is titled "Hide all parts" and
+then "Show all parts"; hidden rows carry `ns-list-item-hidden`. Parts hidden in a sketch came back when it
+was cancelled, but stayed hidden after it was closed.
+
+With 0.35.0:
+
+| Run | Result | Volumes |
+| --- | --- | --- |
+| `Sketch 28`: `shapes([10 × 8 rectangle at [−38, 6], Ø6 at [−10, −30], Ø5 at [40, 2]])`, extruded 5 mm New (`Extrude 20`, Parts 21–23) | all three `ok: true`, sketch `defined`, 17 part rows hidden while drawing | 400 mm³ (10·8·5), 141.37167 mm³ (π·3²·5), 98.17477 mm³ (π·2.5²·5) |
+| `Sketch 29`: 8 × 6 rectangle at [−28, 14]; then reopened with `editFeature` and given Ø6 at [25, −25] and Ø7 at [−30, −38]; extruded 4 mm New (`Extrude 21`, Parts 24–26) | `ok: true`, `defined`; `closeSketch` reported `partsShown: true` and 0 rows left hidden | 192 mm³ (8·6·4), 113.09734 mm³ (π·3²·4), 153.93804 mm³ (π·3.5²·4) |
+| `Sketch 29` reopened again, `hideParts()`, then `cancelSketch()` | `true`, 17 rows hidden, all shown after the cancel | unchanged |
+| `Sketch 29` reopened, `hideParts()`, Part 1 shown again by its own eye (16 of 17 hidden, heading eye reads "Hide all parts"), `restoreParts()`, then `cancelSketch()` | `true`: the eye pressed twice, every part shown, nothing left selected | unchanged |
+
+In `Sketch 29` a Ø4 circle at [25, −25] was refused before drawing ("Too small on screen to pick: zoom in",
+10.6 px radius); the Ø6 replaced it. The reopened sketch first did not hide the parts, because the sketch
+had been tried under the same name before; the name is now forgotten when a sketch closes.
+
+Before this run, the errored hole `Ø 5 mm THRU | ⌴Ø 8 mm ↧ 66.675 mm` left by the 0.34.0 hand probe was
+deleted with the user's OK. Feature tree after: `… Sketch 26, Ø 4 mm THRU | ⌴Ø 8 mm ↧ 2 mm, Sketch 27,
+Ø 4 mm THRU | ⌵Ø 8 mm X 90°, Sketch 28, Extrude 20, Sketch 29, Extrude 21` (Features 73); parts `Part 1 …
+Part 26`. Six shapes took four features.
+
 ## Counterbore and countersink holes (0.34.0)
 
 Run live 2026-12-21 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 592 to 635), Onshape
@@ -766,8 +805,8 @@ driving the page with synthetic events from the injected script. Volumes come fr
 - **The feature list is virtualized** and pressing in the viewport scrolls it back to the active sketch, so
   a row revealed before a canvas pick can be gone after it. `constrain` presses canvas picks first, then
   reveals and presses row picks.
-- **Origin anchoring on Right is open.** In three runs in a crowded Right view the rectangle ended with a
-  different corner on the Origin and a changed size. The cause was not isolated: the area also holds parts
-  from earlier runs, which a pick can grab. Anchor in a clear area, check `state === 'defined'`, and treat
-  `ok: false` as real.
+- **Crowded views (fixed in 0.35.0).** Earlier runs in a crowded Right view ended with a changed size or
+  a missed dimension. Two causes were found live: Onshape's inferencing snapped an edge onto a nearby
+  plane line while drawing, and a press for a dimension took a part's edge under the sketch. Shapes are
+  now drawn with Shift held and the parts are hidden while sketching; see "Sketches in crowded views".
 - **Selections accumulate in a sketch**; pressing a selected point deselects it. Escape does not clear it.

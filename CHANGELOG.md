@@ -2,6 +2,21 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.35.0
+
+- Sketches in crowded Part Studios. Rectangles and circles are drawn with Shift held, which turns off
+  Onshape's inferencing: an edge drawn 1 mm from a plane's line no longer snaps onto it and comes out the
+  wrong size (seen live: an 8 mm side became 7.03 mm). The calibration line is drawn the same way, so an
+  end can no longer snap to a hole's centre.
+- The first rectangle, circle or profile drawn in a sketch hides every part with the eye on the "Parts (n)"
+  heading, so presses for dimensions land on the sketch, not on a part's edge under it (seen live: a side
+  lying on a part's edge never opened its value box). `closeSketch` shows them again and reports
+  `partsShown`; a cancelled sketch gets them back from Onshape. Nothing is hidden when the user has hidden
+  a part already, so their view is left as it was.
+- `hideParts()` and `restoreParts()` do the same by hand. A hide is recorded as soon as the eye is pressed,
+  so a page slower than the wait still gets its parts back; parts left partly hidden are shown in two
+  presses (the eye reads "Hide all parts" until all are hidden).
+
 ## 0.34.0
 
 - `hole` takes `counterbore: { diameter, depth }` or `countersink: { diameter, angle }`. Every size is typed,

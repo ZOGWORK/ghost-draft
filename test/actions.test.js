@@ -1487,3 +1487,96 @@ describe('construction rollback (Loopy review)', () => {
     expect(s.construction.a).toBe(false);
   });
 });
+
+describe('parts hidden while sketching (0.35.0)', () => {
+  const row = (name, hidden) => '<div class="os-list-item' + (hidden ? ' ns-list-item-hidden' : '') + '"><div class="os-list-item-inner">' +
+    '<svg><use href="#svg-icon-part"></use></svg><div class="os-list-item-label"><span class="os-list-item-name">' + name +
+    '</span></div></div></div>';
+  function studio({ hidden = [], sketch = true } = {}) {
+    const { window, doc, gd } = setup(sketch ? '<div class="feature-dialog">Sketch 9 Sketch plane Right plane</div>' : '');
+    window.setTimeout = (fn) => fn();
+    // The fixture's own parts list, given two more parts.
+    const heading = doc.querySelector('.os-parts-heading-item');
+    heading.insertAdjacentHTML('afterend', ['Part 2', 'Part 3'].map((n) => row(n, hidden.includes(n))).join(''));
+    const partRows = () => Array.from(doc.querySelectorAll('.os-list-item')).filter((x) => gd.isPartRow(x));
+    const hiddenRows = () => partRows().filter((x) => x.classList.contains(SEL.hiddenRowClass)).length;
+    const eye = doc.querySelector(SEL.partsHeadingEye);
+    const retitle = () => eye.setAttribute('data-bs-original-title', hiddenRows() === partRows().length ? SEL.menu.showAllParts : SEL.menu.hideAllParts);
+    retitle();
+    const presses = [];
+    // Onshape-like: the heading's eye hides every part while any shows, and shows them all otherwise.
+    eye.addEventListener('click', () => {
+      const label = eye.getAttribute('data-bs-original-title');
+      presses.push(label);
+      for (const x of partRows()) x.classList.toggle(SEL.hiddenRowClass, label === SEL.menu.hideAllParts);
+      retitle();
+    });
+    return { doc, gd, presses, hiddenRows, partRows };
+  }
+
+  it('hides every part once for the open sketch and shows them again afterwards', async () => {
+    const { doc, gd, presses, hiddenRows, partRows } = studio();
+    expect(partRows()).toHaveLength(3);
+    expect(await gd.hideParts()).toBe(true);
+    expect(hiddenRows()).toBe(3);
+    // A second shape in the same sketch does not press again.
+    expect(await gd.hideParts()).toBe(true);
+    expect(presses).toEqual([SEL.menu.hideAllParts]);
+    doc.querySelector('.feature-dialog').remove();
+    expect(await gd.restoreParts()).toBe(true);
+    expect(hiddenRows()).toBe(0);
+    expect(presses).toEqual([SEL.menu.hideAllParts, SEL.menu.showAllParts]);
+    // Nothing is left to restore.
+    expect(await gd.restoreParts()).toBe(null);
+  });
+
+  it('tries again in a sketch reopened under the same name', async () => {
+    const { doc, gd, presses, hiddenRows } = studio({ hidden: ['Part 2'] });
+    // Part 2 was hidden by the user: the first try hides nothing.
+    expect(await gd.hideParts()).toBe(false);
+    // The sketch is cancelled, the user shows Part 2, and the same sketch is opened again.
+    const dialog = doc.querySelector('.feature-dialog');
+    dialog.remove();
+    expect(await gd.cancelSketch()).toBe(true);
+    doc.querySelectorAll('.' + SEL.hiddenRowClass).forEach((r) => r.classList.remove(SEL.hiddenRowClass));
+    doc.body.appendChild(dialog);
+    expect(await gd.hideParts()).toBe(true);
+    expect(hiddenRows()).toBe(3);
+    expect(presses).toEqual([SEL.menu.hideAllParts]);
+  });
+
+  it('shows the parts again after a hide that did not finish in time (Loopy review)', async () => {
+    const { doc, gd, presses, hiddenRows } = studio();
+    // A slow page: the first press hides only two of the three parts before the wait runs out.
+    let slow = true;
+    doc.querySelector(SEL.partsHeadingEye).addEventListener('click', (e) => {
+      if (!slow) return;
+      slow = false;
+      e.stopImmediatePropagation();
+      presses.push(SEL.menu.hideAllParts);
+      const rows = Array.from(doc.querySelectorAll('.os-list-item')).filter((x) => gd.isPartRow(x));
+      rows.slice(0, 2).forEach((r) => r.classList.add(SEL.hiddenRowClass));
+    }, { capture: true });
+    expect(await gd.hideParts()).toBe(false);
+    expect(hiddenRows()).toBe(2);
+    doc.querySelector('.feature-dialog').remove();
+    // Still recorded as hidden by Ghost Draft: restoring hides the rest, then shows them all.
+    expect(await gd.restoreParts()).toBe(true);
+    expect(hiddenRows()).toBe(0);
+    expect(presses).toEqual([SEL.menu.hideAllParts, SEL.menu.hideAllParts, SEL.menu.showAllParts]);
+  }, 20000);
+
+  it('leaves a view the user chose alone: no part is hidden when one was hidden already', async () => {
+    const { gd, presses, hiddenRows } = studio({ hidden: ['Part 2'] });
+    expect(await gd.hideParts()).toBe(false);
+    expect(presses).toEqual([]);
+    expect(hiddenRows()).toBe(1);
+    expect(await gd.restoreParts()).toBe(null);
+  });
+
+  it('only hides parts inside an open sketch', async () => {
+    const { gd, presses } = studio({ sketch: false });
+    expect(await gd.hideParts()).toBe(false);
+    expect(presses).toEqual([]);
+  });
+});
