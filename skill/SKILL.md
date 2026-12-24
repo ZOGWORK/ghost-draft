@@ -1,6 +1,6 @@
 ---
 name: ghost-draft
-description: Model parts in Onshape through the user's signed-in browser tab, without the Onshape API. Inject Ghost Draft, sketch with typed dimensions and constraints, extrude, surface extrude, thicken, revolve, loft, sweep, fillet, chamfer, hole, draft, pattern, shell, split, boolean and mirror, and trim overlapping shapes into one outline, dimension between points, lines and angles and edit existing dimensions, drive sketch sizes from variables, keep the feature tree within a budget, and check every step by reading the feature list and the part's volume.
+description: Model parts in Onshape through the user's signed-in browser tab, without the Onshape API. Inject Ghost Draft, sketch with typed dimensions and constraints, extrude, surface extrude, thicken, revolve, loft, sweep, fillet, chamfer, hole, draft, pattern, shell, split, boolean and mirror, and trim overlapping shapes into one outline, offset curves, dimension between points, lines and angles and edit existing dimensions, drive sketch sizes from variables, keep the feature tree within a budget, and check every step by reading the feature list and the part's volume.
 ---
 
 # Modelling in Onshape with Ghost Draft
@@ -155,6 +155,13 @@ await G.extrude({ sketch: 'Sketch 35', depth: 3, operation: 'New', regions: { vi
 ```
 
 Pick trim points away from centres and dimension text: a press near a circle's centre takes the centre point.
+
+Offset a circle or lines by a typed distance (a wall around a hole, a ring):
+
+```js
+await G.offset({ circle: { center: [-75, -15], diameter: 10 }, side: 'out', distance: 3 });  // Ø16 ring edge
+await G.offset({ lines: [[[0, 0], [20, 0]]], side: [5, -9], distance: 4 });                  // toward -v (not run live yet)
+```
 
 Sketch sizes can be variables too, so the sketch follows them and a resize adds no feature:
 
@@ -333,6 +340,7 @@ part count changed the way the operation should.
 | `chamfer({ edges, distance })` | Equal-distance chamfer; `edges` as for `fillet`. |
 | `variable({ name, value, type })` | `#name = value`. `type`: 'Length' (default, mm), 'Angle' (deg), 'Number'. Use as `'#name'` in any value. |
 | `setVariable({ name, value, type })` | New value for `#name` through Edit; ok when its row reads it and nothing fails to regenerate. |
+| `offset({ circle: { center, diameter }, side, distance })`, `offset({ lines, side, distance })` | Onshape's Offset in the open sketch: a circle `out` or `in`, or lines (segments `[[u, v], [u, v]]`, offset together) toward `side`, a point on that side of the first line. `distance` in mm or text. ok when a curve reads back where the offset belongs. Lines are not verified live yet. |
 | `trim({ at })` | In the open sketch: each `[u, v]` (mm) on a piece of curve to remove; Onshape trims it back to the nearest crossings. Checked before (a curve is there) and after (none is left). Returns `{ ok, trimmed: [{ at, ok, before, after }], state }`. |
 | `dimension({ kind, from, to, lines, center, size, angle, value })` | In the open sketch, mm in the plane: `horizontal` / `vertical` / `aligned` between points `from` and `to`; `parallel` / `angle` between `lines` (two segments `[[u, v], [u, v]]`); `diameter` / `radius` of the circle or arc at `center` with radius `size` now (pressed at `angle` degrees, else the diagonals then the axes). Typed only when Onshape measures what the picks describe (3 %); a mismatch or an over-defined sketch is undone. Returns `{ ok, measured, expected, label, state }`. |
 | `editDimension({ sketch, view, label, value, from })` | Change a dimension of an existing sketch with no new feature: `view` is its plane's named view, `label` the text's position in mm (`dimension()`'s `label`), `from` the value it must show now. Cancelled, with nothing changed, on any mismatch. |

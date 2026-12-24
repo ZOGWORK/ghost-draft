@@ -2,6 +2,17 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.39.0
+
+- `offset({ circle: { center, diameter }, side: 'out' | 'in', distance })` and `offset({ lines, side, distance })`
+  offset sketch curves with Onshape's Offset tool. The curves are pressed, then the pointer rests on the
+  chosen side. The preview curve is pressed away from its distance label, which sits on the pointer's ray,
+  and the distance is typed in the box Onshape opens. Afterwards a curve must be where the offset belongs
+  (read live: a Ø10 circle offset 3 mm out read `Diameter:16.000mm`). Lines are offset together toward
+  `side`, a point on that side of the first line.
+- The offset's box can take seconds to open on a busy machine, so the wait is longer, and Enter is pressed
+  once if it has not opened.
+
 ## 0.38.0
 
 - `trim({ at: [[u, v], ...] })` trims the open sketch with Onshape's Trim tool. Each point, in the plane's mm,
