@@ -2,6 +2,22 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.36.0
+
+- Sketch sizes from variables. `rectangle`, `circle` and `shapes` take a length variable for a width,
+  height or diameter: `{ circle: { diameter: '#hole_d', center: [0, 0] } }`. Ghost Draft reads the
+  variable's value from its row to draw and check the shape, and types `#hole_d` into the dimension, so
+  the sketch follows the variable: `setVariable` then resizes every shape driven by it with no new
+  feature. Circles are made Equal only when they are typed the same way (the same number or the same
+  variable). A size that starts with # but is an expression, or names no length variable, is refused
+  before anything is drawn; `cornerRadius` with a variable is refused for now.
+- A feature budget: `budget(30)` allows 30 more features from now, counted on the Features (n) heading.
+  Every action that makes a feature (sketch, plane, variable, any feature) is refused with
+  `overBudget: true` once the budget is used, before it touches the page; reading and measuring are never
+  held back. `budget()` reads what is left and `budget(null)` removes it. A simple part should not need a
+  tree of hundreds: combine shapes into one sketch, edges into one fillet, repeats into a pattern, sizes
+  into variables.
+
 ## 0.35.0
 
 - Sketches in crowded Part Studios. Rectangles and circles are drawn with Shift held, which turns off

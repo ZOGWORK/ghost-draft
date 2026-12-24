@@ -208,6 +208,8 @@ var GD_SELECTORS = {
   holeFeatureType: 'hole',
   variableFeatureType: 'assign-variable',
   variableNamePattern: /^[A-Za-z_][A-Za-z0-9_]*$/,
+  // A size given as a variable reference: '#width'
+  variableRefPattern: /^#([A-Za-z_][A-Za-z0-9_]*)$/,
   entryPlaneSuffixPattern: / plane$/,
 
   // Field labels in feature dialogs, exactly as shown (seen 1.224.1000707)

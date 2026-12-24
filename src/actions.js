@@ -1218,9 +1218,9 @@ function createActions(doc, win, SEL, reader) {
    * anchor: 'origin' then makes the bottom-left corner coincident with the Origin; with the two
    * dimensions that leaves the sketch fully defined (state 'defined', checked into ok).
    */
-  async function drawRectangle({ width, height, at = [-300, 150], size = [180, 90], anchor, center }) {
+  async function drawRectangle({ width, height, at = [-300, 150], size = [180, 90], anchor, center, typed = {} }) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
-    if (center) return placedRectangle({ width, height, center });
+    if (center) return placedRectangle({ width, height, center, typed });
     const vp = viewport();
     await hidePartsForSketch();
     const [ax, ay] = at;
@@ -1241,7 +1241,7 @@ function createActions(doc, win, SEL, reader) {
     let w = null;
     let scale = null;
     if (width !== undefined) {
-      w = await dimension(vp, [wx, ay], [[wx, ay + 60], [wx, ay + 35], [wx, ay - size[1] - 60]], withUnits(width));
+      w = await dimension(vp, [wx, ay], [[wx, ay + 60], [wx, ay + 35], [wx, ay - size[1] - 60]], typed.width || withUnits(width));
       if (w.ok) scale = pxPerMm(size[0], w.measured);
       dims.push(w);
     }
@@ -1263,7 +1263,7 @@ function createActions(doc, win, SEL, reader) {
       // corner's snap radius: aim at its middle instead.
       for (const at of tries) {
         const [ex, ey] = at === scaled ? scaled([ax, cy]) : at([ax, hy]);
-        h = await dimension(vp, [ex, ey], [[ex - 70, ey], [ex - 40, ey], [ex + size[0] * k + 70, ey]], withUnits(height));
+        h = await dimension(vp, [ex, ey], [[ex - 70, ey], [ex - 40, ey], [ex + size[0] * k + 70, ey]], typed.height || withUnits(height));
         if (h.ok) break;
       }
       dims.push(h);
@@ -1297,7 +1297,7 @@ function createActions(doc, win, SEL, reader) {
     const out = (radiusPx + 40) * Math.SQRT1_2;
     let d = null;
     for (const [sx, sy] of [[1, -1], [-1, -1], [-1, 1], [1, 1]]) {
-      d = await dimension(vp, [x + sx * k, y + sy * k], [x + sx * out, y + sy * out], withUnits(diameter));
+      d = await dimension(vp, [x + sx * k, y + sy * k], [x + sx * out, y + sy * out], typeof diameter === 'string' ? diameter : withUnits(diameter));
       if (d.ok) break;
     }
     return d;
@@ -1308,9 +1308,9 @@ function createActions(doc, win, SEL, reader) {
    * size the circle by a constraint such as Equal or Tangent instead). anchor: 'origin' makes the centre
    * coincident with the Origin (applied last).
    */
-  async function drawCircle({ diameter, at = [0, 0], radiusPx = 60, anchor, center }) {
+  async function drawCircle({ diameter, at = [0, 0], radiusPx = 60, anchor, center, typed = {} }) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
-    if (center) return placedCircle({ diameter, center });
+    if (center) return placedCircle({ diameter, center, typed });
     const vp = viewport();
     await hidePartsForSketch();
     const [x, y] = at;
@@ -1324,7 +1324,7 @@ function createActions(doc, win, SEL, reader) {
     key('Escape');
     await sleep(300);
     const dims = [];
-    if (diameter !== undefined) dims.push(await circleDiameter(vp, x, y, radiusPx, diameter));
+    if (diameter !== undefined) dims.push(await circleDiameter(vp, x, y, radiusPx, typed.diameter || diameter));
     key('Escape');
     await sleep(300);
     const anchored = anchor === 'origin' ? await constrain('Coincident', [[x, y], SEL.origin]) : null;
@@ -1355,7 +1355,7 @@ function createActions(doc, win, SEL, reader) {
    * height plus one horizontal and one vertical dimension from the Origin. It is drawn where it belongs
    * at the measured view scale, so typing the sizes barely moves it, and its corner is read back.
    */
-  async function placedRectangle({ width, height, center }, measured) {
+  async function placedRectangle({ width, height, center, typed = {} }, measured) {
     if (!finiteMm(width, height, ...[].concat(center)) || center.length !== 2 || !(width > 0 && height > 0)) {
       return { ok: false, reason: 'center needs [u, v] and numeric width and height in mm' };
     }
@@ -1370,7 +1370,7 @@ function createActions(doc, win, SEL, reader) {
     const size = [Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])];
     if (Math.min(...size) < 24) return { ok: false, reason: 'Too small on screen to pick: zoom in', frame };
     if (!onCanvas(frame, [a, b, frame.origin])) return { ok: false, reason: 'Shape or Origin off screen: zoom out', frame };
-    const drawn = await drawRectangle({ width, height, at, size });
+    const drawn = await drawRectangle({ width, height, at, size, typed });
     if (!drawn.ok) return Object.assign(drawn, { frame });
     // The edge nearer the Origin across, and the one nearer it up and down, picked 30% along their length.
     const eu = Math.abs(lo[0]) <= Math.abs(hi[0]) ? lo[0] : hi[0];
@@ -1400,7 +1400,7 @@ function createActions(doc, win, SEL, reader) {
    * gets an Equal constraint to it instead of its own diameter, as a CAD user would (one size to edit
    * for a row of holes); if Equal does not take, the diameter is typed after all.
    */
-  async function placedCircle({ diameter, center, equalTo }, measured) {
+  async function placedCircle({ diameter, center, equalTo, typed = {} }, measured) {
     if (!finiteMm(diameter, ...[].concat(center)) || center.length !== 2 || !(diameter > 0)) {
       return { ok: false, reason: 'center needs [u, v] and a numeric diameter in mm' };
     }
@@ -1430,9 +1430,9 @@ function createActions(doc, win, SEL, reader) {
         await sleep(900);
         equal = Object.assign(equal, { ok: false, undone: true, read: got });
       }
-      if (!equal.ok) drawn.dimensions = [await circleDiameter(vp, c[0], c[1], radiusPx, diameter)];
+      if (!equal.ok) drawn.dimensions = [await circleDiameter(vp, c[0], c[1], radiusPx, typed.diameter || diameter)];
     } else {
-      drawn = await drawCircle({ diameter, at: c, radiusPx });
+      drawn = await drawCircle({ diameter, at: c, radiusPx, typed });
       if (!drawn.ok) return Object.assign(drawn, { frame });
     }
     const placed = [];
@@ -1583,8 +1583,62 @@ function createActions(doc, win, SEL, reader) {
     return ok;
   }
 
-  const rectangle = (options) => iconsHidden(() => drawRectangle(options));
-  const circle = (options) => iconsHidden(() => drawCircle(options));
+  /**
+   * The value in mm of the length variable #name, read from its row in the feature list ("#w = 12 mm";
+   * an expression shows worked out). null when there is no such row or it is not a length. The list is
+   * virtualized, so the row is revealed, not only looked for among the rows in the page.
+   */
+  async function variableMm(name) {
+    const prefix = '#' + name + ' =';
+    const test = Object.assign((text) => text.indexOf(prefix) === 0, { label: '"' + prefix + ' …"' });
+    let text;
+    try {
+      const row = await revealRow(test);
+      text = reader.text((row.closest(SEL.listItem) || row).querySelector(SEL.listItemName) || row);
+    } catch {
+      return null;
+    }
+    let q = null;
+    try {
+      q = scalar(text.slice(text.indexOf('=') + 1));
+    } catch {
+      q = null;
+    }
+    return q && q.kind === 'length' ? q.amount : null;
+  }
+
+  /**
+   * Sizes given as a variable ('#w') are drawn at the variable's value and typed as the variable, so the
+   * dimension follows it: a later setVariable resizes the shape without a new feature. Returns { options }
+   * with those sizes as numbers of mm and the text to type in options.typed, or { problem }.
+   */
+  async function resolveSizes(options, keys) {
+    if (!options || typeof options !== 'object') return { options };
+    const out = Object.assign({}, options);
+    const typed = {};
+    for (const k of keys) {
+      const v = options[k];
+      // Only a size starting with # is a variable; anything else is left for the shape's own checks.
+      if (typeof v !== 'string' || v.trim()[0] !== '#') continue;
+      const m = SEL.variableRefPattern.exec(v.trim());
+      if (!m) return { problem: k + ' takes one length variable such as "#width", not an expression' };
+      const mm = await variableMm(m[1]);
+      if (!(mm > 0)) return { problem: 'No length variable #' + m[1] + ' with a positive value was found in the feature list' };
+      out[k] = mm;
+      typed[k] = '#' + m[1];
+    }
+    if (Object.keys(typed).length) out.typed = typed;
+    else delete out.typed;
+    return { options: out };
+  }
+
+  async function withSizes(options, keys, run) {
+    const r = await resolveSizes(options, keys);
+    return r.problem ? { ok: false, reason: r.problem } : run(r.options);
+  }
+
+  const rectangle = (options) => withSizes(options, ['width', 'height'], (o) => iconsHidden(() => drawRectangle(o)));
+  const circle = (options) => withSizes(options, ['diameter'], (o) => iconsHidden(() => drawCircle(o)));
 
   /** Line between two canvas points, with an optional typed length. */
   async function line({ from, to, length }) {
@@ -2687,9 +2741,12 @@ function createActions(doc, win, SEL, reader) {
         r = await patternShapes(frame, [].concat(options.of).map((k) => list[k]), options, avoid);
       }
       if (kind === 'circle') {
-        const twin = circles.find((c) => c.diameter === options.diameter);
-        r = await placedCircle({ diameter: options.diameter, center: options.center, equalTo: twin && twin.center }, frame);
-        if (r.ok && !twin) circles.push({ diameter: options.diameter, center: options.center });
+        // Equal ties two holes together, so only circles typed the same way (the same number, or the same
+        // variable) are paired: a 12 mm hole is not made equal to one driven by #w = 12 mm.
+        const text = options.typed && options.typed.diameter;
+        const twin = circles.find((c) => c.diameter === options.diameter && c.text === text);
+        r = await placedCircle({ diameter: options.diameter, center: options.center, equalTo: twin && twin.center, typed: options.typed }, frame);
+        if (r.ok && !twin) circles.push({ diameter: options.diameter, center: options.center, text });
       }
       // Drawn and placed first, then turned to construction: its dimensions and constraints stay.
       let construction;
@@ -2713,7 +2770,26 @@ function createActions(doc, win, SEL, reader) {
     };
   }
 
-  const shapes = (list) => iconsHidden(() => drawShapes(list));
+  const shapes = async (list) => {
+    if (!Array.isArray(list)) return iconsHidden(() => drawShapes(list));
+    const resolved = [];
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      const kind = item && typeof item === 'object' ? Object.keys(item)[0] : null;
+      const keys = kind === 'rectangle' ? ['width', 'height'] : kind === 'circle' ? ['diameter'] : [];
+      if (!keys.length || !item[kind] || typeof item[kind] !== 'object') {
+        resolved.push(item);
+        continue;
+      }
+      const r = await resolveSizes(item[kind], keys);
+      if (r.problem) return { ok: false, reason: 'Shape ' + i + ': ' + r.problem };
+      if (r.options.typed && r.options.cornerRadius !== undefined) {
+        return { ok: false, reason: 'Shape ' + i + ': variables are not supported with cornerRadius yet' };
+      }
+      resolved.push(Object.assign({}, item, { [kind]: r.options }));
+    }
+    return iconsHidden(() => drawShapes(resolved));
+  };
 
   /**
    * Accept the open sketch and check its row: it must be there without an error. Works for a sketch
@@ -4386,6 +4462,53 @@ function createActions(doc, win, SEL, reader) {
     return false;
   }
 
+  /**
+   * A cap on how many features one build may add, so a simple part is not left with a tree of hundreds:
+   * budget(30) allows 30 more features from now, counted on the Features (n) heading. Every action that
+   * makes a feature (a sketch, a plane, a variable, any feature) is refused once the cap is reached, before
+   * it touches the page. budget(null) removes the cap; budget() reads it. Features deleted by hand free
+   * their place again.
+   */
+  let featureBudget = null;
+  function budget(max) {
+    if (max === null) {
+      featureBudget = null;
+      return { ok: true, max: null };
+    }
+    if (max !== undefined) {
+      if (!(Number.isInteger(max) && max >= 1)) return { ok: false, reason: 'budget takes a whole number of features of at least 1, or null' };
+      const start = reader.featureCount();
+      if (!Number.isInteger(start)) return { ok: false, reason: 'The Features (n) heading could not be read' };
+      featureBudget = { max, start };
+    }
+    if (!featureBudget) return { ok: true, max: null };
+    const now = reader.featureCount();
+    const used = Number.isInteger(now) ? now - featureBudget.start : null;
+    return { ok: true, max: featureBudget.max, start: featureBudget.start, used, left: used === null ? null : featureBudget.max - used };
+  }
+
+  function overBudget() {
+    if (!featureBudget) return null;
+    const now = reader.featureCount();
+    if (!Number.isInteger(now)) return 'The Features (n) heading could not be read, so the feature budget cannot be checked';
+    const used = now - featureBudget.start;
+    if (used >= featureBudget.max) {
+      return 'Feature budget reached: ' + used + ' of ' + featureBudget.max + ' features added. Combine steps (one sketch with ' +
+        'several shapes, one feature with several edges, patterns, variables) or raise it with budget(n)';
+    }
+    return null;
+  }
+
+  // The actions that add a feature to the tree, checked against the budget.
+  function adding(action, guardDialog = false) {
+    const run = standalone(action, guardDialog);
+    return async (...args) => {
+      const problem = overBudget();
+      if (problem) return { ok: false, reason: problem, overBudget: true, cancelled: false };
+      return run(...args);
+    };
+  }
+
   function standalone(action, guardDialog = false) {
     return reserve(action, guardDialog ? guarded(action) : action, false);
   }
@@ -4457,24 +4580,24 @@ function createActions(doc, win, SEL, reader) {
     // Building blocks for features without their own action (see skill/SKILL.md, "Any other feature")
     press, key, setField, waitFor, sleep, clearSelection,
     tool, activate, rowLabel, revealRow, openDialog, dialogParam, pickInto, setNumber, chooseOption, confirmDialog,
-    actionInProgress, sessionTimedOut, createPartStudio: standalone(createPartStudio), renameTab: standalone(renameTab),
-    newSketch: standalone(newSketch), sketchOnFace: standalone(sketchOnFace), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
+    actionInProgress, sessionTimedOut, budget, createPartStudio: standalone(createPartStudio), renameTab: standalone(renameTab),
+    newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
     arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
-    extrude: standalone(extrude, true), revolve: standalone(revolve, true), mirror: standalone(mirror, true),
-    split: standalone(split, true), boolean: standalone(boolean, true), fillet: standalone(fillet, true), chamfer: standalone(chamfer, true),
-    linearPattern: standalone(linearPattern, true), circularPattern: standalone(circularPattern, true),
-    draft: standalone(draft, true), hole: standalone(hole, true),
-    loft: standalone(loft, true), sweep: standalone(sweep, true),
-    surfaceExtrude: standalone(surfaceExtrude, true), thicken: standalone(thicken, true), revealGroup, isPartRow,
-    variable: standalone(variable, true), setVariable: standalone(setVariable, true),
-    shell: standalone(shell, true), renameFeature: standalone(renameFeature), mateConnector: standalone(mateConnector),
-    offsetPlane: standalone(offsetPlane, true),
+    extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
+    split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),
+    linearPattern: adding(linearPattern, true), circularPattern: adding(circularPattern, true),
+    draft: adding(draft, true), hole: adding(hole, true),
+    loft: adding(loft, true), sweep: adding(sweep, true),
+    surfaceExtrude: adding(surfaceExtrude, true), thicken: adding(thicken, true), revealGroup, isPartRow,
+    variable: adding(variable, true), setVariable: standalone(setVariable, true),
+    shell: adding(shell, true), renameFeature: standalone(renameFeature), mateConnector: adding(mateConnector),
+    offsetPlane: adding(offsetPlane, true),
     massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection,
     // Any feature or sketch tool
-    describeDialog, inspectDialog, fill, feature: standalone(feature), editFeature: standalone(editFeature),
+    describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(draw), dimensionAt: inDialog(dimensionAt),
     hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };
