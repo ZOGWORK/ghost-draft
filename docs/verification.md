@@ -37,8 +37,8 @@ With 0.36.0:
 | `setVariable({ name: 'gd_s', value: 14 })` | `#gd_s = 14 mm`, Features 78 before and after | Part 27 560 mm³ (14·8·5), Part 28 769.6902 mm³ (π·7²·5); Part 29 gone (below) |
 | `setVariable({ name: 'gd_s', value: 10 })` | `ok: true`, Features 78 | 400, 392.69908, 392.69908 mm³ again |
 
-Three shapes and a resize took four features (a variable, two sketches, two extrudes, less the resize,
-which added none).
+Three shapes and a resize took five features (a variable, two sketches and two extrudes: Features 73 to
+78); the resize itself added none.
 
 Open from this run: `Extrude 22` reported `ok: false` although it made two parts without an error, and the
 same call on `Sketch 31` reported `ok: true`; the cause was not isolated. At 14 mm Part 29 left the parts
