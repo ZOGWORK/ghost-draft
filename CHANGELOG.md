@@ -2,6 +2,14 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.36.1
+
+- Every feature action that reports `ok: false` after its feature was made now says why in `reason`: the
+  Features count rose by other than one, the new feature is not the expected kind, it has an error or a
+  warning, a dialog stayed open, or the part count did not change as the operation should. A dialog still
+  closing when the result is read is given 2 s first. (Seen live in 0.36.0: an extrude made two parts
+  without an error and reported `ok: false` with no reason.)
+
 ## 0.36.0
 
 - Sketch sizes from variables. `rectangle`, `circle` and `shapes` take a length variable for a width,

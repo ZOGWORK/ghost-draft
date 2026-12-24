@@ -16,6 +16,20 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Failure reasons for feature actions (0.36.1)
+
+Run live 2026-12-24 in the "Ghost Draft 2" Part Studio, same page and build as 0.36.0. The 0.36.0 run that
+reported `ok: false` for `Extrude 22` was repeated in its shape: a sketch closed with its parts shown again,
+then an extrude straight after. `Sketch 32` (Ø`#gd_s` at [−5, 40] on Top) and `extrude({ depth: 4,
+operation: 'New' })` gave `ok: true`, `Extrude 24`, parts 29 → 30, Part 30 314.15927 mm³ (π·5²·4). The false
+failure did not come back, so its cause is still not known; a repeat now reports which check failed.
+
+Just after re-injecting, the first `newSketch('Top')` returned `ok: false` once and the next call opened the
+sketch; nothing was left in the tree (Features 78 after cancelling).
+
+Feature tree after: `… Sketch 31, Extrude 23, Sketch 32, Extrude 24` (Features 80); parts `Part 1 … Part 30`.
+Nothing was deleted.
+
 ## Sketch sizes from variables and the feature budget (0.36.0)
 
 Run live 2026-12-23 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1571 × 795), Onshape build

@@ -439,7 +439,8 @@ it('does not report success when a New revolve commits without an extra part', a
   const { api, log, window } = revolvePage('no new part');
   try {
     const result = await api.revolve(revolveInput);
-    expect(result).toMatchObject({ ok: false, made: ['Revolve 1'], partsBefore: 1, partsAfter: 1 });
+    expect(result).toMatchObject({ ok: false, made: ['Revolve 1'], partsBefore: 1, partsAfter: 1,
+      reason: 'The part count went from 1 to 1, not as this operation should' });
     expect(log.confirms).toEqual(['Revolve']);
   } finally {
     window.close();
