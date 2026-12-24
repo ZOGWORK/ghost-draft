@@ -2,6 +2,12 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.40.1
+
+- `dimension()` now really removes a dimension whose value over-defines the sketch. Placing a dimension and
+  typing its value are two undo steps in Onshape. It used to undo once, which took back only the value and
+  left the dimension at its measured value; now it undoes both.
+
 ## 0.40.0
 
 - `slot({ from, to, width })` draws a straight slot, fully defined, with Onshape's Slot tool. `from` and `to`
