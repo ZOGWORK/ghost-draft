@@ -210,6 +210,8 @@ var GD_SELECTORS = {
   variableNamePattern: /^[A-Za-z_][A-Za-z0-9_]*$/,
   // A size given as a variable reference: '#width'
   variableRefPattern: /^#([A-Za-z_][A-Za-z0-9_]*)$/,
+  // dimension() kinds: between two points, two parallel lines, two lines at an angle, or a circle's or arc's size
+  dimensionKinds: ['horizontal', 'vertical', 'aligned', 'parallel', 'angle', 'diameter', 'radius'],
   entryPlaneSuffixPattern: / plane$/,
 
   // Field labels in feature dialogs, exactly as shown (seen 1.224.1000707)

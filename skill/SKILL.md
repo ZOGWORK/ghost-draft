@@ -1,6 +1,6 @@
 ---
 name: ghost-draft
-description: Model parts in Onshape through the user's signed-in browser tab, without the Onshape API. Inject Ghost Draft, sketch with typed dimensions and constraints, extrude, surface extrude, thicken, revolve, loft, sweep, fillet, chamfer, hole, draft, pattern, shell, split, boolean and mirror, and drive sketch sizes from variables, keep the feature tree within a budget, and check every step by reading the feature list and the part's volume.
+description: Model parts in Onshape through the user's signed-in browser tab, without the Onshape API. Inject Ghost Draft, sketch with typed dimensions and constraints, extrude, surface extrude, thicken, revolve, loft, sweep, fillet, chamfer, hole, draft, pattern, shell, split, boolean and mirror, and dimension between points, lines and angles and edit existing dimensions, drive sketch sizes from variables, keep the feature tree within a budget, and check every step by reading the feature list and the part's volume.
 ---
 
 # Modelling in Onshape with Ghost Draft
@@ -128,6 +128,22 @@ await G.variable({ name: 'plate_t', value: 6 });                       // #plate
 await G.extrude({ sketch: 'Sketch 24', depth: '#plate_t', operation: 'New' });
 await G.setVariable({ name: 'plate_t', value: 8 });                    // the extrude follows: 6 -> 8 mm
 ```
+
+Dimension between entities with points in the plane's mm. Ghost Draft checks what Onshape measures before
+it types, and keeps the label's position so the value can be changed later without a new feature:
+
+```js
+await G.dimension({ kind: 'horizontal', from: [10, -35], to: [24, -26], value: 15 });  // corner to circle centre
+await G.dimension({ kind: 'vertical', from: [10, -35], to: [25, -26], value: 10 });    // new positions: geometry moved
+await G.dimension({ kind: 'diameter', center: [25, -25], size: 4, value: 8 });          // -> { label: [38.1, -25] }
+await G.dimension({ kind: 'angle', lines: [[[-70, -30], [-45, -30]], [[-72, -34], [-50, -46]]], value: 30 });
+await G.dimension({ kind: 'parallel', lines: [[[-70, -10], [-45, -10]], [[-70, -18], [-45, -18]]], value: 10 });
+await G.closeSketch();
+await G.editDimension({ sketch: 'Sketch 34', view: 'Top', label: [38.1, -25], value: 10, from: 8 });
+```
+
+Geometry that is not fully defined moves when a value is typed: give each later dimension the positions the
+shapes have now. `aligned` is the true distance between two points that are neither level nor upright.
 
 Sketch sizes can be variables too, so the sketch follows them and a resize adds no feature:
 
@@ -306,6 +322,8 @@ part count changed the way the operation should.
 | `chamfer({ edges, distance })` | Equal-distance chamfer; `edges` as for `fillet`. |
 | `variable({ name, value, type })` | `#name = value`. `type`: 'Length' (default, mm), 'Angle' (deg), 'Number'. Use as `'#name'` in any value. |
 | `setVariable({ name, value, type })` | New value for `#name` through Edit; ok when its row reads it and nothing fails to regenerate. |
+| `dimension({ kind, from, to, lines, center, size, angle, value })` | In the open sketch, mm in the plane: `horizontal` / `vertical` / `aligned` between points `from` and `to`; `parallel` / `angle` between `lines` (two segments `[[u, v], [u, v]]`); `diameter` / `radius` of the circle or arc at `center` with radius `size` now (pressed at `angle` degrees, else the diagonals then the axes). Typed only when Onshape measures what the picks describe (3 %); a mismatch or an over-defined sketch is undone. Returns `{ ok, measured, expected, label, state }`. |
+| `editDimension({ sketch, view, label, value, from })` | Change a dimension of an existing sketch with no new feature: `view` is its plane's named view, `label` the text's position in mm (`dimension()`'s `label`), `from` the value it must show now. Cancelled, with nothing changed, on any mismatch. |
 | `budget(max)` | Cap the features one build may add: `budget(30)`; feature actions past it return `overBudget: true` untouched. `budget()` reads `{ max, used, left }`; `budget(null)` removes it. |
 | `surfaceExtrude({ sketch, depth })` | Open surface from a sketch's curves, Blind; `surfacesAfter` must be one more. |
 | `thicken({ surfaces, thickness, opposite })` | Surfaces (rows of the Surfaces group) into one new part, one way by `thickness`. |

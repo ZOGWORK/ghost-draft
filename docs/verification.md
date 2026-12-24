@@ -16,6 +16,38 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Dimensions between entities and editing them (0.37.0)
+
+Run live 2026-12-24 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1571 × 795), Onshape build
+1.225.1002124, on the Top plane (3.6 to 3.9 px/mm as the Top view refitted to new parts).
+
+Read by hand first (throwaway `Sketch 33`, kept, under-defined): two lines picked with the Dimension tool give
+an angle (31.14 deg measured for lines drawn at 30.96 deg), two points with the label below give the
+horizontal distance, two parallel lines give their distance; reopening a sketch through its named view gives
+the same camera while the model is unchanged, and a double press on a dimension's text opens its value box.
+
+| Run | Result | Volume of Part 31 |
+| --- | --- | --- |
+| `Sketch 34`: 40 × 20 rectangle at [30, −25] (`shapes`), a loose Ø8 circle, `dimension({ kind: 'horizontal', from: [10, −35], to: [24, −26], value: 15 })`, `vertical` (to [25, −26], 10), `diameter` (center [25, −25], size 4, 8) | each `ok: true`, measured 13.90 mm, 9.12 mm, 8.31 mm against 14, 9 and 8.3; the diameter's label landed at 0 degrees after the diagonals sat on the rectangle's edges; sketch `defined` | |
+| `extrude` 4 mm New (`Extrude 25`) | `ok: true`, parts 30 → 31 | 2998.93844 mm³ (expected 3200 − 64π = 2998.93807) |
+| `editDimension({ sketch: 'Sketch 34', view: 'Top', label: [38.11, −25], value: 10, from: 8 })` | `ok: true`, old `8 mm`, Features 83 before and after | 2885.84111 mm³ (3200 − 100π = 2885.84073); the change, 113.09733, is 36π = 113.09734 |
+| `editDimension` on `Sketch 33`'s angle with `from: 40` | refused: "The dimension there reads 35 deg, not 40: nothing was changed", edit cancelled | |
+| the same with `from: '35 deg'`, value 45 | `ok: true`, `35 deg` → `45 deg` | |
+| throwaway sketches (cancelled): `parallel` 8 → 10, `angle` 28.61 → 30 deg, `aligned` 18.03 → 20 mm | `ok: true`, measured 7.79 mm, 28.71 deg, 18.01 mm | |
+
+Both volumes of Part 31 sit 0.0004 mm³ (1.2 × 10⁻⁷) above the formula while their difference is exact, so the
+offset belongs to the plate, not to the dimensions tested; it was not traced further.
+
+Found on the way and fixed before the runs above: on the 24 × 14 rectangle tried first, the constraint icons
+covered the corners and no value box opened (icons are now hidden); a label placed below the box of an
+`aligned` pair made Onshape measure across (15.06 mm for 18.03 mm; caught by the check and undone; the label
+now stays inside the box); one view measurement failed with a calibration end on a drawn line (now retried
+at the next spot); and the camera zoomed once between drawing test lines and dimensioning them, so those
+picks missed; that throwaway sketch was cancelled.
+
+Feature tree after: `… Sketch 32, Extrude 24, Sketch 33, Sketch 34, Extrude 25` (Features 83); parts `Part 1
+… Part 31`. Nothing was deleted.
+
 ## Failure reasons for feature actions (0.36.1)
 
 Run live 2026-12-24 in the "Ghost Draft 2" Part Studio, same page and build as 0.36.0. The 0.36.0 run that
