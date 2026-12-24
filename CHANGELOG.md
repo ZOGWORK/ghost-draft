@@ -2,6 +2,17 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.41.0
+
+- `polygon({ center, sides, diameter })` draws a regular polygon, fully defined, with Onshape's Inscribed
+  polygon. `diameter` is the circle that touches the middle of every edge: across flats for an even number
+  of sides. One edge lies flat along the bottom. Read live first: the tool's second press marks the middle
+  of an edge, at that distance from the centre, and its construction circle sits inside. Typed digits
+  set the number of sides. The centre is placed from the planes, the bottom edge's two corners are made
+  Horizontal (pressed on the corners, away from the circle), and the centre's height above the bottom-right
+  corner is typed as `diameter / 2`. Afterwards the centre and that corner must read back exactly and the
+  sketch must be fully defined.
+
 ## 0.40.1
 
 - `dimension()` now really removes a dimension whose value over-defines the sketch. Placing a dimension and

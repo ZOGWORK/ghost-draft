@@ -1202,6 +1202,20 @@ describe('dimensions between entities (0.37.0)', () => {
   });
 });
 
+describe('polygon (0.41.0)', () => {
+  it('refuses a polygon it cannot draw before touching the page', async () => {
+    const { gd } = setup();
+    expect((await gd.polygon({ center: [0, 0], sides: 6, diameter: 10 })).reason).toMatch(/Open a sketch first/);
+    const open = setup('<div class="feature-dialog">Sketch 9 Sketch plane Top plane</div>').gd;
+    expect((await open.polygon({ sides: 6, diameter: 10 })).reason).toMatch(/center needs/);
+    expect((await open.polygon({ center: [0, 0], sides: 2, diameter: 10 })).reason).toMatch(/sides must be a whole number from 3 to 99/);
+    expect((await open.polygon({ center: [0, 0], sides: 6.5, diameter: 10 })).reason).toMatch(/sides must be/);
+    expect((await open.polygon({ center: [0, 0], sides: 100, diameter: 10 })).reason).toMatch(/sides must be/);
+    expect((await open.polygon({ center: [0, 0], sides: 6, diameter: 0 })).reason).toMatch(/diameter must be a positive/);
+    expect((await open.polygon({ center: [0, 0], sides: 6, diameter: '#d' })).reason).toMatch(/diameter must be a positive/);
+  });
+});
+
 describe('slot (0.40.0)', () => {
   it('refuses a slot it cannot draw before touching the page', async () => {
     const { gd } = setup();

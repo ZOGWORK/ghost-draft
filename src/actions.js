@@ -4689,6 +4689,84 @@ function createActions(doc, win, SEL, reader) {
         : !placedEnds.every((e) => e.ok) ? 'The slot\'s ends are not where they should be' : 'The sketch is ' + state };
   }
 
+  // ---------- polygon (0.41.0) ----------
+
+  /**
+   * A regular polygon of `sides` (3 to 99) round a circle of `diameter` mm that touches the middle of every
+   * edge (across flats for an even number of sides), centred at `center` ([u, v] mm) with one edge flat
+   * along the bottom (-v), fully defined. Drawn with Onshape's Inscribed polygon, whose second press marks
+   * the middle of an edge (read live 2026-12-24 with 5, 6 and 12 sides: the construction circle sits inside,
+   * touching each edge's middle, where a point is), so it is pressed diameter / 2 straight below the centre.
+   * Then the centre is placed from the planes, the bottom edge's two corners made Horizontal (pressed on the
+   * corners: an edge's middle has the circle and a point on it) and the centre's height above the
+   * bottom-right corner typed as diameter / 2. Checked: the centre and that corner read back exactly and the
+   * sketch is fully defined. Adds 3 dimensions and a constraint. A failure after drawing returns
+   * sketchModified: true and leaves what was drawn (cancelSketch() to start over).
+   * Returns { ok, placed, horizontal, size, centre, corner, state }.
+   */
+  async function polygonSketch({ center, sides, diameter } = {}) {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    if (!isUV(center)) return { ok: false, reason: 'center needs [u, v] in mm' };
+    if (!(Number.isInteger(sides) && sides >= 3 && sides <= 99)) return { ok: false, reason: 'sides must be a whole number from 3 to 99' };
+    if (!(finiteMm(diameter) && diameter > 0)) return { ok: false, reason: 'diameter must be a positive number of mm (the circle touching every edge)' };
+    const frame = await openSketchView();
+    if (!frame.ok) return frame;
+    const a = diameter / 2;
+    const halfEdge = a * Math.tan(Math.PI / sides);
+    const reach = a / Math.cos(Math.PI / sides);
+    const corner = [center[0] + halfEdge, center[1] - a];
+    const otherCorner = [center[0] - halfEdge, center[1] - a];
+    if (!onCanvas(frame, [toPx(frame, [center[0] - reach, center[1] - reach]), toPx(frame, [center[0] + reach, center[1] + reach]), frame.origin])) {
+      return { ok: false, reason: 'The polygon or the Origin would be off screen: zoom out' };
+    }
+    // Corners closer than this on screen would be pressed as one.
+    if (2 * halfEdge * frame.pxPerMm < 12) return { ok: false, reason: 'Too small on screen to pick: zoom in' };
+    await hidePartsForSketch();
+    const vp = viewport();
+    const c = toPx(frame, center);
+    const m = toPx(frame, [center[0], center[1] - a]);
+    await activate(SEL.sketchTools.polygon);
+    await sleep(300);
+    await unsnapped(async () => {
+      await pressCanvas(vp, c[0], c[1]);
+      for (let i = 1; i <= 5; i++) move(vp, vp.cx + c[0], vp.cy + c[1] + ((m[1] - c[1]) * i) / 5);
+      await pressCanvas(vp, m[0], m[1]);
+    });
+    await sleep(300);
+    for (const d of String(sides)) key(d);
+    await sleep(300);
+    key('Enter');
+    await sleep(500);
+    key('Escape');
+    await sleep(300);
+    const left = (result) => Object.assign(result, { ok: false, sketchModified: true,
+      reason: result.reason + '. The polygon drawn so far is left in the sketch: cancelSketch() to start again' });
+    const drawn = await checkPoint(frame, center);
+    if (!drawn.read) return left({ reason: 'No polygon centre where it was drawn' });
+    measuredView = { sketch: openSketchName(), frame };
+    // Labels clear of the polygon: above it and beside it, as for a placed circle.
+    const reachPx = reach * frame.pxPerMm;
+    const above = Math.min(c[1] - reachPx, frame.origin[1]) - 45;
+    const beside = Math.max(c[0] + reachPx, frame.origin[0]) + 45;
+    const placed = [
+      await placeFrom(frame, c, [(c[0] + frame.origin[0]) / 2, above], center[0], 0, landedAt(frame, center, 0)),
+      await placeFrom(frame, c, [beside, (c[1] + frame.origin[1]) / 2], center[1], 1, landedAt(frame, center, 1)),
+    ];
+    if (!placed.every((d) => d && d.ok)) return left({ placed, reason: 'The polygon\'s centre was not placed' });
+    const horizontal = await constrain('Horizontal', [toPx(frame, otherCorner), toPx(frame, corner)]);
+    if (!horizontal.ok) return left({ placed, horizontal, reason: 'The bottom edge was not made horizontal' });
+    const size = await dimensionBetween({ kind: 'vertical', from: center, to: corner, value: a });
+    if (!size.ok) return left({ placed, horizontal, size, reason: 'The polygon\'s size was not set: ' + size.reason });
+    const centre = await checkPoint(frame, center);
+    const cornerRead = await checkPoint(frame, corner);
+    const state = await sketchState();
+    const ok = centre.ok && cornerRead.ok && state === 'defined';
+    return { ok, sketchModified: !ok || undefined, placed, horizontal, size, centre, corner: cornerRead, state,
+      reason: ok ? undefined : !centre.ok || !cornerRead.ok ? 'The centre or the bottom-right corner is not where it should be' : 'The sketch is ' + state };
+  }
+
+  const polygon = (options) => iconsHidden(() => polygonSketch(options));
+
   /**
    * Double-press each spot (px from the viewport centre) until a dimension's value box opens reading
    * `expect` mm (within 3%, at least 0.5), then type text. A box reading anything else is closed untouched.
@@ -5246,7 +5324,7 @@ function createActions(doc, win, SEL, reader) {
     // Any feature or sketch tool
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(draw), dimensionAt: inDialog(dimensionAt),
-    trim: inDialog(trim), offset: inDialog(offset), slot: inDialog(slot), offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
+    trim: inDialog(trim), offset: inDialog(offset), slot: inDialog(slot), polygon: inDialog(polygon), offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
     hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };
 }

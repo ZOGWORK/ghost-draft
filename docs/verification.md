@@ -16,6 +16,37 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Polygon (0.41.0)
+
+Run live 2026-12-24 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1571 × 795), Onshape build
+1.225.1002124, on the Top plane (3.85 px/mm), while another program kept the machine busy.
+
+First checked by hand:
+- Inscribed polygon (`Inscribed polygon` on the toolbar) takes a press for the centre and a press that
+  marks the middle of an edge.
+- `◀ 6 ▶` then shows by the pointer; typed digits set the number of sides (`5`, `12`), and Enter makes
+  the polygon.
+- The construction circle sits inside, touching each edge's middle, with a point there. There is a centre
+  point and a sides count (`5x`), but no dimension. The tool stays on until Escape.
+- On a pentagon, read point by point: a corner 12.16 mm from the centre, edges 14.293 mm, and the centre
+  9.836 mm from the edge middles (= 12.16·cos 36°).
+- Earlier tries went wrong in three ways. A Horizontal pressed at an edge's middle took the circle. A model
+  with the corners on the circle measured R where a half-height was expected. Pressing above the centre
+  put a corner at the bottom of a pentagon. The dimension guard refused each wrong measurement before
+  typing.
+
+| Run | Result | Volume |
+| --- | --- | --- |
+| `polygon({ center: [55, 40], sides: 6, diameter: 20 })` (an earlier build, same drawing) | `ok: true`, `defined`, corner [60.774, 30] | Part 38 1039.23048 mm³ = 6·10²·tan 30°·3 |
+| `polygon({ center: [−60, 50], sides: 12, diameter: 16 })` (an earlier build) | `ok: true`, `defined`, corner [−57.856, 42] | Part 39 617.35494 mm³ = 12·8²·tan 15°·3 |
+| `polygon({ center: [−20, 55], sides: 5, diameter: 16 })` | `ok: true`, `defined`, corner [−14.188, 47] | Part 40 697.48083 mm³ = 5·8²·tan 36°·3 |
+| `polygon({ center: [90, 30], sides: 3, diameter: 16 })` | `ok: true`, `defined`, corner [103.856, 22] | Part 41 997.66127 mm³ = 3·8²·tan 60°·3 |
+| `polygon({ center: [25, 15], sides: 6, diameter: 12 })` | `ok: true`, `defined`, corner [28.464, 9] | Part 42 374.12297 mm³ = 6·6²·tan 30°·3 |
+| `polygon({ center: [−60, 20], sides: 12, diameter: 14 })` | `ok: true`, `defined`, corner [−58.124, 13] | Part 43 472.66238 mm³ = 12·7²·tan 15°·3 |
+
+Each was extruded with `extrude({ sketch, depth: 3, operation: 'New' })`. The last four ran on the final
+code. Probe sketches were cancelled. Nothing was deleted.
+
 ## Over-defined dimension undone (0.40.1)
 
 Run live 2026-12-24 in the "Ghost Draft 2" Part Studio, same setup as the slot runs below.

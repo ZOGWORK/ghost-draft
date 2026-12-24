@@ -154,6 +154,11 @@ var GD_SELECTORS = {
     // slot round it. It comes out 20 mm wide whatever the pointer's distance, with its own width dimension
     // (a diameter label straight up from one end); no value box opens.
     slot: 'Slot',
+    // Inscribed polygon, read live 2026-12-24: a press for the centre, a press for the middle of an edge (the
+    // construction circle sits inside, touching each edge's middle); then "< 6 >" shows by the pointer, typed
+    // digits set the sides and Enter makes it. It has a centre point, a sides count ("5x") and no dimension;
+    // the tool stays on until Escape.
+    polygon: 'Inscribed polygon',
   },
 
   // Sketch Linear pattern's preview, read live 2026-12-20 (build 1.225.1001599, Top plane): instance
