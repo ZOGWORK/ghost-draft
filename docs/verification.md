@@ -16,6 +16,34 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Slot (0.40.0)
+
+Run live 2026-12-24 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1571 × 795), Onshape build
+1.225.1002124, on the Top plane (3.75 px/mm), while another program kept the machine busy.
+
+First checked by hand: Slot (opened through tool search) takes a press on a line, then a press to place it.
+It comes out 20 mm wide whatever the pointer's distance, whether the pointer moves out in steps or not,
+and whether or not other geometry is near. No value box opens. The slot comes with its own width dimension:
+a diameter label straight up (+v) from the `to` end, 40 mm out for 20 mm. That is why a radius dimension on
+an end over-defined the sketch every time. A double press on the label opens its box at `20 mm`. Typed there,
+the width changes; with the centre line free, the line moves as well (about 6 mm for 20 → 8).
+
+| Run | Result | Volume |
+| --- | --- | --- |
+| `Sketch 37`: `slot({ from: [60, −55], to: [80, −55], width: 8 })` | `ok: true`, `placedWidth` 20.0002, length, place (60, 55 mm) and Horizontal set, width `20 mm` → `8 mm`; ends read [60, −55] and [80, −55]; sketch `defined` | Part 34 630.79645 mm³ = (20·8 + 16π)·3 |
+| `Sketch 38`: `slot({ from: [62, −25], to: [78, −37], width: 8 })` (sloping) | length (aligned), place (62, 25 mm), `to` placed (37 mm), width `20 mm` → `8 mm`; ends exact; `defined`. The area could not be read: the length's label covered every spot tried | Part 35 630.79645 mm³ |
+| `Sketch 39`: `slot({ from: [100, −15], to: [100, −35], width: 8 })` (vertical, the final code) | `ok: true`, Vertical set, `area` 210.265 (= 20·8 + 16π); ends exact; `defined` | Part 36 630.79645 mm³ |
+
+Each extrude was `extrude({ sketch, depth: 3, operation: 'New' })`. Not run live: a width given as text.
+Probe sketches were cancelled.
+
+Found, not fixed here: `dimension()` undoes once when its value over-defines the sketch. That takes back
+the typed value, but the dimension stays at its measured value. Seen with a radius dimension on a slot end,
+which stayed as R10.
+
+Feature tree after: `… Sketch 37, Extrude 28, Sketch 38, Extrude 29, Sketch 39, Extrude 30` (Features 93);
+parts `Part 1 … Part 36`. Nothing was deleted.
+
 ## Offset (0.39.0)
 
 Run live 2026-12-24 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1571 × 795), Onshape build

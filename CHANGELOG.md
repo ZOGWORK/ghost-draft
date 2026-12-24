@@ -2,6 +2,19 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.40.0
+
+- `slot({ from, to, width })` draws a straight slot, fully defined, with Onshape's Slot tool. `from` and `to`
+  are the centres of its round ends in the plane's mm. A centre line is drawn and the slot placed round it.
+  Onshape always draws it 20 mm wide, with its own width dimension, so the drawn width is worked out from
+  the line's length and the slot's area. The line then gets its length, the `from` end its place from the
+  planes, and its direction (Horizontal, Vertical, or the `to` end placed across). Last, the width
+  dimension is found above the `to` end and typed, after its value is checked. Afterwards both ends must
+  read back exactly, the sketch must be fully defined, and the area must match where it can be read.
+- A slot that fails after drawing returns `sketchModified: true` and says so in its reason: what was drawn stays
+  in the sketch (nothing is undone blindly), so cancel the sketch before trying again.
+- `dimension({ kind: 'radius' | 'diameter', angle: [...] })` takes a list of angles, tried in turn.
+
 ## 0.39.0
 
 - `offset({ circle: { center, diameter }, side: 'out' | 'in', distance })` and `offset({ lines, side, distance })`
