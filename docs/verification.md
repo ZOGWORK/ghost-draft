@@ -16,6 +16,29 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Trim (0.38.0)
+
+Run live 2026-12-24 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1571 × 795), Onshape build
+1.225.1002124, on the Top plane (3.84 px/mm).
+
+Read live first: the sketch toolbar has `Trim (m)`, `Offset (o)`, `Sketch fillet (shift+f)` and `Inscribed
+polygon`. A Ghost Draft press with the Trim tool on trimmed nothing, on circles and on two crossing lines. A
+real hover then a click trimmed; so did synthetic moves that rested on the curve followed by the button alone.
+The press used to send its over and move events with the button down, which Trim takes as a drag.
+
+| Run | Result | Volume |
+| --- | --- | --- |
+| `Sketch 35`: `shapes` with Ø20 circles at [−46, −40] and [−34, −40]; `trim({ at: [[−37.34, −45], [−42.66, −45]] })` | `ok: true`; before each `Diameter:20.000mm`, after `Area:314.159mm2` then `Area:538.859mm2` (the union, 2π·100 − 89.45904 = 538.85949); sketch `defined` | |
+| `extrude({ depth: 3, operation: 'New', regions: { view: 'Top', at: [[−54, −40]] } })` (one point, in the outer part of the left circle) | `ok: true`, `Extrude 26`, parts 31 → 32 | Part 32 1616.57846 mm³ = 3 · 538.85949 |
+
+Untrimmed, the region under [−54, −40] would have been the left crescent only; the volume shows it was the
+whole outline. Found on the way: a trim point 2 mm from a circle's centre took the centre point, and one under
+a diameter's leader took the dimension; the guide now says to keep points clear of both. The test sketches
+were cancelled.
+
+Feature tree after: `… Sketch 34, Extrude 25, Sketch 35, Extrude 26` (Features 85); parts `Part 1 … Part 32`.
+Nothing was deleted.
+
 ## Dimensions between entities and editing them (0.37.0)
 
 Run live 2026-12-24 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1571 × 795), Onshape build

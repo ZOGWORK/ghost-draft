@@ -1202,6 +1202,35 @@ describe('dimensions between entities (0.37.0)', () => {
   });
 });
 
+describe('trim (0.38.0)', () => {
+  it('refuses a trim it cannot do before touching the page', async () => {
+    const { gd } = setup();
+    expect((await gd.trim({ at: [[0, 0]] })).reason).toMatch(/Open a sketch first/);
+    const open = setup('<div class="feature-dialog">Sketch 9 Sketch plane Top plane</div>').gd;
+    expect((await open.trim({ at: [] })).reason).toMatch(/at needs one or more points/);
+    expect((await open.trim({ at: [[0]] })).reason).toMatch(/at needs one or more points/);
+    expect((await open.trim({})).reason).toMatch(/at needs one or more points/);
+  });
+
+  it('presses with the button only when the pointer is already there (hovered)', () => {
+    const { doc, gd } = setup();
+    const tool = gd.findTool('Boolean');
+    const kinds = [];
+    for (const t of ['pointerover', 'pointermove', 'mousemove', 'pointerdown', 'mouseup', 'click']) tool.addEventListener(t, () => kinds.push(t));
+    gd.press(tool, { hovered: true });
+    expect(kinds).toEqual(['pointerdown', 'mouseup', 'click']);
+    kinds.length = 0;
+    gd.press(tool);
+    expect(kinds).toEqual(['pointerover', 'pointermove', 'mousemove', 'pointerdown', 'mouseup', 'click']);
+    expect(doc).toBeTruthy();
+  });
+
+  it('reads a region readout as no curve', () => {
+    expect(SEL.regionReadout.test('Area:538.859mm2')).toBe(true);
+    expect(SEL.regionReadout.test('Diameter:20.000mm')).toBe(false);
+  });
+});
+
 describe('surfaces (0.32.0)', () => {
   it('refuses a surface extrude or thicken it cannot set up before touching the page', async () => {
     const { gd } = setup();

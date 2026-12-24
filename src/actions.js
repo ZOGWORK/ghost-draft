@@ -79,9 +79,11 @@ function createActions(doc, win, SEL, reader) {
     };
     const down = Object.assign({}, base, { buttons: opts.button === 2 ? 2 : 1 });
     const up = Object.assign({}, base, { buttons: 0 });
-    for (const t of ['pointerover', 'mouseover', 'pointermove', 'mousemove', 'pointerdown', 'mousedown']) {
-      dispatch(target, mouseEvent(t, down));
-    }
+    // hovered: the pointer is already there (moved in by the caller), so only the button goes down. Onshape's
+    // Trim trims the piece highlighted by a hover, and a press that brings its own over and move events
+    // with the button down trims nothing (read live 2026-12-24).
+    if (!opts.hovered) for (const t of ['pointerover', 'mouseover', 'pointermove', 'mousemove']) dispatch(target, mouseEvent(t, down));
+    for (const t of ['pointerdown', 'mousedown']) dispatch(target, mouseEvent(t, down));
     for (const t of ['pointerup', 'mouseup']) dispatch(target, mouseEvent(t, up));
     if (opts.button === 2) dispatch(target, mouseEvent('contextmenu', up));
     else dispatch(target, mouseEvent('click', up));
@@ -4377,6 +4379,68 @@ function createActions(doc, win, SEL, reader) {
     return Object.assign(d, { state: await sketchState() });
   }
 
+  /** The open sketch's view, measured once and kept until a sketch opens or closes (see measuredView). */
+  async function openSketchView() {
+    const sketch = openSketchName();
+    if (measuredView && measuredView.sketch === sketch) return measuredView.frame;
+    const frame = await sketchFrame();
+    if (frame.ok) measuredView = { sketch, frame };
+    return frame;
+  }
+
+  // ---------- trim (0.38.0) ----------
+
+  /**
+   * Trim the open sketch with Onshape's Trim tool: each point of `at` ([u, v] mm in the plane) is pressed
+   * on the piece of curve to remove, which Onshape cuts back to the nearest crossings. Each point is
+   * checked before (a curve must be there) and after (no curve must be left there: a region's area may
+   * read instead), so a press that took a dimension's text or missed is reported. Returns { ok, trimmed: [{ at, ok, before, after }], state }.
+   */
+  async function trimSketch({ at } = {}) {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    const points = Array.isArray(at) && at.length && at.every(isUV) ? at : null;
+    if (!points) return { ok: false, reason: 'at needs one or more points [u, v] in mm, each on a piece of curve to trim away' };
+    const frame = await openSketchView();
+    if (!frame.ok) return frame;
+    const px = points.map((p) => toPx(frame, p));
+    if (!onCanvas(frame, px)) return { ok: false, reason: 'A point is off screen: zoom out' };
+    await hidePartsForSketch();
+    const vp = viewport();
+    const trimmed = [];
+    for (let i = 0; i < points.length; i++) {
+      const [x, y] = px[i];
+      key('Escape');
+      const before = (await readoutAt(vp, x, y)) || '';
+      if (!before || SEL.regionReadout.test(before)) {
+        trimmed.push({ at: points[i], ok: false, before, reason: 'No curve at this point' });
+        continue;
+      }
+      await activate(SEL.sketchTools.trim);
+      await sleep(300);
+      // Trim acts on the piece the pointer hovers, highlighted a moment after the pointer arrives: a press
+      // with no hover first trims nothing (read live 2026-12-24; a real hover then a click trimmed). So the
+      // pointer comes in over a few steps and rests before the press.
+      for (let k = 8; k >= 0; k--) {
+        move(vp, vp.cx + x - k * 2, vp.cy + y - k);
+        await sleep(80);
+      }
+      await sleep(600);
+      press(vp.el, { x: vp.cx + x, y: vp.cy + y, target: vp.el, hovered: true });
+      await sleep(800);
+      key('Escape');
+      await sleep(300);
+      const after = (await readoutAt(vp, x, y)) || '';
+      // A press where the piece was can now land inside a region, which reads "Area: …": no curve is there.
+      const gone = !after || SEL.regionReadout.test(after);
+      trimmed.push({ at: points[i], ok: gone, before, after, reason: gone ? undefined : 'A curve is still there after the trim' });
+    }
+    const state = await sketchState();
+    const bad = trimmed.find((t) => !t.ok);
+    return { ok: !bad && !/^error/.test(state), trimmed, state, reason: bad ? bad.reason + ' at ' + JSON.stringify(bad.at) : undefined };
+  }
+
+  const trim = (options) => iconsHidden(() => trimSketch(options));
+
   // ---------- dimensions between sketch entities (0.37.0) ----------
 
   const isUV = (p) => Array.isArray(p) && p.length === 2 && finiteMm(...p);
@@ -4511,13 +4575,8 @@ function createActions(doc, win, SEL, reader) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     const first = dimensionPlan(options);
     if (first.problem) return { ok: false, reason: first.problem };
-    const sketch = openSketchName();
-    let frame = measuredView && measuredView.sketch === sketch ? measuredView.frame : null;
-    if (!frame) {
-      frame = await sketchFrame();
-      if (!frame.ok) return frame;
-      measuredView = { sketch, frame };
-    }
+    const frame = await openSketchView();
+    if (!frame.ok) return frame;
     const plan = dimensionPlan(options, Math.max(8, 35 / frame.pxPerMm));
     const tries = (plan.tries || [plan.picks].flatMap((picks) => [plan.place, ...(plan.others || [])].map((place) => ({ picks, place }))))
       .filter((t) => onCanvas(frame, [...t.picks, t.place].map((p) => toPx(frame, p))));
@@ -4882,7 +4941,7 @@ function createActions(doc, win, SEL, reader) {
     // Any feature or sketch tool
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(draw), dimensionAt: inDialog(dimensionAt),
-    dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
+    trim: inDialog(trim), dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
     hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };
 }
