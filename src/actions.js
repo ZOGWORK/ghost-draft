@@ -4573,6 +4573,7 @@ function createActions(doc, win, SEL, reader) {
    * Vertical, or the to end placed across), and last the width dimension is typed. Checked: both ends read
    * back exactly, the sketch is fully defined, and the slot's area where it can be read. Adds 4 dimensions
    * and a constraint (or 5 dimensions). Returns { ok, placedWidth, length, placed, widthSet, area, ends, state }.
+   * A failure after drawing returns sketchModified: true and leaves what was drawn (cancelSketch() to start over).
    */
   async function slotSketch({ from, to, width } = {}) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
@@ -4597,6 +4598,10 @@ function createActions(doc, win, SEL, reader) {
     const b = toPx(frame, to);
     const line = await drawLineBetween(vp, a, b);
     if (!line) return { ok: false, reason: 'The centre line could not be drawn' };
+    // From here the sketch holds what was drawn: a failure says so rather than undoing an unknown number
+    // of steps, which could take back the caller's own geometry.
+    const left = (result) => Object.assign(result, { ok: false, sketchModified: true,
+      reason: result.reason + '. The centre line and slot drawn so far are left in the sketch: cancelSketch() to start again' });
     key('Escape');
     await activate(SEL.sketchTools.slot);
     await sleep(400);
@@ -4637,7 +4642,7 @@ function createActions(doc, win, SEL, reader) {
     };
     const A = await readArea();
     if (!lenRead || A === null) {
-      return { ok: false, reason: 'The slot was not found after placing it (centre line ' + !!lenRead + ', region ' + (A !== null) + ')' };
+      return left({ reason: 'The slot was not found after placing it (centre line ' + !!lenRead + ', region ' + (A !== null) + ')' });
     }
     const L = Number(lenRead[1]);
     const placedWidth = (-L + Math.sqrt(L * L + Math.PI * A)) / (Math.PI / 2);
@@ -4645,7 +4650,7 @@ function createActions(doc, win, SEL, reader) {
     const kind = Math.abs(dir[1]) < 1e-9 ? 'horizontal' : Math.abs(dir[0]) < 1e-9 ? 'vertical' : 'aligned';
     const length = await dimensionBetween({ kind, from, to,
       value: kind === 'aligned' ? len : Math.abs(kind === 'horizontal' ? to[0] - from[0] : to[1] - from[1]) });
-    if (!length.ok) return { ok: false, placedWidth, length, reason: 'The slot\'s length was not set: ' + length.reason };
+    if (!length.ok) return left({ placedWidth, length, reason: 'The slot\'s length was not set: ' + length.reason });
     // The from end placed from the planes as a circle's centre is, labels clear of the slot drawn now.
     const half = (placedWidth / 2) * frame.pxPerMm;
     const fromPx = toPx(frame, from);
@@ -4662,14 +4667,14 @@ function createActions(doc, win, SEL, reader) {
     placed.push(kind === 'aligned'
       ? await placeFrom(frame, b, [beside, (b[1] + frame.origin[1]) / 2], to[1], 1, landedAt(frame, to, 1))
       : await constrain(kind === 'horizontal' ? 'Horizontal' : 'Vertical', [pressLine]));
-    if (!placed.every((d) => d && d.ok)) return { ok: false, placedWidth, length, placed, reason: 'The slot\'s place was not set' };
+    if (!placed.every((d) => d && d.ok)) return left({ placedWidth, length, placed, reason: 'The slot\'s place was not set' });
     // Onshape's width label stands straight up (+v) from the `to` end, about twice the width out (read live
     // 2026-12-24: 40 mm for 20 mm, level and sloping slots alike); spots around there are tried, then the
     // same along the slot's side, and the value read is checked before anything is typed.
     const out = (px) => 2 * placedWidth + px / frame.pxPerMm;
     const spots = [[0, 1], n].flatMap((d) => [0, 4, 9, -4, 14].map((px) => toPx(frame, [to[0] + d[0] * out(px), to[1] + d[1] * out(px)])));
     const widthSet = await editLabelNear(vp, spots.filter((p) => onCanvas(frame, [p])), placedWidth, width + ' mm');
-    if (!widthSet.ok) return { ok: false, placedWidth, length, placed, widthSet, reason: 'The slot\'s width was not set: ' + widthSet.reason };
+    if (!widthSet.ok) return left({ placedWidth, length, placed, widthSet, reason: 'The slot\'s width was not set: ' + widthSet.reason });
     // The region's area, where it can be read: only the right length and width give it. In a narrow slot
     // the length's label and line can cover every spot tried (seen live 2026-12-24 on an 8 mm sloping slot
     // that extruded exactly), so an unread area is reported as null and the ends and state decide.
@@ -4679,7 +4684,7 @@ function createActions(doc, win, SEL, reader) {
     const placedEnds = [await checkPoint(frame, from), await checkPoint(frame, to)];
     const state = await sketchState();
     const ok = areaOk && placedEnds.every((e) => e.ok) && state === 'defined';
-    return { ok, placedWidth, length, placed, widthSet, area, ends: placedEnds, state,
+    return { ok, sketchModified: !ok || undefined, placedWidth, length, placed, widthSet, area, ends: placedEnds, state,
       reason: ok ? undefined : !areaOk ? 'The slot\'s area reads ' + area + ' mm², not ' + wantArea.toFixed(3)
         : !placedEnds.every((e) => e.ok) ? 'The slot\'s ends are not where they should be' : 'The sketch is ' + state };
   }

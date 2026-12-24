@@ -11,6 +11,8 @@ All notable changes. Versions follow [semver](https://semver.org/).
   planes, and its direction (Horizontal, Vertical, or the `to` end placed across). Last, the width
   dimension is found above the `to` end and typed, after its value is checked. Afterwards both ends must
   read back exactly, the sketch must be fully defined, and the area must match where it can be read.
+- A slot that fails after drawing returns `sketchModified: true` and says so in its reason: what was drawn stays
+  in the sketch (nothing is undone blindly), so cancel the sketch before trying again.
 - `dimension({ kind: 'radius' | 'diameter', angle: [...] })` takes a list of angles, tried in turn.
 
 ## 0.39.0
