@@ -4926,6 +4926,11 @@ function createActions(doc, win, SEL, reader) {
     const closed = !visible(doc.querySelector(SEL.canvasValueBox));
     const state = await sketchState();
     if (/^error/.test(state)) {
+      // Placing the dimension and typing its value are two undo steps in Onshape (read live 2026-12-24: one
+      // undo left an R4 at its measured value on a slot's end, a second took it away and left the slot
+      // as it was), so both are undone.
+      await activate(SEL.tools.undo);
+      await sleep(900);
       await activate(SEL.tools.undo);
       await sleep(900);
       return Object.assign(base, { ok: false, measured, state, reason: 'The dimension over-defined the sketch (' + state + '): undone' });

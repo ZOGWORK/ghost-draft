@@ -16,6 +16,22 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Over-defined dimension undone (0.40.1)
+
+Run live 2026-12-24 in the "Ghost Draft 2" Part Studio, same setup as the slot runs below.
+
+- In `Sketch 40`, `slot({ from: [−95, −60], to: [−75, −60], width: 8 })` returned `ok: true` and `defined`.
+  `dimension({ kind: 'radius', center: [−75, −60], size: 4, angle: [45, −45, 0], value: 3 })` then
+  over-defined the sketch. With the 0.40.0 code (one undo) an `R4` stayed at its measured value. A press on
+  it shows no readout and opens no box, so it cannot be found and checked from the page. One more undo by
+  hand removed it, and the slot's `Ø8` and `20` stayed.
+- With the fix, the same call returned `ok: false` "… undone". No R label was left, the `Ø8` and `20` were
+  still there, and `sketchState()` read `defined`. `extrude({ sketch: 'Sketch 40', depth: 3, operation: 'New' })`
+  gave Part 37 630.79645 mm³, the same slot as Parts 34–36.
+
+Feature tree after: `… Sketch 39, Extrude 30, Sketch 40, Extrude 31` (Features 95); parts `Part 1 … Part 37`.
+Nothing was deleted.
+
 ## Slot (0.40.0)
 
 Run live 2026-12-24 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1571 × 795), Onshape build
@@ -37,9 +53,7 @@ the width changes; with the centre line free, the line moves as well (about 6 mm
 Each extrude was `extrude({ sketch, depth: 3, operation: 'New' })`. Not run live: a width given as text.
 Probe sketches were cancelled.
 
-Found, not fixed here: `dimension()` undoes once when its value over-defines the sketch. That takes back
-the typed value, but the dimension stays at its measured value. Seen with a radius dimension on a slot end,
-which stayed as R10.
+Found here and fixed in 0.40.1 (below): `dimension()` undid only once when its value over-defined the sketch.
 
 Feature tree after: `… Sketch 37, Extrude 28, Sketch 38, Extrude 29, Sketch 39, Extrude 30` (Features 93);
 parts `Part 1 … Part 36`. Nothing was deleted.
