@@ -2,6 +2,17 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.38.0
+
+- `trim({ at: [[u, v], ...] })` trims the open sketch with Onshape's Trim tool. Each point, in the plane's mm,
+  is on the piece of curve to remove, and Onshape cuts it back to the nearest crossings. Before each trim a
+  curve must be under the point; after it, none may be left (a press there may now read the region's area
+  instead). Overlapping shapes become one outline this way: two Ø20 circles trimmed at their inner arcs
+  read as one 538.859 mm² region.
+- Onshape's Trim acts on the piece highlighted by a hover, so the pointer moves in and rests before the press,
+  and the press sends only the button (`press(el, { hovered: true })`). A press that brought its own move
+  events with the button down trimmed nothing.
+
 ## 0.37.0
 
 - `dimension({ kind, ... })` adds a dimension between sketch entities in the open sketch, at points given in

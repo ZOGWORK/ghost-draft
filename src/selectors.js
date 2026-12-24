@@ -119,6 +119,8 @@ var GD_SELECTORS = {
   diameterReadout: /^Diameter:\s*(-?[\d.]+)\s*mm/,
   // A selected line's readout (read live 2026-12-19): "Length:46.000mm"
   lengthReadout: /^Length:\s*(-?[\d.]+)\s*mm/,
+  // A press inside a closed sketch region reads its area ("Area:538.859mm2", read live 2026-12-24)
+  regionReadout: /^Area:/,
   // A selected sketch point's readout
   pointReadout: /^Point:/,
 
@@ -139,6 +141,9 @@ var GD_SELECTORS = {
     // Read live 2026-12-20: Linear pattern previews as soon as an entity is pressed (3 instances along +u
     // 25 mm apart, 1 along +v); see patternPreview below.
     linearPattern: 'Linear pattern',
+    // Read live 2026-12-24 (build 1.225.1002124): the sketch toolbar's Trim (m), Offset (o), Sketch fillet
+    // (shift+f) and Inscribed polygon.
+    trim: 'Trim',
   },
 
   // Sketch Linear pattern's preview, read live 2026-12-20 (build 1.225.1001599, Top plane): instance
