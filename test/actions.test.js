@@ -1143,6 +1143,65 @@ describe('sizes from variables (0.36.0)', () => {
   });
 });
 
+describe('dimensions between entities (0.37.0)', () => {
+  it('works out what each kind should measure and where its label goes', () => {
+    const { gd } = setup();
+    const h = gd.dimensionPlan({ kind: 'horizontal', from: [-10, 85], to: [15, 92], value: 30 }, 8);
+    expect(h).toMatchObject({ picks: [[-10, 85], [15, 92]], place: [2.5, 77], expected: 25, unit: 'length' });
+    const v = gd.dimensionPlan({ kind: 'vertical', from: [-10, 85], to: [15, 92], value: 10 }, 8);
+    expect(v).toMatchObject({ place: [23, 88.5], expected: 7 });
+    // An aligned label stays inside the box the points span, or Onshape measures across or up instead.
+    const a = gd.dimensionPlan({ kind: 'aligned', from: [-30, -40], to: [-15, -30], value: 20 }, 9);
+    expect(a.expected).toBeCloseTo(Math.hypot(15, 10), 9);
+    for (const p of [a.place, a.others[0]]) {
+      expect(p[0]).toBeGreaterThan(-30);
+      expect(p[0]).toBeLessThan(-15);
+      expect(p[1]).toBeGreaterThan(-40);
+      expect(p[1]).toBeLessThan(-30);
+    }
+    const p = gd.dimensionPlan({ kind: 'parallel', lines: [[[-40, 20], [-15, 20]], [[-40, 30], [-15, 30]]], value: 12 }, 8);
+    expect(p).toMatchObject({ picks: [[-32.5, 20], [-32.5, 30]], place: [-48, 25], expected: 10 });
+    // The lines read live in Sketch 33: L1 level, L2 rising at atan(15/25) = 30.96 degrees.
+    const g = gd.dimensionPlan({ kind: 'angle', lines: [[[20, 60], [50, 60]], [[20, 66], [45, 81]]], value: 40 }, 8);
+    expect(g.expected).toBeCloseTo((Math.atan2(15, 25) * 180) / Math.PI, 9);
+    expect(g.unit).toBe('angle');
+    // The label lies inside the angle: above L1 and below L2.
+    expect(g.place[1]).toBeGreaterThan(60);
+    expect((g.place[0] - 10) * 15 - (g.place[1] - 60) * 25).toBeGreaterThan(0);    const d = gd.dimensionPlan({ kind: 'diameter', center: [25, -25], size: 4, value: 8 }, 8);
+    expect(d.expected).toBe(8);
+    expect(d.tries).toHaveLength(8);
+    expect(d.picks[0][0]).toBeCloseTo(25 + 4 * Math.SQRT1_2, 9);
+    expect(d.place[1]).toBeCloseTo(-25 + 12 * Math.SQRT1_2, 9);
+    const r = gd.dimensionPlan({ kind: 'radius', center: [0, 0], size: 5, angle: 90, value: 6 }, 8);
+    expect(r).toMatchObject({ expected: 5, tries: [{ picks: [[expect.closeTo(0, 9), 5]], place: [expect.closeTo(0, 9), 13] }] });
+  });
+
+  it('refuses a dimension it cannot plan before touching the page', async () => {
+    const { gd } = setup();
+    const r = (o) => gd.dimensionPlan(o).problem;
+    expect(r({ kind: 'diagonal', from: [0, 0], to: [1, 1], value: 1 })).toMatch(/kind must be one of/);
+    expect(r({ kind: 'horizontal', from: [0, 0], to: [0, 5], value: 1 })).toMatch(/apart across/);
+    expect(r({ kind: 'vertical', from: [0, 0], to: [5, 0], value: 1 })).toMatch(/apart up and down/);
+    expect(r({ kind: 'aligned', from: [0, 0], to: [5, 0], value: 1 })).toMatch(/use horizontal or vertical/);
+    expect(r({ kind: 'horizontal', from: [0, 0], to: [5, 0], value: 0 })).toMatch(/value must be/);
+    expect(r({ kind: 'horizontal', from: [0, 0], value: 1 })).toMatch(/needs from and to/);
+    expect(r({ kind: 'parallel', lines: [[[0, 0], [5, 0]], [[0, 1], [5, 2]]], value: 1 })).toMatch(/two parallel lines/);
+    expect(r({ kind: 'parallel', lines: [[[0, 0], [5, 0]], [[1, 0], [3, 0]]], value: 1 })).toMatch(/lie on one another/);
+    expect(r({ kind: 'angle', lines: [[[0, 0], [5, 0]], [[0, 1], [5, 1]]], value: 30 })).toMatch(/not parallel/);
+    expect(r({ kind: 'angle', from: [0, 0], to: [1, 1], value: 30 })).toMatch(/takes lines/);
+    expect(r({ kind: 'diameter', center: [0, 0], value: 8 })).toMatch(/needs size/);
+    expect(r({ kind: 'diameter', size: 4, value: 8 })).toMatch(/needs center/);
+    expect(r({ kind: 'horizontal', from: [0, 0], to: [5, 0], center: [0, 0], value: 5 })).toMatch(/takes no center or size/);
+    expect((await gd.dimension({ kind: 'horizontal', from: [0, 0], to: [5, 0], value: 5 })).reason).toMatch(/Open a sketch first/);
+    const e = (o) => gd.editDimension({ sketch: 'Sketch 1', view: 'Top', label: [0, 0], value: 5, ...o }).then((x) => x.reason);
+    expect(await e({ sketch: '' })).toMatch(/sketch needs/);
+    expect(await e({ view: 'Iso' })).toMatch(/view must be/);
+    expect(await e({ label: [0] })).toMatch(/label needs/);
+    expect(await e({ value: -1 })).toMatch(/value must be/);
+    expect(gd.openDialog()).toBeFalsy();
+  });
+});
+
 describe('surfaces (0.32.0)', () => {
   it('refuses a surface extrude or thicken it cannot set up before touching the page', async () => {
     const { gd } = setup();

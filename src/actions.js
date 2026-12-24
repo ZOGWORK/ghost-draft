@@ -527,6 +527,7 @@ function createActions(doc, win, SEL, reader) {
    * would start from that inflated count and miss its own feature.
    */
   async function cancelSketch(count) {
+    measuredView = null;
     await cancelDialog();
     if (count !== null && count !== undefined) await waitFor(() => reader.featureCount() === count, 5000);
     const closed = !openDialog();
@@ -601,6 +602,7 @@ function createActions(doc, win, SEL, reader) {
    * "n", whose camera can turn the plane's axes on screen, so sketchFrame may then refuse the view.
    */
   async function newSketch(plane, { view } = {}) {
+    measuredView = null;
     if (typeof plane !== 'string' || !plane.trim()) return { ok: false, reason: 'Expected a plane name' };
     if (view !== undefined && !SEL.namedViews[view]) return { ok: false, reason: 'view must be Top, Front or Right' };
     if (!(await clearSelection())) return selectionFailure();
@@ -996,7 +998,9 @@ function createActions(doc, win, SEL, reader) {
     if ((await pointAt(vp, p[0], p[1])) || (await pointAt(vp, q[0], q[1]))) {
       return { ok: false, reason: 'The calibration line was not undone' };
     }
-    if (!a || !b) return { ok: false, reason: 'Could not read the calibration line' };
+    // One end read and the line undone: the other end most likely landed on drawn geometry, so another
+    // spot is tried (seen live 2026-12-24 in a sketch with several loose lines).
+    if (!a || !b) return { ok: false, retry: true, reason: 'Could not read the calibration line' };
     const moved = [0, 1, 2].filter((i) => Math.abs(b[i] - a[i]) > 1e-6);
     if (moved.length !== 2) return { ok: false, retry: true, reason: 'The sketch plane is not one of Top, Front or Right' };
     const [hu, hv] = moved;
@@ -1499,6 +1503,9 @@ function createActions(doc, win, SEL, reader) {
   // leaves them hidden (both seen live 2026-12-22), so closeSketch shows them again.
   let partsHiddenIn = null;
   let partsTriedIn = null;
+  // The open sketch's measured view, kept for later dimensions in it: the camera does not move while
+  // sketching, and each measurement draws and undoes a line. Forgotten when a sketch opens or closes.
+  let measuredView = null;
 
   /**
    * The part rows in the page. Rows are siblings, so those after the Parts heading up to the next heading
@@ -2807,6 +2814,7 @@ function createActions(doc, win, SEL, reader) {
    * opened by newSketch and for an existing sketch opened for editing.
    */
   async function closeSketch() {
+    measuredView = null;
     const name = openSketchName();
     if (!name) return { ok: false, reason: 'No sketch is open' };
     await confirmDialog();
@@ -4304,6 +4312,7 @@ function createActions(doc, win, SEL, reader) {
 
   /** Open an existing feature's dialog for editing (right press on its row, then Edit). */
   async function editFeature(name) {
+    measuredView = null;
     if (!(await clearSelection())) return selectionFailure();
     press(await revealRow(name), { button: 2 });
     const item = await waitFor(() =>
@@ -4366,6 +4375,269 @@ function createActions(doc, win, SEL, reader) {
     const d = await dimension(vp, picks[0], place, withUnits(value));
     key('Escape');
     return Object.assign(d, { state: await sketchState() });
+  }
+
+  // ---------- dimensions between sketch entities (0.37.0) ----------
+
+  const isUV = (p) => Array.isArray(p) && p.length === 2 && finiteMm(...p);
+  const isSegment = (g) => Array.isArray(g) && g.length === 2 && isUV(g[0]) && isUV(g[1]) &&
+    Math.hypot(g[1][0] - g[0][0], g[1][1] - g[0][1]) > 1e-9;
+  const unit = ([x, y]) => {
+    const n = Math.hypot(x, y);
+    return [x / n, y / n];
+  };
+
+  /**
+   * Where to press and what Onshape should measure for one dimension, all in the sketch plane's mm.
+   * kind 'horizontal', 'vertical' or 'aligned': from and to are two points (line ends, centres) and the
+   * label goes below, beside or square off the pair, which is what makes Onshape measure that way (read
+   * live 2026-12-24; an aligned label stays inside the box the points span). kind 'parallel': lines are two parallel segments [[u, v], [u, v]], each pressed 30%
+   * along, the label beyond their ends. kind 'angle': two segments that are not parallel, the label inside
+   * the angle their pressed points make, on its bisector. off is the label's distance from the geometry.
+   * kind 'diameter' or 'radius': center and size (the radius drawn now, mm) of a circle or arc, pressed
+   * on the curve at angle degrees (the diagonals, then the axes, when no angle is given).
+   * Returns { picks, place, others, tries, expected, unit } or { problem }: others are label places on
+   * the far side and tries whole other ways to press, for when the first is off screen or misses.
+   */
+  function dimensionPlan({ kind, from, to, lines, center, size, angle, value } = {}, off = 8) {
+    if (!SEL.dimensionKinds.includes(kind)) return { problem: 'kind must be one of ' + SEL.dimensionKinds.join(', ') };
+    if (!(finiteMm(value) ? value > 0 : typeof value === 'string' && value.trim())) {
+      return { problem: 'value must be a positive number (mm, or degrees for an angle) or text such as "#w"' };
+    }
+    if (kind === 'diameter' || kind === 'radius') {
+      if (from !== undefined || to !== undefined || lines !== undefined) return { problem: kind + ' takes center and size, not from, to or lines' };
+      if (!isUV(center)) return { problem: kind + ' needs center: [u, v] in mm' };
+      if (!(finiteMm(size) && size > 0)) return { problem: kind + " needs size: the circle's or arc's radius now, in mm" };
+      // Pressed on the curve at a diagonal, the label further out the same way; the other diagonals and
+      // then the axes are kept for when one is covered (an arc only has some of them). A label that lands
+      // on other geometry takes it as a second entity and no value box opens (seen live 2026-12-24: every
+      // diagonal of a hole centred in a 20 mm high rectangle put its label on the rectangle's edges).
+      const angles = Number.isFinite(angle) ? [angle] : [45, 135, 225, 315, 0, 90, 180, 270];
+      const tries = angles.map((deg) => {
+        const d = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+        return { picks: [[center[0] + size * d[0], center[1] + size * d[1]]], place: [center[0] + (size + off) * d[0], center[1] + (size + off) * d[1]] };
+      });
+      return { picks: tries[0].picks, place: tries[0].place, tries, expected: kind === 'diameter' ? 2 * size : size, unit: 'length' };
+    }
+    if (center !== undefined || size !== undefined) return { problem: kind + ' takes no center or size' };
+    if (kind === 'parallel' || kind === 'angle') {
+      if (from !== undefined || to !== undefined) return { problem: kind + ' takes lines, not from and to' };
+      if (!(Array.isArray(lines) && lines.length === 2 && lines.every(isSegment))) {
+        return { problem: kind + ' needs lines: two segments [[u, v], [u, v]] in mm' };
+      }
+      const [a, b] = lines;
+      const da = unit([a[1][0] - a[0][0], a[1][1] - a[0][1]]);
+      const db = unit([b[1][0] - b[0][0], b[1][1] - b[0][1]]);
+      const cross = da[0] * db[1] - da[1] * db[0];
+      const at = (g, t) => [g[0][0] + t * (g[1][0] - g[0][0]), g[0][1] + t * (g[1][1] - g[0][1])];
+      if (kind === 'parallel') {
+        if (Math.abs(cross) > 1e-6) return { problem: 'parallel needs two parallel lines' };
+        const distance = Math.abs((b[0][0] - a[0][0]) * da[1] - (b[0][1] - a[0][1]) * da[0]);
+        if (!(distance > 1e-6)) return { problem: 'The two lines lie on one another' };
+        const picks = [at(a, 0.3), at(b, 0.3)];
+        const mid = [(picks[0][0] + picks[1][0]) / 2, (picks[0][1] + picks[1][1]) / 2];
+        const along = [a[0], a[1], b[0], b[1]].map((p) => (p[0] - mid[0]) * da[0] + (p[1] - mid[1]) * da[1]);
+        const t = Math.min(...along) - off;
+        const t2 = Math.max(...along) + off;
+        return { picks, place: [mid[0] + t * da[0], mid[1] + t * da[1]], others: [[mid[0] + t2 * da[0], mid[1] + t2 * da[1]]],
+          expected: distance, unit: 'length' };
+      }
+      if (Math.abs(cross) < 1e-6) return { problem: 'angle needs two lines that are not parallel' };
+      // Where the lines (extended) cross, and a point on each line well away from it.
+      const s = ((b[0][0] - a[0][0]) * db[1] - (b[0][1] - a[0][1]) * db[0]) / cross;
+      const x = [a[0][0] + s * da[0], a[0][1] + s * da[1]];
+      const away = (g) => {
+        const near = Math.hypot(g[0][0] - x[0], g[0][1] - x[1]) <= Math.hypot(g[1][0] - x[0], g[1][1] - x[1]) ? 0 : 1;
+        return at(g, near === 0 ? 0.65 : 0.35);
+      };
+      const picks = [away(a), away(b)];
+      const ua = unit([picks[0][0] - x[0], picks[0][1] - x[1]]);
+      const ub = unit([picks[1][0] - x[0], picks[1][1] - x[1]]);
+      const expected = (Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) * 180) / Math.PI;
+      const bis = unit([ua[0] + ub[0], ua[1] + ub[1]]);
+      const r = Math.max(off, Math.min(Math.hypot(picks[0][0] - x[0], picks[0][1] - x[1]), Math.hypot(picks[1][0] - x[0], picks[1][1] - x[1])));
+      return { picks, place: [x[0] + r * bis[0], x[1] + r * bis[1]], expected, unit: 'angle' };
+    }
+    if (lines !== undefined) return { problem: kind + ' takes from and to, not lines' };
+    if (!(isUV(from) && isUV(to))) return { problem: kind + ' needs from and to: two points [u, v] in mm' };
+    const du = to[0] - from[0];
+    const dv = to[1] - from[1];
+    const mid = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+    if (kind === 'horizontal') {
+      if (!(Math.abs(du) > 1e-6)) return { problem: 'horizontal needs points apart across (u)' };
+      return { picks: [from, to], place: [mid[0], Math.min(from[1], to[1]) - off], others: [[mid[0], Math.max(from[1], to[1]) + off]],
+        expected: Math.abs(du), unit: 'length' };
+    }
+    if (kind === 'vertical') {
+      if (!(Math.abs(dv) > 1e-6)) return { problem: 'vertical needs points apart up and down (v)' };
+      return { picks: [from, to], place: [Math.max(from[0], to[0]) + off, mid[1]], others: [[Math.min(from[0], to[0]) - off, mid[1]]],
+        expected: Math.abs(dv), unit: 'length' };
+    }
+    const len = Math.hypot(du, dv);
+    if (!(len > 1e-6)) return { problem: 'aligned needs two different points' };
+    if (Math.abs(du) < 1e-6 || Math.abs(dv) < 1e-6) return { problem: 'These points are level or upright: use horizontal or vertical' };
+    // Square off the pair, but inside the box the two points span: a label outside it gives the
+    // horizontal or vertical distance instead (read live 2026-12-24: 15.06 mm across for an 18.03 mm pair
+    // with the label 9 mm off).
+    const n = [-dv / len, du / len];
+    const inBox = 0.6 * Math.min(Math.abs(du) / 2 / Math.abs(n[0]), Math.abs(dv) / 2 / Math.abs(n[1]));
+    const k = Math.min(off, inBox);
+    return { picks: [from, to], place: [mid[0] + n[0] * k, mid[1] + n[1] * k],
+      others: [[mid[0] - n[0] * k, mid[1] - n[1] * k]], expected: len, unit: 'length' };
+  }
+
+  /** A typed dimension value: a number gets the unit of what it measures; text is typed as it is. */
+  const dimensionText = (value, kind) => (typeof value === 'number' ? value + (kind === 'angle' ? ' deg' : ' mm') : String(value).trim());
+
+  function amountOf(shown, kind) {
+    try {
+      const q = scalar(String(shown));
+      return q && q.kind === kind ? q.amount : NaN;
+    } catch {
+      return NaN;
+    }
+  }
+
+  /**
+   * A dimension between sketch entities in the open sketch, at points given in the plane's mm (the view
+   * is measured first): see dimensionPlan for the kinds. Before anything is typed, the value Onshape
+   * measures must match what the picks describe (within 3 %, at least 0.5 mm or 0.5 degrees), so a press
+   * that took other geometry is undone rather than typed. A value that leaves the sketch in error
+   * (over-defined) is undone as well. Returns { ok, kind, value, measured, expected, label, state }: label
+   * is where the dimension's text was put, in mm, for editDimension later. Geometry that is not fully
+   * defined moves when a value is typed: give later dimensions the new positions.
+   */
+  async function dimensionBetween(options = {}) {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    const first = dimensionPlan(options);
+    if (first.problem) return { ok: false, reason: first.problem };
+    const sketch = openSketchName();
+    let frame = measuredView && measuredView.sketch === sketch ? measuredView.frame : null;
+    if (!frame) {
+      frame = await sketchFrame();
+      if (!frame.ok) return frame;
+      measuredView = { sketch, frame };
+    }
+    const plan = dimensionPlan(options, Math.max(8, 35 / frame.pxPerMm));
+    const tries = (plan.tries || [plan.picks].flatMap((picks) => [plan.place, ...(plan.others || [])].map((place) => ({ picks, place }))))
+      .filter((t) => onCanvas(frame, [...t.picks, t.place].map((p) => toPx(frame, p))));
+    if (!tries.length) return { ok: false, reason: 'The picks or the label are off screen: zoom out' };
+    await hidePartsForSketch();
+    const vp = viewport();
+    const text = dimensionText(options.value, options.kind);
+    const base = { kind: options.kind, value: text, expected: plan.expected };
+    let box = null;
+    let unsettled = false;
+    for (const t of tries) {
+      key('Escape');
+      await activate(SEL.sketchTools.dimension);
+      for (const p of [...t.picks, t.place]) {
+        const [x, y] = toPx(frame, p);
+        await pressCanvas(vp, x, y);
+      }
+      const settled = await settledBox();
+      unsettled = unsettled || !!settled.unsettled;
+      if (settled.box) {
+        box = settled.box;
+        base.label = t.place;
+        break;
+      }
+      key('Escape');
+      await sleep(300);
+    }
+    if (!box) {
+      return Object.assign(base, { ok: false, reason: unsettled ? 'The value box kept changing and never settled (undone)'
+        : 'No value box opened: a press missed the geometry' });
+    }
+    const measured = box.value;
+    const got = amountOf(measured, plan.unit);
+    const tol = Math.max(0.5, 0.03 * plan.expected);
+    if (!(Math.abs(got - plan.expected) <= tol)) {
+      // Escape would commit the wrong dimension at its measured value: undo it.
+      key('Escape');
+      await sleep(300);
+      await activate(SEL.tools.undo);
+      await sleep(900);
+      return Object.assign(base, { ok: false, measured,
+        reason: 'Onshape measured ' + measured + ' where ' + plan.expected.toFixed(3) + (plan.unit === 'angle' ? ' deg' : ' mm') +
+          ' was expected: a press took other geometry (undone)' });
+    }
+    await setField(box, text);
+    await sleep(300);
+    const closed = !visible(doc.querySelector(SEL.canvasValueBox));
+    const state = await sketchState();
+    if (/^error/.test(state)) {
+      await activate(SEL.tools.undo);
+      await sleep(900);
+      return Object.assign(base, { ok: false, measured, state, reason: 'The dimension over-defined the sketch (' + state + '): undone' });
+    }
+    return Object.assign(base, { ok: closed, measured, state, reason: closed ? undefined : 'The value box stayed open' });
+  }
+
+  // Constraint icons on a small shape cover its corners and catch the presses meant for them (seen live
+  // 2026-12-24 on a 24 x 14 rectangle), so they are hidden while dimensioning, as for shapes.
+  const dimensionTool = (options) => iconsHidden(() => dimensionBetween(options));
+
+  /**
+   * Change one dimension of an existing sketch: open it for editing, look at it through its plane's named
+   * view (the camera is the same each time, read live 2026-12-24), double press the dimension's text at
+   * label ([u, v] mm, as dimension() returned it), type value, and close the sketch. from, when given, is
+   * the value the dimension must show now ("40 deg", 12): anything else there is left alone and the edit
+   * cancelled. A number takes the unit the dimension shows (deg or mm).
+   */
+  async function editDimension({ sketch, view, label, value, from } = {}) {
+    if (typeof sketch !== 'string' || !sketch.trim()) return { ok: false, reason: 'sketch needs the sketch\'s name' };
+    if (!SEL.namedViews[view]) return { ok: false, reason: "view must be the sketch plane's named view: Top, Front or Right" };
+    if (!isUV(label)) return { ok: false, reason: 'label needs [u, v] in mm: where the dimension\'s text is' };
+    if (!(finiteMm(value) ? value > 0 : typeof value === 'string' && value.trim())) {
+      return { ok: false, reason: 'value must be a positive number or text such as "#w"' };
+    }
+    const count = reader.featureCount();
+    const opened = await editFeature(sketch);
+    if (!opened.ok) return { ok: false, reason: opened.reason || 'Could not open ' + sketch + ' for editing' };
+    const giveUp = async (reason, extra = {}) => {
+      key('Escape');
+      await sleep(300);
+      await cancelSketch(count);
+      return Object.assign({ ok: false, sketch, reason, cancelled: !openDialog() }, extra);
+    };
+    viewFor(view);
+    await sleep(1500);
+    const frame = await sketchFrame();
+    if (!frame.ok) return giveUp(frame.reason);
+    const [x, y] = toPx(frame, label);
+    if (!onCanvas(frame, [[x, y]])) return giveUp('The label is off screen: zoom out');
+    await hidePartsForSketch();
+    const typed = await iconsHidden(async () => {
+      const vp = viewport();
+      key('Escape');
+      await sleep(200);
+      await pressCanvas(vp, x, y, null, true);
+      const box = await waitFor(() => {
+        const b = doc.querySelector(SEL.canvasValueBox);
+        return visible(b) ? b : null;
+      }, 1500);
+      if (!box) return { problem: 'No dimension text at ' + JSON.stringify(label) + ' in ' + sketch };
+      const old = box.value;
+      const isAngle = /deg|degree|°|rad/.test(old);
+      const kind = isAngle ? 'angle' : 'length';
+      if (from !== undefined) {
+        const want = typeof from === 'number' ? from : amountOf(from, kind);
+        if (!(Math.abs(amountOf(old, kind) - want) <= 1e-6 * Math.max(1, Math.abs(want)))) {
+          return { problem: 'The dimension there reads ' + old + ', not ' + from + ': nothing was changed', old };
+        }
+      }
+      const text = typeof value === 'number' ? value + (isAngle ? ' deg' : ' mm') : String(value).trim();
+      await setField(box, text);
+      await sleep(500);
+      return { old, text };
+    });
+    if (typed.problem) return giveUp(typed.problem, typed.old ? { old: typed.old } : {});
+    const { old, text } = typed;
+    const state = await sketchState();
+    if (/^error/.test(state)) return giveUp('The new value leaves the sketch in error (' + state + '): edit cancelled', { old, state });
+    const closed = await closeSketch();
+    return { ok: !!closed.ok, sketch, old, value: text, state: closed.state, reason: closed.ok ? undefined : closed.reason };
   }
 
   // ---------- measuring ----------
@@ -4610,6 +4882,7 @@ function createActions(doc, win, SEL, reader) {
     // Any feature or sketch tool
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(draw), dimensionAt: inDialog(dimensionAt),
+    dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
     hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };
 }

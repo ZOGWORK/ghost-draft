@@ -2,6 +2,23 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.37.0
+
+- `dimension({ kind, ... })` adds a dimension between sketch entities in the open sketch, at points given in
+  the plane's mm: `horizontal`, `vertical` or `aligned` between two points (`from`, `to`), `parallel`
+  between two parallel lines and `angle` between two lines (`lines: [[[u, v], [u, v]], [[u, v], [u, v]]]`),
+  and `diameter` or `radius` of a circle or arc (`center`, `size`). Ghost Draft works out what Onshape should
+  measure from the picks, and types the value only when Onshape's measured value agrees (within 3 %). A press
+  that took other geometry is undone, not typed over (seen live: an angle that came back as a 32 mm length).
+  A value that over-defines the sketch is undone too. The result gives `label`, where the dimension's text
+  went, in mm.
+- `editDimension({ sketch, view, label, value, from })` changes one dimension of an existing sketch: it opens
+  the sketch, looks through its plane's named view, double-presses the text at `label`, types the value and
+  closes the sketch. No feature is added. `from` makes it refuse when the dimension there shows another value.
+- Constraint icons are hidden while dimensioning, as for shapes: on a small rectangle they covered the corners
+  and caught the presses. The view is measured once per open sketch and reused. A calibration line whose end
+  lands on drawn geometry now tries the next spot instead of failing.
+
 ## 0.36.1
 
 - Every feature action that reports `ok: false` after its feature was made now says why in `reason`: the
