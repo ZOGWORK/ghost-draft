@@ -484,10 +484,21 @@ function createActions(doc, win, SEL, reader) {
     await scrollPartsToTop();
     const partsAfter = reader.partCount();
     const partsOk = !expectParts || (Number.isInteger(partsBefore) && Number.isInteger(partsAfter) && expectParts(partsBefore, partsAfter));
-    const ok = added === 1 && fresh.length === 1 && named.length === 1 && !bad.length && !openDialog() && partsOk;
+    // A dialog can take a moment to go once the feature is in the list: give it that before judging.
+    const dialogLeft = !!openDialog() && !(await waitFor(() => !openDialog(), 2000));
+    const ok = added === 1 && fresh.length === 1 && named.length === 1 && !bad.length && !dialogLeft && partsOk;
+    // Every failure says why, so a feature that is in the tree but judged wrong can be told from one
+    // that was never made (seen live: an extrude made two parts without an error and reported ok: false).
+    const reason = ok ? undefined
+      : added !== 1 ? 'Expected one new feature, the Features count rose by ' + added
+        : named.length !== 1 ? 'The new feature ' + (fresh[0] ? fresh[0].name : '?') + ' is not the expected kind'
+          : bad.length ? 'The new feature has an ' + (bad[0].error ? 'error' : 'warning') + ': ' + bad[0].message
+            : dialogLeft ? 'A dialog was still open after the feature was made'
+              : 'The part count went from ' + partsBefore + ' to ' + partsAfter + ', not as this operation should';
     return Object.assign(
       {
         ok,
+        reason,
         made: fresh.map((f) => f.name + (f.error ? ' [error: ' + f.message + ']' : f.warning ? ' [warning: ' + f.message + ']' : '')),
         partsBefore,
         partsAfter,
