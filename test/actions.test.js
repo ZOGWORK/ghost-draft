@@ -1202,6 +1202,32 @@ describe('dimensions between entities (0.37.0)', () => {
   });
 });
 
+describe('slot (0.40.0)', () => {
+  it('refuses a slot it cannot draw before touching the page', async () => {
+    const { gd } = setup();
+    expect((await gd.slot({ from: [0, 0], to: [20, 0], width: 8 })).reason).toMatch(/Open a sketch first/);
+    const open = setup('<div class="feature-dialog">Sketch 9 Sketch plane Top plane</div>').gd;
+    expect((await open.slot({ from: [0, 0], width: 8 })).reason).toMatch(/from and to need/);
+    expect((await open.slot({ from: [0], to: [20, 0], width: 8 })).reason).toMatch(/from and to need/);
+    expect((await open.slot({ from: [5, 5], to: [5, 5], width: 8 })).reason).toMatch(/must differ/);
+    expect((await open.slot({ from: [0, 0], to: [20, 0], width: 0 })).reason).toMatch(/width must be a positive/);
+    expect((await open.slot({ from: [0, 0], to: [20, 0], width: '#w' })).reason).toMatch(/width must be a positive/);
+  });
+
+  it('tries each of a list of angles for a radius, in order', () => {
+    const { gd } = setup();
+    const r = gd.dimensionPlan({ kind: 'radius', center: [0, 0], size: 10, angle: [45, -45, 0], value: 4 }, 8);
+    expect(r.tries).toHaveLength(3);
+    const [a, b, c] = r.tries.map((t) => t.picks[0]);
+    expect(a[0]).toBeCloseTo(10 * Math.SQRT1_2, 9);
+    expect(a[1]).toBeCloseTo(10 * Math.SQRT1_2, 9);
+    expect(b[1]).toBeCloseTo(-10 * Math.SQRT1_2, 9);
+    expect(c[0]).toBeCloseTo(10, 9);
+    expect(r.picks).toEqual(r.tries[0].picks);
+    expect(gd.dimensionPlan({ kind: 'radius', center: [0, 0], size: 10, angle: [], value: 4 }, 8).tries).toHaveLength(8);
+  });
+});
+
 describe('offset (0.39.0)', () => {
   it('works out where to press for a circle and for lines', () => {
     const { gd } = setup();

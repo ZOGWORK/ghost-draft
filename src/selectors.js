@@ -150,6 +150,10 @@ var GD_SELECTORS = {
     // Offset, read live 2026-12-24: press the curves, rest the pointer on the side to offset to, then press
     // the preview curve; a canvas value box opens at "5 mm" (flip, OK, cancel) and the typed distance makes it.
     offset: 'Offset',
+    // Slot, read live 2026-12-24 (opened through tool search): press a line, then press again to place the
+    // slot round it. It comes out 20 mm wide whatever the pointer's distance, with its own width dimension
+    // (a diameter label straight up from one end); no value box opens.
+    slot: 'Slot',
   },
 
   // Sketch Linear pattern's preview, read live 2026-12-20 (build 1.225.1001599, Top plane): instance

@@ -4563,6 +4563,177 @@ function createActions(doc, win, SEL, reader) {
 
   const offset = (options) => iconsHidden(() => offsetSketch(options));
 
+  // ---------- slot (0.40.0) ----------
+
+  /**
+   * A straight slot from `from` to `to` ([u, v] mm, the centres of its round ends) of `width` mm, fully
+   * defined. The centre line is drawn and Onshape's Slot tool placed round it; Onshape draws it at its own
+   * width (worked out from the line's length and the slot's area) with its own width dimension. The line
+   * then gets its length, the from end its place from the planes and the line its direction (Horizontal,
+   * Vertical, or the to end placed across), and last the width dimension is typed. Checked: both ends read
+   * back exactly, the sketch is fully defined, and the slot's area where it can be read. Adds 4 dimensions
+   * and a constraint (or 5 dimensions). Returns { ok, placedWidth, length, placed, widthSet, area, ends, state }.
+   */
+  async function slotSketch({ from, to, width } = {}) {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    if (!(isUV(from) && isUV(to))) return { ok: false, reason: 'from and to need [u, v] in mm: the centres of the slot\'s ends' };
+    const len = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    if (!(len > 1e-6)) return { ok: false, reason: 'from and to must differ' };
+    if (!(finiteMm(width) && width > 0)) return { ok: false, reason: 'width must be a positive number of mm' };
+    const frame = await openSketchView();
+    if (!frame.ok) return frame;
+    const dir = [(to[0] - from[0]) / len, (to[1] - from[1]) / len];
+    const n = [-dir[1], dir[0]];
+    const r = width / 2;
+    const along = (t, out) => [from[0] + t * (to[0] - from[0]) + out * n[0], from[1] + t * (to[1] - from[1]) + out * n[1]];
+    const ends = [[from[0] - dir[0] * r, from[1] - dir[1] * r], [to[0] + dir[0] * r, to[1] + dir[1] * r]];
+    if (!onCanvas(frame, [...ends, along(0.5, r), along(0.5, -r)].map((p) => toPx(frame, p)))) {
+      return { ok: false, reason: 'The slot would be off screen: zoom out' };
+    }
+    if (r * frame.pxPerMm < 8) return { ok: false, reason: 'Too small on screen to pick: zoom in' };
+    await hidePartsForSketch();
+    const vp = viewport();
+    const a = toPx(frame, from);
+    const b = toPx(frame, to);
+    const line = await drawLineBetween(vp, a, b);
+    if (!line) return { ok: false, reason: 'The centre line could not be drawn' };
+    key('Escape');
+    await activate(SEL.sketchTools.slot);
+    await sleep(400);
+    const pick = toPx(frame, along(0.3, 0));
+    await hoverCanvas(vp, pick[0], pick[1]);
+    press(vp.el, { x: vp.cx + pick[0], y: vp.cy + pick[1], target: vp.el, hovered: true });
+    await sleep(500);
+    const side = toPx(frame, along(0.3, r));
+    // Unsnapped, as the line was, so the placing press takes no constraint to nearby geometry.
+    await unsnapped(async () => {
+      for (let i = 1; i <= 8; i++) {
+        move(vp, vp.cx + pick[0] + ((side[0] - pick[0]) * i) / 8, vp.cy + pick[1] + ((side[1] - pick[1]) * i) / 8);
+        await sleep(80);
+      }
+      await hoverCanvas(vp, side[0], side[1]);
+      press(vp.el, { x: vp.cx + side[0], y: vp.cy + side[1], target: vp.el, hovered: true });
+      await sleep(1000);
+    });
+    key('Escape');
+    await sleep(300);
+    // Onshape draws the slot at its own width (20 mm, read live 2026-12-24, whatever the pointer's
+    // distance) and dimensions that width itself, so a radius dimension on an end over-defines the sketch.
+    // The drawn width is worked out from the centre line's length and the slot's area; the centre line is
+    // then held (length, and the from end's place) so that typing the width moves only the sides.
+    const mid = toPx(frame, along(0.5, 0));
+    const lenRead = SEL.lengthReadout.exec((await readoutAt(vp, mid[0], mid[1])) || '');
+    // Inside the slot but clear of the centre line's pick zone: step out a few px at a time.
+    const readArea = async () => {
+      // The middle first, then nearer the ends: the length's label and line can sit over the middle.
+      for (const t of [0.5, 0.3, 0.7]) {
+        for (const px of [8, -8, 14, -14, 22]) {
+          const inside = toPx(frame, along(t, px / frame.pxPerMm));
+          const m = /^Area:\s*([\d.]+)/.exec((await readoutAt(vp, inside[0], inside[1])) || '');
+          if (m) return Number(m[1]);
+        }
+      }
+      return null;
+    };
+    const A = await readArea();
+    if (!lenRead || A === null) {
+      return { ok: false, reason: 'The slot was not found after placing it (centre line ' + !!lenRead + ', region ' + (A !== null) + ')' };
+    }
+    const L = Number(lenRead[1]);
+    const placedWidth = (-L + Math.sqrt(L * L + Math.PI * A)) / (Math.PI / 2);
+    measuredView = { sketch: openSketchName(), frame };
+    const kind = Math.abs(dir[1]) < 1e-9 ? 'horizontal' : Math.abs(dir[0]) < 1e-9 ? 'vertical' : 'aligned';
+    const length = await dimensionBetween({ kind, from, to,
+      value: kind === 'aligned' ? len : Math.abs(kind === 'horizontal' ? to[0] - from[0] : to[1] - from[1]) });
+    if (!length.ok) return { ok: false, placedWidth, length, reason: 'The slot\'s length was not set: ' + length.reason };
+    // The from end placed from the planes as a circle's centre is, labels clear of the slot drawn now.
+    const half = (placedWidth / 2) * frame.pxPerMm;
+    const fromPx = toPx(frame, from);
+    const xs = [a[0], b[0]];
+    const ys = [a[1], b[1]];
+    const above = Math.min(...ys, frame.origin[1]) - half - 45;
+    const beside = Math.max(...xs, frame.origin[0]) + half + 45;
+    const placed = [];
+    placed.push(await placeFrom(frame, fromPx, [(fromPx[0] + frame.origin[0]) / 2, above], from[0], 0, landedAt(frame, from, 0)));
+    placed.push(await placeFrom(frame, fromPx, [beside, (fromPx[1] + frame.origin[1]) / 2], from[1], 1, landedAt(frame, from, 1)));
+    // The centre line's direction: Horizontal or Vertical when it lies along an axis, else the to end
+    // placed across too (a length alone leaves the line free to turn).
+    const pressLine = toPx(frame, along(0.7, 0));
+    placed.push(kind === 'aligned'
+      ? await placeFrom(frame, b, [beside, (b[1] + frame.origin[1]) / 2], to[1], 1, landedAt(frame, to, 1))
+      : await constrain(kind === 'horizontal' ? 'Horizontal' : 'Vertical', [pressLine]));
+    if (!placed.every((d) => d && d.ok)) return { ok: false, placedWidth, length, placed, reason: 'The slot\'s place was not set' };
+    // Onshape's width label stands straight up (+v) from the `to` end, about twice the width out (read live
+    // 2026-12-24: 40 mm for 20 mm, level and sloping slots alike); spots around there are tried, then the
+    // same along the slot's side, and the value read is checked before anything is typed.
+    const out = (px) => 2 * placedWidth + px / frame.pxPerMm;
+    const spots = [[0, 1], n].flatMap((d) => [0, 4, 9, -4, 14].map((px) => toPx(frame, [to[0] + d[0] * out(px), to[1] + d[1] * out(px)])));
+    const widthSet = await editLabelNear(vp, spots.filter((p) => onCanvas(frame, [p])), placedWidth, width + ' mm');
+    if (!widthSet.ok) return { ok: false, placedWidth, length, placed, widthSet, reason: 'The slot\'s width was not set: ' + widthSet.reason };
+    // The region's area, where it can be read: only the right length and width give it. In a narrow slot
+    // the length's label and line can cover every spot tried (seen live 2026-12-24 on an 8 mm sloping slot
+    // that extruded exactly), so an unread area is reported as null and the ends and state decide.
+    const area = await readArea();
+    const wantArea = len * width + (Math.PI * width * width) / 4;
+    const areaOk = area === null || Math.abs(area - wantArea) <= 0.01;
+    const placedEnds = [await checkPoint(frame, from), await checkPoint(frame, to)];
+    const state = await sketchState();
+    const ok = areaOk && placedEnds.every((e) => e.ok) && state === 'defined';
+    return { ok, placedWidth, length, placed, widthSet, area, ends: placedEnds, state,
+      reason: ok ? undefined : !areaOk ? 'The slot\'s area reads ' + area + ' mm², not ' + wantArea.toFixed(3)
+        : !placedEnds.every((e) => e.ok) ? 'The slot\'s ends are not where they should be' : 'The sketch is ' + state };
+  }
+
+  /**
+   * Double-press each spot (px from the viewport centre) until a dimension's value box opens reading
+   * `expect` mm (within 3%, at least 0.5), then type text. A box reading anything else is closed untouched.
+   */
+  async function editLabelNear(vp, spots, expect, text) {
+    for (const [x, y] of spots) {
+      key('Escape');
+      await sleep(200);
+      await pressCanvas(vp, x, y, null, true);
+      const box = await waitFor(() => {
+        const b = doc.querySelector(SEL.canvasValueBox);
+        return visible(b) ? b : null;
+      }, 1500);
+      if (!box) continue;
+      const old = box.value;
+      if (!(Math.abs(amountOf(old, 'length') - expect) <= Math.max(0.5, 0.03 * expect))) {
+        key('Escape');
+        await sleep(300);
+        continue;
+      }
+      await setField(box, text);
+      await sleep(500);
+      const state = await sketchState();
+      if (/^error/.test(state)) {
+        await activate(SEL.tools.undo);
+        await sleep(900);
+        return { ok: false, old, state, reason: 'The value left the sketch in error (' + state + '): undone' };
+      }
+      return { ok: true, old, value: text };
+    }
+    return { ok: false, reason: 'No width label found near the slot' };
+  }
+
+  /** A line between two px points (from the viewport centre), drawn unsnapped; true once drawn. */
+  async function drawLineBetween(vp, a, b) {
+    await activate(SEL.sketchTools.line);
+    await sleep(300);
+    await unsnapped(async () => {
+      await pressCanvas(vp, a[0], a[1]);
+      for (let i = 1; i <= 5; i++) move(vp, vp.cx + a[0] + ((b[0] - a[0]) * i) / 5, vp.cy + a[1] + ((b[1] - a[1]) * i) / 5);
+      await pressCanvas(vp, b[0], b[1]);
+    });
+    key('Escape');
+    await sleep(300);
+    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    return isCurveReadout((await readoutAt(vp, mid[0], mid[1])) || '');
+  }
+
+  const slot = (options) => iconsHidden(() => slotSketch(options));
+
   // ---------- dimensions between sketch entities (0.37.0) ----------
 
   const isUV = (p) => Array.isArray(p) && p.length === 2 && finiteMm(...p);
@@ -4581,7 +4752,8 @@ function createActions(doc, win, SEL, reader) {
    * along, the label beyond their ends. kind 'angle': two segments that are not parallel, the label inside
    * the angle their pressed points make, on its bisector. off is the label's distance from the geometry.
    * kind 'diameter' or 'radius': center and size (the radius drawn now, mm) of a circle or arc, pressed
-   * on the curve at angle degrees (the diagonals, then the axes, when no angle is given).
+   * on the curve at angle degrees, or at each of a list of angles in turn (the diagonals, then the axes,
+   * when no angle is given).
    * Returns { picks, place, others, tries, expected, unit } or { problem }: others are label places on
    * the far side and tries whole other ways to press, for when the first is off screen or misses.
    */
@@ -4598,7 +4770,8 @@ function createActions(doc, win, SEL, reader) {
       // then the axes are kept for when one is covered (an arc only has some of them). A label that lands
       // on other geometry takes it as a second entity and no value box opens (seen live 2026-12-24: every
       // diagonal of a hole centred in a 20 mm high rectangle put its label on the rectangle's edges).
-      const angles = Number.isFinite(angle) ? [angle] : [45, 135, 225, 315, 0, 90, 180, 270];
+      const angles = Array.isArray(angle) && angle.length && angle.every(Number.isFinite) ? angle
+        : Number.isFinite(angle) ? [angle] : [45, 135, 225, 315, 0, 90, 180, 270];
       const tries = angles.map((deg) => {
         const d = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
         return { picks: [[center[0] + size * d[0], center[1] + size * d[1]]], place: [center[0] + (size + off) * d[0], center[1] + (size + off) * d[1]] };
@@ -5063,7 +5236,7 @@ function createActions(doc, win, SEL, reader) {
     // Any feature or sketch tool
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(draw), dimensionAt: inDialog(dimensionAt),
-    trim: inDialog(trim), offset: inDialog(offset), offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
+    trim: inDialog(trim), offset: inDialog(offset), slot: inDialog(slot), offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
     hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };
 }
