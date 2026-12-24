@@ -159,6 +159,10 @@ var GD_SELECTORS = {
     // digits set the sides and Enter makes it. It has a centre point, a sides count ("5x") and no dimension;
     // the tool stays on until Escape.
     polygon: 'Inscribed polygon',
+    // Sketch fillet, read live 2026-12-24: press a corner point and a preview shows at the last radius used
+    // (with an "R…" label wherever it lands); Enter opens the canvas value box at that radius, and the typed
+    // radius makes the fillet, with its own radius dimension. Typed digits do nothing.
+    fillet: 'Sketch fillet',
   },
 
   // Sketch Linear pattern's preview, read live 2026-12-20 (build 1.225.1001599, Top plane): instance

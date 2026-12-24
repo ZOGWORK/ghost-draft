@@ -2,6 +2,15 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.42.0
+
+- `sketchFillet({ at: [[u, v], ...], radius })` rounds corners of the open sketch with Onshape's Sketch
+  fillet. Each corner is pressed, then Enter opens the canvas value box at the last radius used (typing
+  digits does nothing), and the radius is typed: a number in mm or text such as `"#r"`. Each fillet keeps
+  the radius as its own dimension. Read live: the corner's point stays where dimensions hang on it, so the
+  box is the evidence. It only opens with a corner pressed. Checked: a point is at each corner before, the
+  box opened and closed on the radius, and the sketch is not in error.
+
 ## 0.41.0
 
 - `polygon({ center, sides, diameter })` draws a regular polygon, fully defined, with Onshape's Inscribed

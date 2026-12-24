@@ -16,6 +16,25 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Sketch fillet (0.42.0)
+
+Run live 2026-12-24 in the "Ghost Draft 2" Part Studio, same setup as the polygon runs below.
+
+First checked by hand on a 20 × 12 rectangle:
+- With Sketch fillet on, a press on a corner selects its point and shows a preview at the last radius
+  used (R20 at first, red because it did not fit), with an `R…` label wherever it lands.
+- Typed digits and Tab do nothing. A double press on the label opens the canvas box at `20 mm`; typing
+  `3 mm` made an R3 fillet with its own R3 dimension.
+- On the next corner, Enter opened the same box (`3 mm`, with ✓ and ✗). Typing `4 mm` made an R4.
+- The corner's point stays after the fillet, where the rectangle's dimensions hang on it.
+
+| Run | Result | Volume |
+| --- | --- | --- |
+| `rectangle({ width: 20, height: 12, center: [−90, 10] })`, then `sketchFillet({ at: [[−100, 4], [−80, 4], [−80, 16], [−100, 16]], radius: 3 })` with the first check (no point after) | all four R3 fillets made; the check wrongly said the corners were still there; the sketch was cancelled | |
+| The same with `radius: 2.5` (last radius 3, so the typed value had to take), the final code | `ok: true`, all four corners, sketch `defined` | Part 44 703.90486 mm³ = (240 − (4 − π)·2.5²)·3 |
+
+`extrude({ sketch: 'Sketch 47', depth: 3, operation: 'New' })`. Nothing was deleted.
+
 ## Polygon (0.41.0)
 
 Run live 2026-12-24 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1571 × 795), Onshape build

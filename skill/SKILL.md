@@ -1,6 +1,6 @@
 ---
 name: ghost-draft
-description: Model parts in Onshape through the user's signed-in browser tab, without the Onshape API. Inject Ghost Draft, sketch with typed dimensions and constraints, extrude, surface extrude, thicken, revolve, loft, sweep, fillet, chamfer, hole, draft, pattern, shell, split, boolean and mirror, and trim overlapping shapes into one outline, offset curves, draw slots and polygons, dimension between points, lines and angles and edit existing dimensions, drive sketch sizes from variables, keep the feature tree within a budget, and check every step by reading the feature list and the part's volume.
+description: Model parts in Onshape through the user's signed-in browser tab, without the Onshape API. Inject Ghost Draft, sketch with typed dimensions and constraints, extrude, surface extrude, thicken, revolve, loft, sweep, fillet, chamfer, hole, draft, pattern, shell, split, boolean and mirror, and trim overlapping shapes into one outline, offset curves, draw slots and polygons, fillet sketch corners, dimension between points, lines and angles and edit existing dimensions, drive sketch sizes from variables, keep the feature tree within a budget, and check every step by reading the feature list and the part's volume.
 ---
 
 # Modelling in Onshape with Ghost Draft
@@ -177,6 +177,13 @@ A regular polygon, fully defined, one edge flat at the bottom; `diameter` touche
 
 ```js
 await G.polygon({ center: [25, 15], sides: 6, diameter: 12 });  // hexagon 12 across flats
+```
+
+Round sketch corners (no new feature; each fillet keeps its own radius dimension):
+
+```js
+await G.rectangle({ width: 20, height: 12, center: [-90, 10] });
+await G.sketchFillet({ at: [[-100, 4], [-80, 4], [-80, 16], [-100, 16]], radius: 2.5 });
 ```
 
 Sketch sizes can be variables too, so the sketch follows them and a resize adds no feature:
@@ -357,6 +364,7 @@ part count changed the way the operation should.
 | `variable({ name, value, type })` | `#name = value`. `type`: 'Length' (default, mm), 'Angle' (deg), 'Number'. Use as `'#name'` in any value. |
 | `setVariable({ name, value, type })` | New value for `#name` through Edit; ok when its row reads it and nothing fails to regenerate. |
 | `offset({ circle: { center, diameter }, side, distance })`, `offset({ lines, side, distance })` | Onshape's Offset in the open sketch: a circle `out` or `in`, or lines (segments `[[u, v], [u, v]]`, offset together) toward `side`, a point on that side of the first line. `distance` in mm or text. ok when a curve reads back where the offset belongs. Lines are not verified live yet. |
+| `sketchFillet({ at, radius })` | In the open sketch: rounds each corner `[u, v]` (mm) in `at` to `radius` (mm or text). ok when each corner had a point, its radius box opened and closed on the value, and the sketch is not in error. The corner points stay where dimensions hang on them. |
 | `polygon({ center, sides, diameter })` | In the open sketch: a regular polygon of 3 to 99 `sides` centred at `center` (`[u, v]` mm), one edge flat along the bottom, `diameter` mm across the circle touching every edge's middle (across flats for even sides). Fully defined (3 dimensions and a Horizontal). ok when the centre and the bottom-right corner read back exactly and the sketch is defined; a failure after drawing returns `sketchModified: true`. |
 | `slot({ from, to, width })` | In the open sketch: a straight slot whose round ends are centred on `from` and `to` (`[u, v]` mm), `width` mm wide, fully defined (adds 4 dimensions and a Horizontal/Vertical constraint, or 5 dimensions when it slopes). ok when both ends read back exactly and the sketch is defined; `area` is the region's area when it could be read, else null. A failure after drawing returns `sketchModified: true`: the slot drawn so far stays, so `cancelSketch()` before trying again. Needs the slot at least 16 px wide on screen. |
 | `trim({ at })` | In the open sketch: each `[u, v]` (mm) on a piece of curve to remove; Onshape trims it back to the nearest crossings. Checked before (a curve is there) and after (none is left). Returns `{ ok, trimmed: [{ at, ok, before, after }], state }`. |

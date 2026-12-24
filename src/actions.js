@@ -2620,8 +2620,8 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * The profile of a rectangle with rounded corners: four lines joined by quarter-round tangent arcs,
-   * drawn and fully defined by profile(). Onshape's own Sketch fillet tool fillets a pressed corner at
-   * its last-used radius and opens no value box (seen live), so the corners are drawn, not filleted.
+   * drawn and fully defined by profile(). (sketchFillet() rounds existing corners with Onshape's Sketch
+   * fillet: its value box opens on Enter, read live 2026-12-24. Drawn corners keep this shape one profile.)
    */
   function roundedRectangle({ width, height, center, cornerRadius: r }) {
     const [cu, cv] = center;
@@ -4437,6 +4437,68 @@ function createActions(doc, win, SEL, reader) {
 
   const trim = (options) => iconsHidden(() => trimSketch(options));
 
+  // ---------- sketch fillet (0.42.0) ----------
+
+  /**
+   * Round corners of the open sketch with Onshape's Sketch fillet: each `at` ([u, v] mm) a corner point,
+   * `radius` mm (or text such as "#r"). The corner is pressed, Enter opens the value box at the last radius
+   * used, and the radius is typed; the fillet keeps it as its own dimension. Checked: a point is at each
+   * corner before, the box opened (only a pressed corner opens it) and closed on the radius, and the sketch
+   * is not in error. Returns { ok, radius, filleted: [{ at, ok }], state }.
+   */
+  async function filletSketch({ at, radius } = {}) {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    const points = Array.isArray(at) && at.length && at.every(isUV) ? at : null;
+    if (!points) return { ok: false, reason: 'at needs one or more corner points [u, v] in mm' };
+    if (!(finiteMm(radius) ? radius > 0 : typeof radius === 'string' && radius.trim())) {
+      return { ok: false, reason: 'radius must be a positive number of mm or text such as "#r"' };
+    }
+    const frame = await openSketchView();
+    if (!frame.ok) return frame;
+    const px = points.map((p) => toPx(frame, p));
+    if (!onCanvas(frame, px)) return { ok: false, reason: 'A corner is off screen: zoom out' };
+    await hidePartsForSketch();
+    const vp = viewport();
+    const text = typeof radius === 'number' ? radius + ' mm' : radius.trim();
+    const filleted = [];
+    for (let i = 0; i < points.length; i++) {
+      const [x, y] = px[i];
+      key('Escape');
+      const before = await checkPoint(frame, points[i]);
+      if (!before.ok) {
+        filleted.push({ at: points[i], ok: false, before: before.read, reason: 'No corner point here' });
+        continue;
+      }
+      await activate(SEL.sketchTools.fillet);
+      await sleep(300);
+      await hoverCanvas(vp, x, y);
+      press(vp.el, { x: vp.cx + x, y: vp.cy + y, target: vp.el, hovered: true });
+      await sleep(600);
+      key('Enter');
+      const settled = await settledBox(6000);
+      if (!settled.box) {
+        key('Escape');
+        await sleep(300);
+        filleted.push({ at: points[i], ok: false, reason: settled.unsettled ? 'The radius box kept changing (undone)' : 'No radius box opened' });
+        continue;
+      }
+      await setField(settled.box, text);
+      await sleep(800);
+      const closed = !visible(doc.querySelector(SEL.canvasValueBox));
+      key('Escape');
+      await sleep(300);
+      // The corner's point stays (Onshape keeps it where dimensions hang on it, read live 2026-12-24), so the
+      // box is the evidence: it only opens with a corner pressed, and closes once the radius is taken.
+      filleted.push({ at: points[i], ok: closed, reason: closed ? undefined : 'The radius box stayed open' });
+    }
+    const state = await sketchState();
+    const bad = filleted.find((f) => !f.ok);
+    return { ok: !bad && !/^error/.test(state), radius: text, filleted, state,
+      reason: bad ? bad.reason + ' at ' + JSON.stringify(bad.at) : /^error/.test(state) ? 'The sketch is in error: ' + state : undefined };
+  }
+
+  const sketchFillet = (options) => iconsHidden(() => filletSketch(options));
+
   // ---------- offset (0.39.0) ----------
 
   /** Move the pointer onto px [x, y] (from the viewport centre) in small steps and rest, as a hover. */
@@ -5324,7 +5386,7 @@ function createActions(doc, win, SEL, reader) {
     // Any feature or sketch tool
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(draw), dimensionAt: inDialog(dimensionAt),
-    trim: inDialog(trim), offset: inDialog(offset), slot: inDialog(slot), polygon: inDialog(polygon), offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
+    trim: inDialog(trim), offset: inDialog(offset), slot: inDialog(slot), polygon: inDialog(polygon), sketchFillet: inDialog(sketchFillet), offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
     hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };
 }
