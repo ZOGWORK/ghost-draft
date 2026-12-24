@@ -1202,6 +1202,39 @@ describe('dimensions between entities (0.37.0)', () => {
   });
 });
 
+describe('offset (0.39.0)', () => {
+  it('works out where to press for a circle and for lines', () => {
+    const { gd } = setup();
+    const c = gd.offsetPlan({ circle: { center: [-75, -15], diameter: 10 }, side: 'out', distance: 3 });
+    const at = (deg, r) => [-75 + r * Math.cos((deg * Math.PI) / 180), -15 + r * Math.sin((deg * Math.PI) / 180)];
+    for (const [got, want] of [[c.picks[0], at(200, 5)], [c.hover, at(200, 13)], [c.preview, at(260, 10)], [c.check, at(135, 8)]]) {
+      expect(got[0]).toBeCloseTo(want[0], 9);
+      expect(got[1]).toBeCloseTo(want[1], 9);
+    }
+    const inward = gd.offsetPlan({ circle: { center: [0, 0], diameter: 30 }, side: 'in', distance: 2 });
+    expect(Math.hypot(...inward.check)).toBeCloseTo(13, 9);
+    const l = gd.offsetPlan({ lines: [[[0, 0], [20, 0]]], side: [5, -9], distance: 4 });
+    expect(l).toMatchObject({ picks: [[8, 0]], check: [10, -4] });
+    expect(l.preview[1]).toBeCloseTo(-5, 9);
+    expect(l.hover[1]).toBeCloseTo(-8, 9);
+    expect(gd.offsetPlan({ lines: [[[0, 0], [20, 0]]], side: [5, 9], distance: '#gap' }).check).toBe(null);
+  });
+
+  it('refuses an offset it cannot plan before touching the page', async () => {
+    const { gd } = setup();
+    const r = (o) => gd.offsetPlan(o).problem;
+    expect(r({ circle: { center: [0, 0], diameter: 10 }, side: 'out', distance: 0 })).toMatch(/distance must be/);
+    expect(r({ circle: { center: [0, 0] }, side: 'out', distance: 2 })).toMatch(/circle needs/);
+    expect(r({ circle: { center: [0, 0], diameter: 10 }, side: 'up', distance: 2 })).toMatch(/side must be 'out' or 'in'/);
+    expect(r({ circle: { center: [0, 0], diameter: 10 }, side: 'in', distance: 2 })).toMatch(/smaller than the radius/);
+    expect(r({ circle: { center: [0, 0], diameter: 10 }, lines: [[[0, 0], [1, 0]]], side: 'out', distance: 2 })).toMatch(/not both/);
+    expect(r({ lines: [], side: [0, 1], distance: 2 })).toMatch(/Give lines/);
+    expect(r({ lines: [[[0, 0], [1, 0]]], side: [5, 0], distance: 2 })).toMatch(/side must be off the first line/);
+    expect(r({ lines: [[[0, 0], [1, 0]]], distance: 2 })).toMatch(/side needs/);
+    expect((await gd.offset({ circle: { center: [0, 0], diameter: 10 }, side: 'out', distance: 2 })).reason).toMatch(/Open a sketch first/);
+  });
+});
+
 describe('trim (0.38.0)', () => {
   it('refuses a trim it cannot do before touching the page', async () => {
     const { gd } = setup();

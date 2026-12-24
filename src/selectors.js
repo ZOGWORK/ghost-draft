@@ -121,6 +121,9 @@ var GD_SELECTORS = {
   lengthReadout: /^Length:\s*(-?[\d.]+)\s*mm/,
   // A press inside a closed sketch region reads its area ("Area:538.859mm2", read live 2026-12-24)
   regionReadout: /^Area:/,
+  // Sketch Offset's preview, read live 2026-12-24: drawn 5 mm out on the pointer's side, its distance label
+  // half way out and a flip arrow beyond it; a press on the preview curve opens the distance box.
+  offsetPreview: { distance: 5 },
   // A selected sketch point's readout
   pointReadout: /^Point:/,
 
@@ -144,6 +147,9 @@ var GD_SELECTORS = {
     // Read live 2026-12-24 (build 1.225.1002124): the sketch toolbar's Trim (m), Offset (o), Sketch fillet
     // (shift+f) and Inscribed polygon.
     trim: 'Trim',
+    // Offset, read live 2026-12-24: press the curves, rest the pointer on the side to offset to, then press
+    // the preview curve; a canvas value box opens at "5 mm" (flip, OK, cancel) and the typed distance makes it.
+    offset: 'Offset',
   },
 
   // Sketch Linear pattern's preview, read live 2026-12-20 (build 1.225.1001599, Top plane): instance

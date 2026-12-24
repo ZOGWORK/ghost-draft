@@ -4420,11 +4420,7 @@ function createActions(doc, win, SEL, reader) {
       // Trim acts on the piece the pointer hovers, highlighted a moment after the pointer arrives: a press
       // with no hover first trims nothing (read live 2026-12-24; a real hover then a click trimmed). So the
       // pointer comes in over a few steps and rests before the press.
-      for (let k = 8; k >= 0; k--) {
-        move(vp, vp.cx + x - k * 2, vp.cy + y - k);
-        await sleep(80);
-      }
-      await sleep(600);
+      await hoverCanvas(vp, x, y);
       press(vp.el, { x: vp.cx + x, y: vp.cy + y, target: vp.el, hovered: true });
       await sleep(800);
       key('Escape');
@@ -4440,6 +4436,132 @@ function createActions(doc, win, SEL, reader) {
   }
 
   const trim = (options) => iconsHidden(() => trimSketch(options));
+
+  // ---------- offset (0.39.0) ----------
+
+  /** Move the pointer onto px [x, y] (from the viewport centre) in small steps and rest, as a hover. */
+  async function hoverCanvas(vp, x, y) {
+    for (let k = 8; k >= 0; k--) {
+      move(vp, vp.cx + x - k * 2, vp.cy + y - k);
+      await sleep(80);
+    }
+    await sleep(600);
+  }
+
+  const isCurveReadout = (text) => !!text && !SEL.regionReadout.test(text);
+
+  /**
+   * Where to press for an offset, all in the plane's mm. lines: segments [[u, v], [u, v]] offset together
+   * toward side (a point on that side of the first line). circle: { center, diameter } offset 'out' or
+   * 'in'. Returns { picks, hover, preview, check, sign } or { problem }: picks are on the curves; hover
+   * chooses the side; preview is on Onshape's preview curve (SEL.offsetPreview mm out) away from where the
+   * preview's distance label shows, which is on the hover's ray (read live 2026-12-24); check is where the
+   * new curve must be once `distance` is typed.
+   */
+  function offsetPlan({ lines, circle, side, distance } = {}) {
+    if (!(finiteMm(distance) ? distance > 0 : typeof distance === 'string' && distance.trim())) {
+      return { problem: 'distance must be a positive number of mm or text such as "#gap"' };
+    }
+    const d = finiteMm(distance) ? distance : null;
+    const pre = SEL.offsetPreview.distance;
+    if (circle !== undefined) {
+      if (lines !== undefined) return { problem: 'Give lines or circle, not both' };
+      if (!(circle && isUV(circle.center) && finiteMm(circle.diameter) && circle.diameter > 0)) {
+        return { problem: 'circle needs center: [u, v] and diameter in mm' };
+      }
+      if (side !== 'out' && side !== 'in') return { problem: "side must be 'out' or 'in' for a circle" };
+      const r = circle.diameter / 2;
+      const sign = side === 'out' ? 1 : -1;
+      if (sign < 0 && (r <= pre || (d !== null && r <= d))) return { problem: 'An inward offset must be smaller than the radius' };
+      const at = (deg, rr) => [circle.center[0] + rr * Math.cos((deg * Math.PI) / 180), circle.center[1] + rr * Math.sin((deg * Math.PI) / 180)];
+      return { picks: [at(200, r)], hover: at(200, r + sign * (pre + 3)), preview: at(260, r + sign * pre),
+        check: d === null ? null : at(135, r + sign * d) };
+    }
+    if (!(Array.isArray(lines) && lines.length && lines.every(isSegment))) {
+      return { problem: 'Give lines: segments [[u, v], [u, v]] in mm, or circle: { center, diameter }' };
+    }
+    if (!isUV(side)) return { problem: 'side needs a point [u, v] in mm on the side to offset to' };
+    const [a, b] = lines[0];
+    const dir = unit([b[0] - a[0], b[1] - a[1]]);
+    let n = [-dir[1], dir[0]];
+    const s = (side[0] - a[0]) * n[0] + (side[1] - a[1]) * n[1];
+    if (Math.abs(s) < 1e-6) return { problem: 'side must be off the first line' };
+    if (s < 0) n = [-n[0], -n[1]];
+    const along = (t, out) => [a[0] + t * (b[0] - a[0]) + out * n[0], a[1] + t * (b[1] - a[1]) + out * n[1]];
+    const picks = lines.map((g) => [g[0][0] + 0.4 * (g[1][0] - g[0][0]), g[0][1] + 0.4 * (g[1][1] - g[0][1])]);
+    return { picks, hover: along(0.25, pre + 3), preview: along(0.75, pre), check: d === null ? null : along(0.5, d) };
+  }
+
+  /**
+   * Offset sketch curves with Onshape's Offset tool: lines (segments offset together, toward side) or a
+   * circle (out or in), by distance (mm, or text such as "#gap"). The curves are pressed, the pointer rests
+   * on the chosen side, the preview is pressed, and the distance is typed in the box Onshape opens. Checked
+   * before (a curve under each pick) and after (a curve where the offset must be, for a numeric distance).
+   * Returns { ok, distance, found, state }.
+   */
+  async function offsetSketch(options = {}) {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    const plan = offsetPlan(options);
+    if (plan.problem) return { ok: false, reason: plan.problem };
+    const frame = await openSketchView();
+    if (!frame.ok) return frame;
+    const pts = [...plan.picks, plan.hover, plan.preview, ...(plan.check ? [plan.check] : [])].map((p) => toPx(frame, p));
+    if (!onCanvas(frame, pts)) return { ok: false, reason: 'A point is off screen: zoom out' };
+    await hidePartsForSketch();
+    const vp = viewport();
+    const px = plan.picks.map((p) => toPx(frame, p));
+    for (let i = 0; i < px.length; i++) {
+      key('Escape');
+      const before = await readoutAt(vp, px[i][0], px[i][1]);
+      if (!isCurveReadout(before)) return { ok: false, reason: 'No curve at ' + JSON.stringify(plan.picks[i]), before };
+    }
+    key('Escape');
+    await activate(SEL.sketchTools.offset);
+    await sleep(300);
+    for (const [x, y] of px) {
+      await hoverCanvas(vp, x, y);
+      press(vp.el, { x: vp.cx + x, y: vp.cy + y, target: vp.el, hovered: true });
+      await sleep(400);
+    }
+    // The side first, then a press on the preview curve away from its label: a press on empty canvas does
+    // nothing, and the preview's label and flip arrow take presses for themselves.
+    const hover = toPx(frame, plan.hover);
+    await hoverCanvas(vp, hover[0], hover[1]);
+    const at = toPx(frame, plan.preview);
+    await hoverCanvas(vp, at[0], at[1]);
+    press(vp.el, { x: vp.cx + at[0], y: vp.cy + at[1], target: vp.el, hovered: true });
+    // The box can take seconds to open on a busy machine (seen live 2026-12-24: it showed after the check
+    // had given up); Enter with the preview showing opens it too.
+    let settled = await settledBox(6000);
+    if (!settled.box && !settled.unsettled) {
+      key('Enter');
+      settled = await settledBox(6000);
+    }
+    if (!settled.box) {
+      key('Escape');
+      await sleep(300);
+      return { ok: false, reason: settled.unsettled ? 'The distance box kept changing and never settled (undone)'
+        : 'No distance box opened: the curves or the press on the preview missed' };
+    }
+    const text = typeof options.distance === 'number' ? options.distance + ' mm' : String(options.distance).trim();
+    await setField(settled.box, text);
+    await sleep(800);
+    const closed = !visible(doc.querySelector(SEL.canvasValueBox));
+    key('Escape');
+    await sleep(300);
+    let found = null;
+    if (plan.check) {
+      const q = toPx(frame, plan.check);
+      found = (await readoutAt(vp, q[0], q[1])) || '';
+    }
+    const state = await sketchState();
+    const ok = closed && !/^error/.test(state) && (found === null || isCurveReadout(found));
+    return { ok, distance: text, found, state,
+      reason: ok ? undefined : !closed ? 'The distance box stayed open' : /^error/.test(state) ? 'The sketch is in error: ' + state
+        : 'No curve where the offset should be' };
+  }
+
+  const offset = (options) => iconsHidden(() => offsetSketch(options));
 
   // ---------- dimensions between sketch entities (0.37.0) ----------
 
@@ -4941,7 +5063,7 @@ function createActions(doc, win, SEL, reader) {
     // Any feature or sketch tool
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(draw), dimensionAt: inDialog(dimensionAt),
-    trim: inDialog(trim), dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
+    trim: inDialog(trim), offset: inDialog(offset), offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
     hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };
 }

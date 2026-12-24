@@ -16,6 +16,27 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Offset (0.39.0)
+
+Run live 2026-12-24 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1571 × 795), Onshape build
+1.225.1002124, on the Top plane (3.84 px/mm), while another program kept the machine busy.
+
+Read live first, by hand: with Offset on, a press on a curve selects it, and the pointer on one side shows a
+preview 5 mm out, with a distance label half way out on the pointer's ray and a flip arrow beyond. A press on
+empty canvas, on the label or on the arrow does not make the offset. A press on the preview curve elsewhere
+opens a canvas box reading `5 mm` (flip, OK, cancel). Typing the distance makes the offset (a 30 mm edge
+offset 4 mm). A synthetic press on the preview opened the box only after several seconds, or after Enter.
+
+| Run | Result | Volume |
+| --- | --- | --- |
+| `Sketch 36`: Ø10 circle at [−75, −15] (`shapes`), `offset({ circle: { center: [−75, −15], diameter: 10 }, side: 'out', distance: 3 })` | `ok: true`, the check at 135 degrees read `Diameter:16.000mm`; sketch `defined` | |
+| `extrude({ depth: 4, operation: 'New', regions: { view: 'Top', at: [[−75, −21.5]] } })` (a point in the ring) | `ok: true`, `Extrude 27`, parts 32 → 33 | Part 33 490.08845 mm³ = π(8² − 5²)·4 = 156π |
+
+Not run live: `lines`, `side: 'in'`, a distance given as text. The probe sketches were cancelled.
+
+Feature tree after: `… Sketch 35, Extrude 26, Sketch 36, Extrude 27` (Features 87); parts `Part 1 … Part 33`.
+Nothing was deleted.
+
 ## Trim (0.38.0)
 
 Run live 2026-12-24 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1571 × 795), Onshape build
