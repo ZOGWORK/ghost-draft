@@ -16,6 +16,39 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Sketch sizes from variables and the feature budget (0.36.0)
+
+Run live 2026-12-23 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1571 × 795), Onshape build
+1.225.1002124, on the Top plane among the parts of earlier runs (about 3.85 px/mm).
+
+Probe first with 0.35.0: a rectangle with `width: '#gd_w'` typed the variable and Onshape showed the
+dimension as "fx 12", but the height then missed, because the rectangle had been drawn without knowing
+the variable's value. That sketch was cancelled (Features 73 before and after).
+
+With 0.36.0:
+
+| Run | Result | Volumes |
+| --- | --- | --- |
+| `budget(3)`, then `variable({ name: 'gd_s', value: 10 })` | `ok: true`, `#gd_s = 10 mm`; budget `{ max: 3, start: 73 }` | |
+| `Sketch 30`: `shapes([{ rectangle: { width: '#gd_s', height: 8, center: [-60, 40] } }])`, then `shapes([{ circle: { diameter: '#gd_s', center: [-40, 40] } }])`, `closeSketch()` | both `ok: true`, sketch `defined`, `partsShown: true` | |
+| `extrude({ sketch: 'Sketch 30', depth: 5 })` | `Extrude 22`, parts 26 → 28, no error; reported `ok: false` with no reason (see below) | Part 27 400 mm³ (10·8·5), Part 28 392.69908 mm³ (π·5²·5) |
+| A fourth feature, `newSketch('Top')`, with the budget used (3 of 3) | refused before touching the page: `overBudget: true`, "Feature budget reached: 3 of 3 features added …" | |
+| `budget(null)`; `Sketch 31`: Ø`#gd_s` at [−20, 40]; `extrude` 5 mm | `ok: true`, `Extrude 23`, parts 28 → 29 | Part 29 392.69908 mm³ |
+| `setVariable({ name: 'gd_s', value: 14 })` | `#gd_s = 14 mm`, Features 78 before and after | Part 27 560 mm³ (14·8·5), Part 28 769.6902 mm³ (π·7²·5); Part 29 gone (below) |
+| `setVariable({ name: 'gd_s', value: 10 })` | `ok: true`, Features 78 | 400, 392.69908, 392.69908 mm³ again |
+
+Three shapes and a resize took five features (a variable, two sketches and two extrudes: Features 73 to
+78); the resize itself added none.
+
+Open from this run: `Extrude 22` reported `ok: false` although it made two parts without an error, and the
+same call on `Sketch 31` reported `ok: true`; the cause was not isolated. At 14 mm Part 29 left the parts
+list and came back at 10 mm: the extrudes were made without an `operation`, so Onshape used the operation
+last chosen in this document, and the larger circle merged into a neighbouring part. The guide now tells
+agents to give extrudes an operation.
+
+Feature tree after: `… Sketch 29, Extrude 21, #gd_s = 10 mm, Sketch 30, Extrude 22, Sketch 31, Extrude 23`
+(Features 78); parts `Part 1 … Part 29`. Nothing was deleted.
+
 ## Sketches in crowded views (0.35.0)
 
 Run live 2026-12-22 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1389 × 635), Onshape build

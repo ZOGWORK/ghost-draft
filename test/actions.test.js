@@ -1097,6 +1097,52 @@ describe('variables (0.33.0)', () => {
   });
 });
 
+describe('feature budget (0.36.0)', () => {
+  it('refuses every feature-making action once the budget is used, and nothing else', async () => {
+    const { doc, gd } = setup();
+    expect(gd.budget()).toEqual({ ok: true, max: null });
+    expect(gd.budget(0).ok).toBe(false);
+    expect(gd.budget(2.5).ok).toBe(false);
+    expect(gd.budget(2)).toEqual({ ok: true, max: 2, start: 7, used: 0, left: 2 });
+    doc.querySelector(SEL.featuresTitle).textContent = 'Features (9)';
+    expect(gd.budget()).toMatchObject({ used: 2, left: 0 });
+    for (const r of [await gd.newSketch('Top'), await gd.extrude({ sketch: 'Sketch 1', depth: 3 }),
+      await gd.variable({ name: 't', value: 3 }), await gd.fillet({ edges: [], radius: 1 })]) {
+      expect(r.ok).toBe(false);
+      expect(r.overBudget).toBe(true);
+      expect(r.reason).toMatch(/Feature budget reached: 2 of 2/);
+    }
+    // Reading and measuring are not features: they are never held back by the budget.
+    expect((await gd.massProperties('Part 1')).overBudget).toBeUndefined();
+    expect(gd.budget(null)).toEqual({ ok: true, max: null });
+    expect((await gd.variable({ name: 't' })).overBudget).toBeUndefined();
+    expect(gd.actionInProgress()).toBeFalsy();
+  });
+});
+
+describe('sizes from variables (0.36.0)', () => {
+  const rows = '<div class="os-list-item"><div class="os-list-item-label"><span class="os-list-item-name">#gd_w = 12 mm</span></div></div>' +
+    '<div class="os-list-item"><div class="os-list-item-label"><span class="os-list-item-name">#gd_n = 3</span></div></div>';
+
+  it('refuses a size that is neither a number nor a known length variable before drawing', async () => {
+    const { gd } = setup(rows + '<div class="feature-dialog">Sketch 9 Sketch plane Top plane</div>');
+    expect((await gd.rectangle({ width: '#gd_w * 2', height: 8 })).reason).toMatch(/width takes one length variable/);
+    expect((await gd.rectangle({ width: 'twelve', height: 8, center: [0, 0] })).reason).toMatch(/center needs/);
+    expect((await gd.circle({ diameter: '#nope', center: [0, 0] })).reason).toMatch(/No length variable #nope/);
+    expect((await gd.circle({ diameter: '#gd_n', center: [0, 0] })).reason).toMatch(/No length variable #gd_n/);
+    const r = await gd.shapes([{ circle: { diameter: 5, center: [0, 0] } }, { rectangle: { width: '#gd_x', height: 4, center: [9, 9] } }]);
+    expect(r.reason).toMatch(/^Shape 1: No length variable #gd_x/);
+    const round = await gd.shapes([{ rectangle: { width: '#gd_w', height: 8, center: [0, 0], cornerRadius: 1 } }]);
+    expect(round.reason).toMatch(/not supported with cornerRadius/);
+  });
+
+  it('recognises a plain variable reference only', () => {
+    expect(SEL.variableRefPattern.exec('#gd_w')[1]).toBe('gd_w');
+    expect(SEL.variableRefPattern.test('#gd_w + 1 mm')).toBe(false);
+    expect(SEL.variableRefPattern.test('gd_w')).toBe(false);
+  });
+});
+
 describe('surfaces (0.32.0)', () => {
   it('refuses a surface extrude or thicken it cannot set up before touching the page', async () => {
     const { gd } = setup();

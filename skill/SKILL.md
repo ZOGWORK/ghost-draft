@@ -1,6 +1,6 @@
 ---
 name: ghost-draft
-description: Model parts in Onshape through the user's signed-in browser tab, without the Onshape API. Inject Ghost Draft, sketch with typed dimensions and constraints, extrude, surface extrude, thicken, revolve, loft, sweep, fillet, chamfer, hole, draft, pattern, shell, split, boolean and mirror, and check every step by reading the feature list and the part's volume.
+description: Model parts in Onshape through the user's signed-in browser tab, without the Onshape API. Inject Ghost Draft, sketch with typed dimensions and constraints, extrude, surface extrude, thicken, revolve, loft, sweep, fillet, chamfer, hole, draft, pattern, shell, split, boolean and mirror, and drive sketch sizes from variables, keep the feature tree within a budget, and check every step by reading the feature list and the part's volume.
 ---
 
 # Modelling in Onshape with Ghost Draft
@@ -127,6 +127,32 @@ Drive sizes from variables so one change resizes the model:
 await G.variable({ name: 'plate_t', value: 6 });                       // #plate_t = 6 mm
 await G.extrude({ sketch: 'Sketch 24', depth: '#plate_t', operation: 'New' });
 await G.setVariable({ name: 'plate_t', value: 8 });                    // the extrude follows: 6 -> 8 mm
+```
+
+Sketch sizes can be variables too, so the sketch follows them and a resize adds no feature:
+
+```js
+await G.variable({ name: 'hole_d', value: 10 });
+await G.newSketch('Top');
+await G.shapes([{ rectangle: { width: '#hole_d', height: 8, center: [-60, 40] } },
+  { circle: { diameter: '#hole_d', center: [-40, 40] } }]);           // dimensions read "fx 10"
+await G.closeSketch();
+await G.extrude({ sketch: 'Sketch 30', depth: 5, operation: 'New' });
+await G.setVariable({ name: 'hole_d', value: 14 });                    // both shapes resize, 0 new features
+```
+
+Only a single variable works as a sketch size (`'#hole_d'`, not `'#hole_d * 2'`): Ghost Draft reads its
+value to draw the shape. Give extrudes an `operation`: without one Onshape reuses the last operation chosen
+in the document, and a body that grows into a neighbour with Add merges into it.
+
+Keep the tree small. A simple part should take tens of features, not hundreds: one sketch with all the
+shapes on a plane, one extrude for them, one fillet for all edges of a radius, patterns for repeats, and
+variables for shared sizes. Set a cap at the start of a build and read what is left as you go:
+
+```js
+G.budget(30);          // { max: 30, used: 0, left: 30 }; past it, feature actions return overBudget: true
+G.budget();            // { max: 30, used: 7, left: 23 }
+G.budget(null);        // no cap
 ```
 
 A value given as text is typed as it is, so expressions work: `depth: '#plate_t * 2'`. A variable can only
@@ -264,7 +290,7 @@ part count changed the way the operation should.
 | `rectangle({ width, height, at, size, anchor })` | Older form: corner rectangle at screen px. `anchor: 'origin'` pins the bottom-left corner to the Origin. |
 | `circle({ diameter, at, radiusPx, anchor })` | Older form: centre-point circle at screen px; leave `diameter` out to size it with a constraint. |
 | `profile({ points, close })` | Closed profile of lines and tangent arcs at mm points: `[u, v]` is a line to that point, `{ to: [u, v], arc: 'tangent' }` an arc leaving the previous segment smoothly; `close: 'tangent'` closes with an arc. Drawn as one chain, level and upright lines get Horizontal and Vertical, every other freedom a dimension from a default plane. ok only when the sketch is fully defined and every corner reads back exactly. Returns the enclosed `area` in mm². |
-| `shapes([...])` | Several shapes in the open sketch, the view measured once: `{ rectangle: { width, height, center, cornerRadius } }`, `{ circle: { diameter, center } }`, `{ profile: { points, close } }`, `{ mirror: { of: [indexes], about: 'u' \| 'v' } }`, `{ pattern: { of: [indexes], count, spacing, along: 'u' \| 'v' } }`. Add `construction: true` to a rectangle, circle or profile to draw it as construction geometry: dimensioned and read back like any shape, then switched with Onshape's Construction toggle and read back as construction; it makes no region, so the feature from the sketch ignores it (mirror and pattern of it are refused). A mirror copies earlier shapes across the plane's axis u = 0 or v = 0 with Onshape's Mirror tool and a construction line on that axis, so the copies stay tied to the originals; each copy's corners, centres and diameters are read back. A pattern repeats earlier shapes with Onshape's sketch Linear pattern: `count` instances in all, originals included, `spacing` mm apart along u or v (negative for the other way); it needs a circle or a side along an axis among its shapes, spacing wider than the shapes, and copies clear of drawn geometry, and every copy is read back. A circle the same size as an earlier one gets Equal instead of its own diameter; every circle's diameter is read back. `cornerRadius` rounds a rectangle's corners (drawn as a profile). ok only when every shape is placed and read back and the sketch is fully defined. |
+| `shapes([...])` | Several shapes in the open sketch, the view measured once: `{ rectangle: { width, height, center, cornerRadius } }`, `{ circle: { diameter, center } }` (a width, height or diameter may be a length variable, `'#name'`, which the dimension then follows), `{ profile: { points, close } }`, `{ mirror: { of: [indexes], about: 'u' \| 'v' } }`, `{ pattern: { of: [indexes], count, spacing, along: 'u' \| 'v' } }`. Add `construction: true` to a rectangle, circle or profile to draw it as construction geometry: dimensioned and read back like any shape, then switched with Onshape's Construction toggle and read back as construction; it makes no region, so the feature from the sketch ignores it (mirror and pattern of it are refused). A mirror copies earlier shapes across the plane's axis u = 0 or v = 0 with Onshape's Mirror tool and a construction line on that axis, so the copies stay tied to the originals; each copy's corners, centres and diameters are read back. A pattern repeats earlier shapes with Onshape's sketch Linear pattern: `count` instances in all, originals included, `spacing` mm apart along u or v (negative for the other way); it needs a circle or a side along an axis among its shapes, spacing wider than the shapes, and copies clear of drawn geometry, and every copy is read back. A circle the same size as an earlier one gets Equal instead of its own diameter; every circle's diameter is read back. `cornerRadius` rounds a rectangle's corners (drawn as a profile). ok only when every shape is placed and read back and the sketch is fully defined. |
 | `roundedRectangle({ width, height, center, cornerRadius })` | The profile `shapes` draws for a rounded rectangle, for `planProfile` to check first. |
 | `planProfile({ points, close })` | The same profile worked out without drawing: arc centres and radii, the area, or the reason it cannot be drawn. |
 | `sketchFrame()` | The open sketch's measured view: Origin on screen and px per mm, from a throwaway line read back and undone. |
@@ -280,6 +306,7 @@ part count changed the way the operation should.
 | `chamfer({ edges, distance })` | Equal-distance chamfer; `edges` as for `fillet`. |
 | `variable({ name, value, type })` | `#name = value`. `type`: 'Length' (default, mm), 'Angle' (deg), 'Number'. Use as `'#name'` in any value. |
 | `setVariable({ name, value, type })` | New value for `#name` through Edit; ok when its row reads it and nothing fails to regenerate. |
+| `budget(max)` | Cap the features one build may add: `budget(30)`; feature actions past it return `overBudget: true` untouched. `budget()` reads `{ max, used, left }`; `budget(null)` removes it. |
 | `surfaceExtrude({ sketch, depth })` | Open surface from a sketch's curves, Blind; `surfacesAfter` must be one more. |
 | `thicken({ surfaces, thickness, opposite })` | Surfaces (rows of the Surfaces group) into one new part, one way by `thickness`. |
 | `loft({ profiles })` | Solid, New loft through two or more profile sketches, in order (rows of the feature list). |
