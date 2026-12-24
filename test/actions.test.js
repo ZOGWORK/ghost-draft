@@ -1202,6 +1202,18 @@ describe('dimensions between entities (0.37.0)', () => {
   });
 });
 
+describe('sketch fillet (0.42.0)', () => {
+  it('refuses a fillet it cannot do before touching the page', async () => {
+    const { gd } = setup();
+    expect((await gd.sketchFillet({ at: [[0, 0]], radius: 2 })).reason).toMatch(/Open a sketch first/);
+    const open = setup('<div class="feature-dialog">Sketch 9 Sketch plane Top plane</div>').gd;
+    expect((await open.sketchFillet({ at: [], radius: 2 })).reason).toMatch(/at needs one or more corner points/);
+    expect((await open.sketchFillet({ at: [[0]], radius: 2 })).reason).toMatch(/at needs/);
+    expect((await open.sketchFillet({ at: [[0, 0]], radius: 0 })).reason).toMatch(/radius must be a positive/);
+    expect((await open.sketchFillet({ at: [[0, 0]], radius: ' ' })).reason).toMatch(/radius must be a positive/);
+  });
+});
+
 describe('polygon (0.41.0)', () => {
   it('refuses a polygon it cannot draw before touching the page', async () => {
     const { gd } = setup();
