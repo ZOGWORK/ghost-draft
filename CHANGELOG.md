@@ -2,6 +2,13 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.50.0
+
+- `hole`, `fillet` and `chamfer` sizes can follow a variable: `diameter: '#hole_d'`, `radius: '#thk / 6'`. One change of
+  `#hole_d` then turns every M5 hole into M6. Text without a variable is refused, since "5" would be five of
+  whatever unit the document uses.
+- `hole` picks the part in `scope` when Onshape left Merge scope empty, and says what to do when none was given.
+
 ## 0.49.0
 
 - `constrain(name, picks, { mm: true })` and `draw(tool, points, { mm: true })` take points in the sketch plane's mm,

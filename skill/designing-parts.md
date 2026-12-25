@@ -172,7 +172,8 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 - Circles under 24 px across are refused. Zoom in first: `await G.zoomTo({ from: [0, -20], to: [50, 20] })` right after `newSketch`, with two corners of the area you will draw in. The Origin always stays in view.
 - `draw` snaps to what is near, which often adds the Horizontal, Vertical or Coincident that you want. In a tab with other parts it can also snap to them: use `showOnly` before `newSketch`.
 - `fillet` and `chamfer` take edges from one view per feature. Edges seen end-on or hidden can't be picked. If another part is in the way, use `showOnly`.
-- `hole` sizes, `fillet` radius and sketch positions take numbers only. When a size must follow a variable, use a sketched circle with `diameter: '#hole_d'` and a `Remove` extrude instead of `hole`.
+- `hole`, `fillet` and `chamfer` sizes take a number or text with a variable in it, such as `'#hole_d'` or `'#thk / 4'`. Sketch positions take numbers only.
+- `hole` goes the way that an extrude from the same sketch goes. When the part is on the other side, give `opposite: true` and `scope`.
 - An expression works in `extrude` depth and `dimension` value. A `width`, `height` or `diameter` in a shape takes one variable name only, so make a variable for the expression.
 - Give `operation` and `scope` on every extrude. Without them a growing body can merge with its neighbour.
 
