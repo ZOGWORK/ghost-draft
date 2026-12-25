@@ -111,9 +111,25 @@ function createActions(doc, win, SEL, reader) {
   /** Type a value into an Angular-bound input and commit it with Enter. */
   // enter: false commits by leaving the field instead. In a feature dialog Onshape can take Enter as
   // OK and commit the whole dialog before the remaining fields are set (seen live with Transform).
+  /**
+   * Focus or blur an input so the page hears of it. A browser sends no focus or blur event while its window
+   * is not the active one, and Onshape commits a typed value on blur: with the user in another window, a
+   * typed depth stayed at 25 mm (seen live 2026-12-25). The missing event is sent here.
+   */
+  function heard(input, type) {
+    let fired = false;
+    const note = () => { fired = true; };
+    input.addEventListener(type, note);
+    input[type]();
+    input.removeEventListener(type, note);
+    if (fired) return;
+    dispatch(input, new win.FocusEvent(type));
+    if (type === 'focus') dispatch(input, new win.FocusEvent('focusin', { bubbles: true }));
+  }
+
   async function setField(input, value, { enter = true } = {}) {
     checkTab();
-    input.focus();
+    heard(input, 'focus');
     const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set;
     checkTab();
     setter.call(input, value);
@@ -125,7 +141,7 @@ function createActions(doc, win, SEL, reader) {
       }
     } else {
       checkTab();
-      input.blur();
+      heard(input, 'blur');
       dispatch(input, new win.FocusEvent('focusout', { bubbles: true }));
     }
     await sleep(600);
@@ -3012,19 +3028,37 @@ function createActions(doc, win, SEL, reader) {
    * Draft dialog's icon changes with its state, so a caller there can check that the press took.
    */
   async function flipDirection() {
-    const arrows = [SEL.flipDirectionIcon, SEL.oppositeDirectionIcon].concat(SEL.flipRotationIcons);
-    const href = (u) => u.getAttribute('href') || u.getAttribute('xlink:href');
-    const arrow = () => {
-      const d = openDialog();
-      return d && Array.from(d.querySelectorAll('use')).find((u) => arrows.includes(href(u)));
-    };
-    const use = arrow();
+    const use = directionArrow();
     if (!use) throw new Error('No direction arrow in the open dialog');
-    const from = href(use);
+    const from = iconHref(use);
     press(use.parentElement.closest(SEL.iconButton) || use.parentElement);
     await sleep(1200);
-    const after = arrow();
-    return { from, to: after ? href(after) : null };
+    const after = directionArrow();
+    return { from, to: after ? iconHref(after) : null };
+  }
+
+  const iconHref = (u) => u.getAttribute('href') || u.getAttribute('xlink:href');
+
+  /** The open dialog's direction arrow (its <use>), or undefined. */
+  function directionArrow() {
+    const arrows = [SEL.flipDirectionIcon, SEL.oppositeDirectionIcon].concat(SEL.flipRotationIcons);
+    const d = openDialog();
+    return (d && Array.from(d.querySelectorAll('use')).find((u) => arrows.includes(iconHref(u)))) || undefined;
+  }
+
+  /**
+   * Set the open dialog's direction, whatever it is now: the way New starts, or the other way. Onshape turns
+   * the arrow by itself when Remove or Intersect is chosen (Thicken, read live 2026-12-25), so the operation
+   * comes first and the arrow is read, not assumed. Returns true when it had to be pressed.
+   */
+  async function setDirection(opposite) {
+    const want = opposite ? SEL.flipDirectionIcon : SEL.oppositeDirectionIcon;
+    const now = directionArrow();
+    if (!now) throw new Error('No direction arrow in the open dialog');
+    if (iconHref(now) === want) return false;
+    const { to } = await flipDirection();
+    if (to !== want) throw new Error('The direction did not change when pressed (' + to + ')');
+    return true;
   }
 
   async function selectSketch(sketch) {
@@ -3649,9 +3683,8 @@ function createActions(doc, win, SEL, reader) {
   /** Why an operation and scope for a loft, sweep or thicken cannot be used, or null. */
   function operationProblem({ operation = 'New', scope } = {}) {
     if (!BODY_OPERATIONS.includes(operation)) return 'operation must be one of ' + BODY_OPERATIONS.join(', ');
-    if (scope === undefined) return null;
-    if (operation === 'New') return 'scope is for Add, Remove or Intersect: the parts to merge with or cut';
-    return rowNames(scope, 1) ? null : 'scope needs a part name or a list of different part names';
+    if (operation === 'New') return scope === undefined ? null : 'scope is for Add, Remove or Intersect: the parts to merge with or cut';
+    return rowNames(scope, 1) ? null : operation + ' needs scope: a part name or a list of different part names';
   }
 
   /**
@@ -3718,7 +3751,8 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * Loft through two or more profile sketches, in order: loft({ profiles: ['Sketch 17', 'Sketch 18'] }).
-   * A Solid, New part; the profiles are rows of the feature list.
+   * A Solid body; the profiles are rows of the feature list. operation New (default) makes a part; Add,
+   * Remove and Intersect need scope, the part or parts to work on.
    */
   async function loft(opts = {}) {
     const problem = bodyProblem('loft', opts);
@@ -3728,7 +3762,7 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * Sweep a profile sketch along the curves of a path sketch: sweep({ profiles: 'Sketch 19', path: 'Sketch 20' }).
-   * A Solid, New part; both are rows of the feature list.
+   * A Solid body; both are rows of the feature list. operation and scope as for loft.
    */
   async function sweep(opts = {}) {
     const problem = bodyProblem('sweep', opts);
@@ -3837,9 +3871,9 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * Thicken surfaces into a part: thicken({ surfaces: 'Surface 1', thickness: 2 }); operation New (default),
-   * Add, Remove or Intersect with the parts in scope, as for loft. The surfaces are rows
-   * of the Surfaces group (opened if needed). Thickness 1 is typed, Thickness 2 set to 0 and Mid plane must be
-   * off, so the thickness goes one way; opposite: true flips it. Exactly one part must be added.
+   * Add, Remove or Intersect with the parts in scope, as for loft. The surfaces are rows of the Surfaces
+   * group (opened if needed) and are used up. Thickness 1 is typed, Thickness 2 set to 0 and Mid plane must be
+   * off, so the wall goes one way, the same for every operation; opposite: true is the other way.
    */
   async function thicken(opts = {}) {
     const problem = surfaceProblem('thicken', opts);
@@ -3859,12 +3893,7 @@ function createActions(doc, win, SEL, reader) {
     if (mid && mid.value) throw new Error('Mid plane is on in the Thicken dialog');
     const set = { thickness: await setNumber(SEL.labels.thickness1, opts.thickness) };
     set.second = await setNumber(SEL.labels.thickness2, 0);
-    let flipped = false;
-    if (opts.opposite) {
-      const { from, to } = await flipDirection();
-      if (to === from) throw new Error('Opposite direction did not change when pressed (' + from + ')');
-      flipped = true;
-    }
+    const flipped = await setDirection(!!opts.opposite);
     await sleep(1000);
     const now = entries(dialogParam(SEL.labels.thickenFaces));
     if (now.length !== names.length || names.some((n, i) => !sameEntry(now[i], n))) {
@@ -5413,7 +5442,7 @@ function createActions(doc, win, SEL, reader) {
     variable: adding(variable, true), setVariable: standalone(setVariable, true),
     shell: adding(shell, true), renameFeature: standalone(renameFeature), mateConnector: adding(mateConnector),
     offsetPlane: adding(offsetPlane, true),
-    massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection,
+    massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection, setDirection,
     // Any feature or sketch tool
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(draw), dimensionAt: inDialog(dimensionAt),

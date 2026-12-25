@@ -225,13 +225,14 @@ await G.thicken({ surfaces: 'Surface 2', thickness: 2 });       // the newest su
 Onshape keeps only one copy of a surface where an identical one already lies, so extruding the same
 curves twice as a surface adds nothing the second time (and `surfaceExtrude` reports it).
 
-Loft between profiles on parallel planes, and sweep a profile along a path; each makes a new part:
+Loft between profiles on parallel planes, and sweep a profile along a path. Each makes a new part, or with `operation` and `scope` adds to, cuts or trims one:
 
 ```js
 // A 20 x 20 square on Top and a 10 x 10 square on a plane 15 mm up: a frustum, 15/3 * (400 + 100 + 200) = 3500
 await G.loft({ profiles: ['Sketch 17', 'Sketch 18'] });
 // A Ø10 circle on Front at [61, 0] swept round a Ø30 circle on Top centred at [76, 0]: a torus, 750 * pi^2
 await G.sweep({ profiles: 'Sketch 20', path: 'Sketch 19' });
+await G.sweep({ profiles: 'Sketch 20', path: 'Sketch 19', operation: 'Remove', scope: 'Part 46' });  // cut along the path
 ```
 
 The profile of a sweep should sit across the start of the path, square to it.
@@ -372,9 +373,9 @@ part count changed the way the operation should.
 | `editDimension({ sketch, view, label, value, from })` | Change a dimension of an existing sketch with no new feature: `view` is its plane's named view, `label` the text's position in mm (`dimension()`'s `label`), `from` the value it must show now. Cancelled, with nothing changed, on any mismatch. |
 | `budget(max)` | Cap the features one build may add: `budget(30)`; feature actions past it return `overBudget: true` untouched. `budget()` reads `{ max, used, left }`; `budget(null)` removes it. |
 | `surfaceExtrude({ sketch, depth })` | Open surface from a sketch's curves, Blind; `surfacesAfter` must be one more. |
-| `thicken({ surfaces, thickness, opposite })` | Surfaces (rows of the Surfaces group) into one new part, one way by `thickness`. |
-| `loft({ profiles })` | Solid, New loft through two or more profile sketches, in order (rows of the feature list). |
-| `sweep({ profiles, path })` | Solid, New sweep of profile sketch(es) along the curves of another sketch. |
+| `thicken({ surfaces, thickness, opposite, operation, scope })` | Surfaces (rows of the Surfaces group, used up) into a wall, one way by `thickness`; the same way for every operation, `opposite: true` the other way. `operation` and `scope` as for `loft`. |
+| `loft({ profiles, operation, scope })` | Solid loft through two or more profile sketches, in order (rows of the feature list). `operation`: New (default), or Add, Remove, Intersect with the part(s) in `scope` (required then). |
+| `sweep({ profiles, path, operation, scope })` | Solid sweep of profile sketch(es) along the curves of another sketch. `operation` and `scope` as for `loft`. |
 | `hole({ points, diameter, end, depth, scope, opposite, counterbore, countersink })` | Metric hole, Simple unless `counterbore: { diameter, depth }` or `countersink: { diameter, angle }` is given. `points: { view, at: [[u, v], ...] }`: sketch points or circle centres in a shown sketch, each read back as "Vertex of …". `end`: `'Through all'` (default) or `'Blind'` with `depth`. Merge scope fills itself with the part under the points; `scope` must match it when given. The feature is named after its size ("Ø 4 mm THRU"). |
 | `draft({ faces, neutral, angle, opposite })` | Neutral-plane draft. `faces: { view, at: [[u, v], ...] }`: a point inside each face in that view's plane mm, each read back as "Face of …". `neutral`: a plane's name (default `'Top'`). `angle` in degrees, more than 0 and under 90. `opposite: true` flips the pull direction (the press is checked). |
 | `linearPattern({ of, type, direction, distance, count, opposite })` | `of`: part or feature name(s); `type`: `'part'` (default) or `'feature'`. `direction: { view, at: [u, v] }`: a point on a straight edge, read back as "Edge of …". `count` includes the original. A part pattern must add `(count − 1)` parts per part; a feature pattern must not change the part count. |

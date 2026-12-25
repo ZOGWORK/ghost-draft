@@ -2,6 +2,19 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.43.0
+
+- `loft`, `sweep` and `thicken` take `operation`: New (default), Add, Remove or Intersect. The last three
+  need `scope`, the part or parts to work on, picked into Merge scope. The part count must then move as the
+  operation should: one more for New, the same for Add and Intersect, the same or more for Remove (a cut can
+  split a part).
+- `thicken` grows the wall the same way for every operation, and `opposite: true` is always the other way.
+  Onshape turns the direction arrow by itself when Remove or Intersect is chosen, so the arrow is now read
+  and set after the operation (`setDirection`).
+- Typed values are committed when the browser window is not the active one. The browser sends no focus or
+  blur event then, and Onshape takes a value on blur, so a typed depth stayed at 25 mm. The missing events
+  are now sent.
+
 ## 0.42.0
 
 - `sketchFillet({ at: [[u, v], ...], radius })` rounds corners of the open sketch with Onshape's Sketch

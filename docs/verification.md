@@ -16,6 +16,42 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Loft, sweep and thicken with Add, Remove, Intersect (0.43.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505). Each row works
+on the part the row before it left. The part count stayed the same in every Add, Remove and Intersect.
+
+| Run | Result | Volume |
+| --- | --- | --- |
+| `extrude({ sketch: 'Sketch 17', depth: 15, operation: 'New' })` (20 × 20 box) | `ok: true` | Part 45 6000 mm³ |
+| `loft({ profiles: ['Sketch 17', 'Sketch 18'], operation: 'Remove', scope: 'Part 45' })` | `ok: true`, `Loft 2` | 2500 = 6000 − 3500 (the frustum) |
+| the same, `Add` | `ok: true`, `Loft 3` | 6000 |
+| the same, `Intersect` | `ok: true`, `Loft 4` | 3500 |
+| `extrude({ sketch: 'Sketch 19', depth: 20, symmetric: true, operation: 'New' })` (Ø30 disc) | `ok: true` | Part 46 14137.16694 = 4500π |
+| `sweep({ profiles: 'Sketch 20', path: 'Sketch 19', operation: 'Remove', scope: 'Part 46' })` | `ok: true`, `Sweep 2` | 10959.66407 = 4500π − 3177.50287 (the inner half of the ring, by Pappus) |
+| the same, `Add` | `ok: true`, `Sweep 3` | 18361.86737 = 4500π + 750π² − 3177.50287 |
+| the same, `Intersect` | `ok: true`, `Sweep 4` | 7402.2033 = 750π² |
+| Ø20 circle at [−120, 65] (`Sketch 48`), extruded 6 mm; `surfaceExtrude` of it 8 mm; `thicken({ surfaces: 'Surface 3', thickness: 2, operation: 'Add', scope: 'Part 49' })` | `ok: true`, `Thicken 5` | Part 49 2990.79621 = 952π |
+| `surfaceExtrude` 3 mm; `thicken` 1 mm, `Remove` | `ok: true`, `Thicken 6`, arrow set back | 2792.87587 = 889π, outward |
+| `surfaceExtrude` 8 mm; `thicken` 2 mm, `Intersect`, `opposite: true` | `ok: true`, `Thicken 7` | 678.58401 = 216π, inward |
+
+Found on the way, each fixed here:
+
+- A first thicken series on Part 48 gave 895π for Remove and 159π for Intersect: exact for a wall growing
+  inward, where Add had grown outward. Read in the open dialog: choosing Remove or Intersect turns the arrow,
+  choosing New or Add turns it back. The runs on Part 49 are after the fix.
+- `Thickness 1` and `Depth` once each kept their default (5 and 25 mm) and the feature was cancelled. For
+  `Depth` the page was in the background at the time. With the browser's focus and blur blocked by hand,
+  the fixed version typed a 7 mm depth and it was kept.
+
+An 8 mm surface on `Sketch 23`, where a 10 mm one already stands, added nothing: Onshape kept two surfaces,
+and `surfaceExtrude` reported it as a failure. `Extrude 42` is left in place.
+
+Not run live: a scope of several parts, a Remove that splits a part, a cut that misses its part.
+
+Feature tree after: `… Extrude 39, Loft 2 … Loft 4, Extrude 40, Sweep 2 … Sweep 4, Extrude 41, Extrude 42,
+Sketch 48, … Thicken 7`; parts `Part 1 … Part 49`. Nothing was deleted.
+
 ## Sketch fillet (0.42.0)
 
 Run live 2026-12-24 in the "Ghost Draft 2" Part Studio, same setup as the polygon runs below.
