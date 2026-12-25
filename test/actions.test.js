@@ -124,6 +124,9 @@ describe('massProperties', () => {
         <input class="os-param-number" data-automation-tooltip-text="Mass: ">
         <input class="os-param-number" data-automation-tooltip-text="Volume: 7999.99929 mm³">
         <input class="os-param-number" data-automation-tooltip-text="Surface area: 2799.99982 mm²">
+        <input class="os-param-number" data-automation-tooltip-text="Center of mass x coordinate: 0 mm">
+        <input class="os-param-number" data-automation-tooltip-text="Center of mass y coordinate: -12.5 mm">
+        <input class="os-param-number" data-automation-tooltip-text="Center of mass z coordinate: 1 cm">
         <div class="ns-dialog-button-cancel"></div>
       </div>`;
     const { doc, window, gd } = setup(panel);
@@ -135,7 +138,7 @@ describe('massProperties', () => {
     doc.querySelector('.mass-properties').addEventListener('click', () => { shown = true; });
     dlg.querySelector('.ns-dialog-button-cancel').addEventListener('click', () => { shown = false; });
     const r = await gd.massProperties('Part 1');
-    expect(r).toEqual({ ok: true, part: 'Part 1', volume: '7999.99929 mm³', area: '2799.99982 mm²' });
+    expect(r).toEqual({ ok: true, part: 'Part 1', volume: '7999.99929 mm³', area: '2799.99982 mm²', centre: [0, -12.5, 10] });
     expect(shown).toBe(false);
     expect(gd.quantity(r.volume)).toBeCloseTo(7999.99929, 5);
     expect(window).toBeTruthy();
@@ -1233,6 +1236,36 @@ describe('dimensions between entities (0.37.0)', () => {
     expect(await e({ label: [0] })).toMatch(/label needs/);
     expect(await e({ value: -1 })).toMatch(/value must be/);
     expect(gd.openDialog()).toBeFalsy();
+  });
+});
+
+describe('flexTest (0.46.0)', () => {
+  it('refuses a test it cannot run before touching the page', async () => {
+    const { gd } = setup();
+    const r = (o) => gd.flexProblem({ name: 'width', value: 60, parts: 'Part 1', ...o });
+    expect(r({})).toBe(null);
+    expect(r({ centred: ['x', 'y'], volumes: 9600 })).toBe(null);
+    expect(r({ name: '#width' })).toMatch(/name must be/);
+    expect(r({ value: '60 mm' })).toMatch(/value must be a number/);
+    expect(r({ parts: [] })).toMatch(/parts needs/);
+    expect(r({ centred: 'u' })).toMatch(/centred must be/);
+    expect(r({ volumes: [1, 2] })).toMatch(/one expected volume/);
+    expect((await gd.flexTest({ name: 'width', value: 60 })).reason).toMatch(/parts needs/);
+  });
+
+  it('tells a part that stays centred from one that slides, which volume alone cannot', () => {
+    const { gd } = setup();
+    const plate = (width, x) => [{ volume: width * 40 * 3, centre: [x, 0, 1.5] }];
+    const run = (flexed, o = {}, after = plate(60, 0)) => gd.flexFault({ before: plate(60, 0), flexed, after }, ['Part 1'], o);
+    expect(run(plate(80, 0), { centred: ['x', 'y'], volumes: 9600 })).toBe(null);
+    // Placed by a 30 mm distance to its left edge: right volume, centre 10 mm off.
+    expect(run(plate(80, 10), { volumes: 9600 })).toBe(null);
+    expect(run(plate(80, 10), { centred: 'x', volumes: 9600 })).toMatch(/did not stay centred: .* x = 0 to 10 mm/);
+    expect(run(plate(80, 0), { volumes: 9500 })).toMatch(/measures 9600 mm³ at the new size, not 9500/);
+    expect(run(plate(60, 0))).toMatch(/Nothing changed/);
+    expect(run(plate(60, 5))).toBe(null);
+    expect(run(plate(80, 0), {}, plate(80, 0))).toMatch(/did not come back/);
+    expect(run([{ volume: 9600 }], { centred: 'x' })).toMatch(/no centre of mass for a part without a material/);
   });
 });
 

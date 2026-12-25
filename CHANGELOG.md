@@ -2,6 +2,17 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.46.0
+
+- `flexTest({ name, value, parts, centred, volumes })` tries a design at another size and puts it back. A sketch
+  can read `defined`, and the part have the right volume, and still slide off centre when its width changes.
+  This sets the variable, checks for errors, volumes and whether each part's centre of mass stayed put along
+  the axes it should be centred on, and always restores the variable, also when a check fails. A variable
+  worked out from others is refused, since setting it would lose its expression.
+- `massProperties` also returns `centre`, the centre of mass `[x, y, z]` in mm, when the part has a material
+  (Onshape shows none without).
+- The design guide uses `flexTest` in place of its hand-written snippet.
+
 ## 0.45.0
 
 - `zoomTo({ from, to })` zooms the open sketch in on an area given in mm, with the Origin kept in view. A part

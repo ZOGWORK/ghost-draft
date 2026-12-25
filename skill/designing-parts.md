@@ -219,26 +219,16 @@ If a supplier, a datasheet or the user gives a different number, use theirs.
 
 **Does the arithmetic match?** Work out the volume after each main feature and compare it with `G.quantity((await G.massProperties(part)).volume)`. A picture can't show a hole that stopped 1 mm short.
 
-**Does it survive change?** The flex test finds what `'defined'` can't:
+**Does it survive change?** The flex test finds what `'defined'` can't. `flexTest` sets a variable to another size, checks the parts, and always sets it back:
 ```js
-const volume = async (part) => G.quantity((await G.massProperties(part)).volume);
-const before = await volume('Part 1');
-let up, flexed, errors, back;
-try {
-  up = await G.setVariable({ name: 'width', value: 60 });            // was 40
-  if (up.ok) {                                                       // else read up.reason: nothing to measure
-    flexed = await volume('Part 1');
-    errors = G.features().filter((x) => x.error).map((x) => x.name);
-  }
-} finally {
-  back = await G.setVariable({ name: 'width', value: 40 });          // restore, even when a check fails
-}
-const after = await volume('Part 1');
-// up.ok and back.ok, errors empty, flexed equals your arithmetic for 60, after equals before
+const r = await G.flexTest({ name: 'width', value: 60, parts: 'Part 1', centred: 'y', volumes: 33733.34 });
+// r.ok, or r.reason: 'Part 1 did not stay centred: its centre of mass moved from y = 0 to 10 mm'
 ```
-If `back.ok` is false, the model is still at the test size: set it back before you do anything else.
+- `centred` names the axes along which the part should stay put (`'x'`, `'y'`, `'z'` or a list). This is the check that volume can't make: a plate that slides off centre has the same volume. It needs a material on the part, because Onshape shows no centre of mass without one. Pick the material that you planned for.
+- `volumes` is your own arithmetic for the new size. Leave it out only if you can't work it out.
+- If `r.restored` is false, the model is still at the test size. Set it back before you do anything else.
 
-Change each main variable up and down, for example by 10% and then 50%. Volume can't see everything: a block that has slipped off centre has the same volume. For a symmetric part, look at the Top view too and compare both edge distances.
+Test each main variable up and down, for example by 10% and then 50%. A variable that is worked out from others is refused: test the ones that it is worked out from.
 
 **Is the tree clean?** Names say what things are. No failed, duplicate or unused features. The count is near the plan.
 
