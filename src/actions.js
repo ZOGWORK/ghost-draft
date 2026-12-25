@@ -385,6 +385,10 @@ function createActions(doc, win, SEL, reader) {
 
   /** Press the viewport at a point given in px from its centre, moving the pointer there first. */
   async function pressCanvas(vp, dx, dy, beforePress, double = false) {
+    // Never on the view cube: that turns the view, and every press after it is in the wrong place. The caller finds
+    // that its press took nothing, as with any other miss.
+    const box = vp.el.getBoundingClientRect();
+    if (box.width && onViewCube({ size: [box.width, box.height] }, [dx, dy])) return;
     const x = vp.cx + dx;
     const y = vp.cy + dy;
     move(vp, x, y);
@@ -1082,6 +1086,13 @@ function createActions(doc, win, SEL, reader) {
   const VIEW_CUBE = [165, 170];
   const onViewCube = (frame, [x, y]) => x > frame.size[0] / 2 - VIEW_CUBE[0] && y < VIEW_CUBE[1] - frame.size[1] / 2;
 
+  /** A place for a dimension's label, moved onto the canvas and below the view cube when it is not there. */
+  function labelSpot(frame, [x, y]) {
+    const [hx, hy] = frame.size.map((n) => n / 2 - 15);
+    const spot = [Math.max(-hx, Math.min(hx, x)), Math.max(-hy, Math.min(hy, y))];
+    return onViewCube(frame, spot) ? [spot[0], VIEW_CUBE[1] - frame.size[1] / 2 + 15] : spot;
+  }
+
   // Read a sketch point back and compare it with where it should be, in the plane's mm.
   async function checkPoint(frame, uv) {
     const vp = viewport();
@@ -1197,9 +1208,14 @@ function createActions(doc, win, SEL, reader) {
     return !stray().length;
   }
 
+  // The spot (px) that last gave a placement its reference in the open sketch, for each axis. See placeFrom.
+  let workedRef = { sketch: null, refs: [null, null] };
+  const sameSpot = (a, b) => Number(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1);
+
   // text: what to type instead of the number, an expression for the coordinate itself (so turned round when that is
   // negative: a dimension is never less than 0).
-  async function placeFrom(frame, at, place, distance, which, landed, text) {
+  async function placeFrom(frame, at, label, distance, which, landed, text) {
+    const place = labelSpot(frame, label);
     const typed = text ? (distance < 0 ? '-(' + text + ')' : text) : null;
     const plane = zeroPlane(frame, which);
     if (Math.abs(distance) < 1e-9) return constrain('Coincident', [at, plane]);
@@ -1215,8 +1231,11 @@ function createActions(doc, win, SEL, reader) {
     const onLine = (reach) => (which ? [ox + reach, oy] : [ox, oy + reach]);
     const tries = [160 * side, -160 * side, 320 * side, -320 * side]
       .map((r) => ({ ref: onLine(r), via: plane }))
-      .filter((t) => Math.abs(t.ref[0]) < frame.size[0] / 2 - 20 && Math.abs(t.ref[1]) < frame.size[1] / 2 - 20)
+      .filter((t) => onCanvas(frame, [t.ref]))
       .concat([{ ref: frame.origin, via: SEL.origin }]);
+    // Where parts cover the plane's line, each try costs seconds: the reference that worked last in this sketch first.
+    const known = workedRef.sketch === openSketchName() ? workedRef.refs[which] : null;
+    if (known) tries.sort((a, b) => sameSpot(b.ref, known) - sameSpot(a.ref, known));
     const want = Math.abs(distance);
     let stuck = false;
     let unsettled = false;
@@ -1252,6 +1271,8 @@ function createActions(doc, win, SEL, reader) {
           ok = !visible(doc.querySelector(SEL.canvasValueBox)) && (await landed());
         }
         if (ok) {
+          if (workedRef.sketch !== openSketchName()) workedRef = { sketch: openSketchName(), refs: [null, null] };
+          workedRef.refs[which] = t.ref;
           return { ok: true, value: typed || withUnits(want), measured, from: t.via };
         }
         await activate(SEL.tools.undo);
@@ -2044,11 +2065,77 @@ function createActions(doc, win, SEL, reader) {
     return { ok: true, vertices: verts, segments: segs, area: Math.abs(area) };
   }
 
+  /** Twice a length given as text: '#w / 2' is half of a size that has a name, so that size. */
+  function doubledText(text) {
+    const half = /^(#\w+)\s*\/\s*2$/.exec(text);
+    return half ? half[1] : '2 * (' + text + ')';
+  }
+
+  /**
+   * What holds a profile's vertices together, worked out before anything is drawn. groups[w][i] is the group of vertex
+   * i on axis w (0 for u, 1 for v): vertices joined by a level line share v, by an upright one u, and take one
+   * dimension. pairs[w] are vertices in mirror image about the plane across that axis ({ i, j, value }, i on the positive
+   * side): they get Symmetric and one dimension of the whole size, so the outline stays centred when that changes. typed:
+   * the coordinates given as text. Points that line up only at the values the variables have now are a { problem }.
+   */
+  async function profileTies(plan, typed = []) {
+    const verts = plan.vertices;
+    const at = (i, w) => ({ mm: verts[i][w], text: typed[i] && typed[i][w] });
+    const same = async (i, j, w) => Math.abs(verts[i][w] - verts[j][w]) < 1e-9 &&
+      (at(i, w).text === at(j, w).text || staysZero(sumText(at(i, w), at(j, w))));
+    const groups = [0, 1].map(() => verts.map((_, i) => i));
+    for (const [i, sg] of plan.segments.entries()) {
+      if (sg.kind !== 'line') continue;
+      const j = (i + 1) % verts.length;
+      for (const w of [0, 1]) {
+        if (Math.abs(sg.from[w] - sg.to[w]) >= 1e-9) continue;
+        // Horizontal or Vertical would hold them so when the variables change.
+        if (!(await same(i, j, w))) {
+          return { problem: 'Points ' + i + ' and ' + j + ' have the same ' + 'uv'[w] + " only at the variables' values now: give both the same text" };
+        }
+        groups[w][rootOf(groups[w], j)] = rootOf(groups[w], i);
+      }
+    }
+    const pairs = [[], []];
+    for (const w of [0, 1]) {
+      const taken = new Set();
+      for (const i of verts.keys()) {
+        if (!(verts[i][w] > 1e-9) || taken.has(rootOf(groups[w], i))) continue;
+        for (const j of verts.keys()) {
+          if (taken.has(rootOf(groups[w], j)) || Math.abs(verts[i][w] + verts[j][w]) >= 1e-9 || !(await same(i, j, 1 - w))) continue;
+          const [a, b] = [at(i, w), at(j, w)];
+          if ((a.text || b.text) && !(await staysZero(sumText(a, b, 1)))) continue;
+          taken.add(rootOf(groups[w], i)).add(rootOf(groups[w], j));
+          pairs[w].push({ i, j, value: a.text ? doubledText(a.text) : b.text ? '-' + doubledText('(' + b.text + ')') : 2 * a.mm });
+          break;
+        }
+      }
+    }
+    return { groups, pairs };
+  }
+
+  /**
+   * check(uv) for each point, and once more at the end for those that read nothing: Onshape shows constraint icons
+   * beside what was pressed last, and one can cover the next point (seen live 2026-12-25: a corner that read nothing
+   * was exact a moment later). A point that reads wrong is wrong, and is not read again.
+   */
+  async function readAll(points, check) {
+    const out = [];
+    for (const uv of points) out.push(await check(uv));
+    for (const [i, uv] of points.entries()) if (!out[i].read) out[i] = await check(uv);
+    return out;
+  }
+
+  // The group of vertex i in a list where each entry points to another of its group, or to itself.
+  const rootOf = (g, i) => (g[i] === i ? i : (g[i] = rootOf(g, g[i])));
+
   /**
    * A closed profile of lines and tangent arcs (see planProfile for points and close), drawn as one chain
    * in the open sketch so its ends are coincident, then fully defined the way a drafter would: lines
-   * drawn level or upright keep Onshape's Horizontal and Vertical constraints, and every other freedom
-   * is taken by a dimension from a default plane to a vertex (or a Coincident constraint at 0). A
+   * drawn level or upright keep Onshape's Horizontal and Vertical constraints, vertices in mirror image about a
+   * plane are held Symmetric with their whole distance as the dimension (see profileTies), and every other freedom
+   * is taken by a dimension from a default plane to a vertex (or a Coincident constraint at 0), typed as the text its
+   * coordinate was given as. A
    * dimension that Onshape finds redundant (the sketch turns over-defined) is undone and skipped. Every
    * vertex is read back from Onshape, and the sketch must end fully defined.
    */
@@ -2056,6 +2143,9 @@ function createActions(doc, win, SEL, reader) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     const plan = planProfile(options);
     if (!plan.ok) return plan;
+    const typed = (options.typed && options.typed.points) || [];
+    const ties = await profileTies(plan, typed);
+    if (ties.problem) return { ok: false, reason: ties.problem };
     const frame = measured || (await sketchFrame());
     if (!frame.ok) return frame;
     const vp = viewport();
@@ -2064,25 +2154,30 @@ function createActions(doc, win, SEL, reader) {
     if (!onCanvas(frame, P.concat([frame.origin]), 40)) return { ok: false, reason: 'Profile or Origin off screen: zoom out', frame };
     for (const sg of plan.segments) {
       const l = Math.hypot(...[0, 1].map((k) => px(sg.to)[k] - px(sg.from)[k]));
-      if (l < 30) return { ok: false, reason: 'A segment is under 30 px on screen: zoom in (zoomTo)', frame };
+      if (l < 24) return { ok: false, reason: 'A segment is under 24 px on screen: zoom in (zoomTo)', frame };
     }
     await hidePartsForSketch();
     const glide = (pts) => {
       for (const q of pts) move(vp, vp.cx + q[0], vp.cy + q[1]);
     };
+    // Snapping only where the chain has to join, at the start of a new tool and at the last point: anywhere else it
+    // can tie the outline to whatever lies there (seen live 2026-12-25: an edge took a point of another sketch, and
+    // the outline read defined without its own dimension).
+    const pressAt = (q, joins) => (joins ? pressCanvas(vp, q[0], q[1]) : unsnapped(() => pressCanvas(vp, q[0], q[1])));
     let drawing = false;
-    for (const sg of plan.segments) {
+    for (const [i, sg] of plan.segments.entries()) {
+      const last = i === plan.segments.length - 1;
       const a = px(sg.from);
       const b = px(sg.to);
       if (sg.kind === 'line') {
         if (!drawing) {
           await activate(SEL.sketchTools.line);
           await sleep(300);
-          await pressCanvas(vp, a[0], a[1]);
+          await pressAt(a, i > 0);
           drawing = true;
         }
         glide([1, 2, 3, 4].map((k) => [a[0] + ((b[0] - a[0]) * k) / 5, a[1] + ((b[1] - a[1]) * k) / 5]));
-        await pressCanvas(vp, b[0], b[1]);
+        await pressAt(b, last);
         continue;
       }
       if (drawing) {
@@ -2097,7 +2192,7 @@ function createActions(doc, win, SEL, reader) {
       const r = sg.radius;
       glide([1, 2, 3, 4, 5, 6, 7].map((k) => px([sg.center[0] + r * Math.cos(a0 + (sg.sweep * k) / 8),
         sg.center[1] + r * Math.sin(a0 + (sg.sweep * k) / 8)])));
-      await pressCanvas(vp, b[0], b[1]);
+      await pressAt(b, last);
       key('Escape');
       await sleep(300);
     }
@@ -2119,36 +2214,62 @@ function createActions(doc, win, SEL, reader) {
       if (sg.kind !== 'line') continue;
       const w = [0, 1].find((k) => Math.abs(sg.from[k] - sg.to[k]) < 1e-9);
       if (w === undefined) continue;
-      const pick = px([0, 1].map((k) => sg.from[k] + 0.3 * (sg.to[k] - sg.from[k])));
-      const c = await constrain(w === 1 ? 'Horizontal' : 'Vertical', [pick]);
-      relations.push({ constraint: c.constraint, from: sg.from, to: sg.to, ok: c.ok || !!c.undone });
+      const constraint = w === 1 ? 'Horizontal' : 'Vertical';
+      const pick = await lineSpot(sg, 4 / frame.pxPerMm, (uv) => readoutAt(vp, ...px(uv), null, 1200));
+      if (!pick) {
+        relations.push({ constraint, from: sg.from, to: sg.to, ok: false, reason: 'No press on this line selected it: other geometry lies over it' });
+        continue;
+      }
+      const c = await constrain(constraint, [px(pick)]);
+      relations.push({ constraint, from: sg.from, to: sg.to, ok: c.ok || !!c.undone });
     }
-    // Vertices joined by a level line share v, by an upright line share u: one dimension per group.
-    const groups = [0, 1].map(() => plan.vertices.map((_, i) => i));
-    const root = (g, i) => (g[i] === i ? i : (g[i] = root(g, g[i])));
-    plan.segments.forEach((sg, i) => {
-      if (sg.kind !== 'line') return;
-      const j = (i + 1) % plan.vertices.length;
-      for (const w of [0, 1]) if (Math.abs(sg.from[w] - sg.to[w]) < 1e-9) groups[w][root(groups[w], j)] = root(groups[w], i);
-    });
+    const { groups, pairs } = ties;
     const xs = P.map((q) => q[0]).concat(frame.origin[0]);
     const ys = P.map((q) => q[1]).concat(frame.origin[1]);
     const below = Math.max(...ys) + 45;
     const right = Math.max(...xs) + 45;
     const placed = [];
     const skipped = [];
-    let k = 0;
     // Stop at the first moment the sketch is defined: anything placed after that is redundant.
     placing: for (const which of [0, 1]) {
       const done = new Set();
+      // Labels stack outward, below for u and to the right for v: each side starts close to the outline.
+      let k = 0;
+      for (const { i, j, value } of pairs[which]) {
+        const held = await centreAbout(frame, [P[i], P[j]], which);
+        if (!held.ok) {
+          skipped.push({ vertex: i, axis: which, reason: 'Symmetric with vertex ' + j + ' did not take: ' + held.reason });
+          continue;
+        }
+        // The pair is level (or upright) now too: one dimension less on the other axis.
+        groups[1 - which][rootOf(groups[1 - which], j)] = rootOf(groups[1 - which], i);
+        done.add(rootOf(groups[which], j));
+        placed.push({ vertex: i, axis: which, ok: true, constraint: 'Symmetric', with: j, about: held.about });
+        if ((await sketchState()) === 'defined') break placing;
+        measuredView = { sketch: openSketchName(), frame };
+        // Beside the outline like the labels below, not across it where dimensionBetween would put it.
+        const mid = [0, 1].map((n) => (P[i][n] + P[j][n]) / 2);
+        const label = labelSpot(frame, which ? [right + 26 * (k % 6), mid[1]] : [mid[0], below + 26 * (k % 6)]);
+        k++;
+        const place = [(label[0] - frame.origin[0]) / frame.sx, (label[1] - frame.origin[1]) / frame.sy];
+        const d = await dimensionBetween({ kind: which ? 'vertical' : 'horizontal', from: plan.vertices[j], to: plan.vertices[i], value, place });
+        // Without it, vertex i is placed from the plane below, and its twin follows.
+        if (!d.ok && !d.left) {
+          skipped.push({ vertex: i, axis: which, reason: d.reason });
+          continue;
+        }
+        done.add(rootOf(groups[which], i));
+        placed.push({ vertex: i, axis: which, ok: d.ok, value: d.value, measured: d.measured, label: d.label, with: j });
+        if (d.state === 'defined') break placing;
+      }
       for (const [i, uv] of plan.vertices.entries()) {
-        const g = root(groups[which], i);
+        const g = rootOf(groups[which], i);
         if (done.has(g)) continue;
         done.add(g);
         const at = P[i];
         const label = which === 0 ? [(frame.origin[0] + at[0]) / 2, below + 26 * (k % 6)] : [right + 26 * (k % 6), (frame.origin[1] + at[1]) / 2];
         k++;
-        const d = await placeFrom(frame, at, label, uv[which], which, landedAt(frame, uv, which));
+        const d = await placeFrom(frame, at, label, uv[which], which, landedAt(frame, uv, which), typed[i] && typed[i][which]);
         const state = await sketchState();
         // A placement that measured wrong was undone: the coordinate may already be held by tangency.
         // The read-back of every vertex below decides.
@@ -2170,8 +2291,7 @@ function createActions(doc, win, SEL, reader) {
         if (state === 'defined') break placing;
       }
     }
-    const vertices = [];
-    for (const uv of plan.vertices) vertices.push(await checkPoint(frame, uv));
+    const vertices = await readAll(plan.vertices, (uv) => checkPoint(frame, uv));
     const state = await sketchState();
     return {
       ok: vertices.every((v) => v.ok) && state === 'defined',
@@ -2179,7 +2299,32 @@ function createActions(doc, win, SEL, reader) {
     };
   }
 
-  const profile = (options) => iconsHidden(() => drawProfile(options));
+  /** A profile with points given as text worked out: numbers in points, and the text in typed.points[i]. */
+  async function resolveProfile(options) {
+    if (!options || !Array.isArray(options.points)) return { options };
+    const typed = [];
+    const points = [];
+    for (const [i, p] of options.points.entries()) {
+      const to = Array.isArray(p) ? p : p && p.to;
+      if (!Array.isArray(to)) {
+        points.push(p);
+        continue;
+      }
+      const r = await resolveSizes({ to }, ['to']);
+      if (r.problem) return { problem: 'Point ' + i + r.problem.replace(/^to/, '') };
+      if (r.options.typed) typed[i] = r.options.typed.to;
+      points.push(Array.isArray(p) ? r.options.to : Object.assign({}, p, { to: r.options.to }));
+    }
+    const out = Object.assign({}, options, { points });
+    delete out.typed;
+    if (typed.length) out.typed = { points: typed };
+    return { options: out };
+  }
+
+  const profile = async (options) => {
+    const r = await resolveProfile(options);
+    return r.problem ? { ok: false, reason: r.problem } : iconsHidden(() => drawProfile(r.options));
+  };
 
   const SHAPE_KINDS = ['rectangle', 'circle', 'cornerCircles', 'profile', 'mirror', 'pattern'];
 
@@ -2320,6 +2465,22 @@ function createActions(doc, win, SEL, reader) {
     if (!pattern) return !SEL.lengthReadout.test(text) && !SEL.diameterReadout.test(text) && !SEL.pointReadout.test(text);
     const m = pattern.exec(text);
     return !!m && Math.abs(Number(m[1]) - e.expected) <= 1e-3;
+  }
+
+  /**
+   * A spot [u, v] on a drawn line where a press selects that line, or null. Another sketch's point can lie on it and is
+   * taken first: Horizontal then waits for a second pick, and nothing is said (seen live 2026-12-25, on Front, where all
+   * that is drawn on Top lies along v = 0). read(spot) gives the readout of a press there; slack is in mm, because the
+   * line has no dimensions yet.
+   */
+  async function lineSpot({ from, to }, slack, read) {
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    for (const f of [0.3, 0.55, 0.75, 0.42, 0.2]) {
+      const spot = [0, 1].map((k) => from[k] + f * (to[k] - from[k]));
+      const m = SEL.lengthReadout.exec((await read(spot)) || '');
+      if (m && Math.abs(Number(m[1]) - length) <= slack) return spot;
+    }
+    return null;
   }
 
   /**
@@ -3259,11 +3420,11 @@ function createActions(doc, win, SEL, reader) {
       const kind = item && typeof item === 'object' ? Object.keys(item)[0] : null;
       const keys = kind === 'rectangle' ? ['width', 'height', 'cornerRadius', 'center'] : kind === 'circle' ? ['diameter', 'center']
         : kind === 'cornerCircles' ? ['width', 'height', 'diameter', 'center'] : [];
-      if (!keys.length || !item[kind] || typeof item[kind] !== 'object') {
+      if (!(keys.length || kind === 'profile') || !item[kind] || typeof item[kind] !== 'object') {
         resolved.push(item);
         continue;
       }
-      const r = await resolveSizes(item[kind], keys);
+      const r = kind === 'profile' ? await resolveProfile(item[kind]) : await resolveSizes(item[kind], keys);
       if (r.problem) return { ok: false, reason: 'Shape ' + i + ': ' + r.problem };
       resolved.push(Object.assign({}, item, { [kind]: r.options }));
     }
@@ -5926,7 +6087,7 @@ function createActions(doc, win, SEL, reader) {
    * measures must match what the picks describe (within 3 %, at least 0.5 mm or 0.5 degrees), so a press
    * that took other geometry is undone rather than typed. A value that leaves the sketch in error
    * (over-defined) is undone as well. Returns { ok, kind, value, measured, expected, label, state }: label
-   * is where the dimension's text was put, in mm, for editDimension later. Geometry that is not fully
+   * is where the dimension's text was put, in mm, for editDimension later (place: [u, v] asks for a place). Geometry that is not fully
    * defined moves when a value is typed: give later dimensions the new positions.
    */
   async function dimensionBetween(options = {}) {
@@ -5936,7 +6097,8 @@ function createActions(doc, win, SEL, reader) {
     const frame = await openSketchView();
     if (!frame.ok) return frame;
     const plan = dimensionPlan(options, Math.max(8, 35 / frame.pxPerMm));
-    const tries = (plan.tries || [plan.picks].flatMap((picks) => [plan.place, ...(plan.others || [])].map((place) => ({ picks, place }))))
+    const places = [...(isUV(options.place) ? [options.place] : []), plan.place, ...(plan.others || [])];
+    const tries = (plan.tries || [plan.picks].flatMap((picks) => places.map((place) => ({ picks, place }))))
       .filter((t) => onCanvas(frame, [...t.picks, t.place].map((p) => toPx(frame, p))));
     if (!tries.length) return { ok: false, reason: 'The picks or the label are off screen: zoom out' };
     await hidePartsForSketch();
@@ -6506,7 +6668,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem, lengthOf, sumText, placingEdge, slotTwin, seenBox, bentLine, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem, lengthOf, sumText, placingEdge, slotTwin, seenBox, bentLine, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, doubledText, readAll, labelSpot, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),
