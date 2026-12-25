@@ -2065,6 +2065,25 @@ describe('fillet and chamfer on edges picked by model mm (0.27.0)', () => {
     expect(gd.edgesProblem({ view: 'Front', at: [[-5, 2.5], [5, 2.5]] })).toBe(null);
   });
 
+  it('takes edges from several views, each view once (0.56.0)', async () => {
+    const { gd } = setup();
+    const top = { view: 'Top', at: [[0, 10]] };
+    const front = { view: 'Front', at: [[0, 10], [5, 2]] };
+    expect(gd.edgeViewsProblem([top, front])).toBe(null);
+    expect(gd.edgeViewsProblem(top)).toBe(null);
+    expect(gd.edgeViewsProblem([])).toMatch(/edges needs/);
+    expect(gd.edgeViewsProblem([top, { view: 'Back', at: [[1, 1]] }])).toMatch(/edges needs .* for each view/);
+    expect((await gd.fillet({ edges: [top, front, top], radius: 1 })).reason).toMatch(/names a view twice/);
+    expect((await gd.chamfer({ edges: [top, { view: 'Front', at: [] }], distance: 1 })).reason).toMatch(/edges needs/);
+  });
+
+  it('tells one face of the view cube from another', () => {
+    const { gd } = setup();
+    expect(gd.sameFace([80, 80, 200], [80, 81, 198])).toBe(true);
+    expect(gd.sameFace([80, 80, 200], [80, 200, 80])).toBe(false);
+    expect(gd.sameFace(null, null)).toBe(false);
+  });
+
   it('recognises an edge entry and nothing else', () => {
     expect(SEL.edgeEntryPattern.test('Edge of Extrude 9')).toBe(true);
     expect(SEL.edgeEntryPattern.test('Vertex of Extrude 9')).toBe(false);
