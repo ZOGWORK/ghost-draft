@@ -225,8 +225,10 @@ const before = await volume('Part 1');
 let up, flexed, errors, back;
 try {
   up = await G.setVariable({ name: 'width', value: 60 });            // was 40
-  flexed = await volume('Part 1');
-  errors = G.features().filter((x) => x.error).map((x) => x.name);
+  if (up.ok) {                                                       // else read up.reason: nothing to measure
+    flexed = await volume('Part 1');
+    errors = G.features().filter((x) => x.error).map((x) => x.name);
+  }
 } finally {
   back = await G.setVariable({ name: 'width', value: 40 });          // restore, even when a check fails
 }
