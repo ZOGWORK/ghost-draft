@@ -138,12 +138,12 @@ Best first: the feature that does the work (hole to hole, or hole to the face th
 ### What the quick actions do for you
 | Action | Good for | Watch out for |
 | --- | --- | --- |
-| `rectangle({width, height, center})` | Centred shapes: with `u` or `v` at 0 it is held by Symmetric about that plane and stays centred at any size | Off an axis, its nearer edge is placed by a plane distance. `width` and `height` take a number or one variable name |
+| `rectangle({width, height, center})` | Centred shapes: with `u` or `v` at 0 it is held by Symmetric about that plane and stays centred at any size | Off an axis, its nearer edge is placed by a plane distance. `width` and `height` take a number, a variable or an expression |
 | `circle({diameter, center: [0, 0]})` | Bores and discs on the origin | Away from the origin it is placed by two plane distances |
 | `profile({points})` | Outlines whose corner is at the origin | Uses distances from the planes, no variables, no Equal |
 | `cornerRadius` on a rectangle | Rounded plates: width, height and one radius for all four corners, each a number or a variable | Corners that a person would round last, as edges, belong in a `fillet` |
 | `mirror`, `pattern` in `shapes` | Matching holes. A mirrored circle is Equal to its original and Symmetric about the plane | Can't take a mirror, a pattern or construction shapes. Other shapes are mirrored about a helper line that adds two dimensions |
-| `slot`, `polygon` | Slots and hexagons. A slot whose ends mirror each other about a plane is held centred on it. `width` and `diameter` take a number or one variable name | Elsewhere they are placed by plane distances |
+| `slot`, `polygon` | Slots and hexagons. A slot whose ends mirror each other about a plane is held centred on it. `width` and `diameter` take a number, a variable or an expression, and so does a polygon's `center` | Elsewhere they are placed by plane distances |
 
 If plane distances are the sizes you want, or nothing will ever change, use the quick action. Otherwise draw the shape and constrain it yourself with the recipe below.
 
@@ -172,9 +172,9 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 - Circles under 24 px across are refused. Zoom in first: `await G.zoomTo({ from: [0, -20], to: [50, 20] })` right after `newSketch`, with two corners of the area you will draw in. The Origin always stays in view.
 - `draw` snaps to what is near, which often adds the Horizontal, Vertical or Coincident that you want. In a tab with other parts it can also snap to them: use `showOnly` before `newSketch`.
 - `fillet` and `chamfer` take edges from one view per feature. Edges seen end-on or hidden can't be picked. If another part is in the way, use `showOnly`.
-- `hole`, `fillet` and `chamfer` sizes take a number or text with a variable in it, such as `'#hole_d'` or `'#thk / 4'`. Sketch positions take numbers only.
+- `hole`, `fillet` and `chamfer` sizes take a number or text with a variable in it, such as `'#hole_d'` or `'#thk / 4'`.
 - `hole` goes the way that an extrude from the same sketch goes. When the part is on the other side, give `opposite: true` and `scope`.
-- An expression works in `extrude` depth and `dimension` value. A `width`, `height` or `diameter` in a shape takes one variable name only, so make a variable for the expression.
+- Expressions work in `extrude` depth, `dimension` value, the sizes of shapes, and the `center` of a circle or polygon: `center: ['#width / 2 - 8 mm', 0]` keeps a hole 8 from the edge at any width. Give plain numbers in a sum a unit: `- 8 mm`, not `- 8`.
 - Give `operation` and `scope` on every extrude. Without them a growing body can merge with its neighbour.
 
 ## 6. Parametric intent
@@ -301,7 +301,7 @@ Do the same on Right with `center: [-10, 36]` and `about: 'u'`. The 36 is measur
 ## 10. Worked example 2: printed enclosure with lid
 **Request:** "A box for a 60 × 40 × 20 electronics module, with a lid." **Reasoning.** Assume FDM. Wall 2 (S10). The module needs 0.5 around it (S10), so the inside is 41 wide. The lid needs four M3 screws. Bosses beside the module's ends keep the box narrow, and that makes the inside 78 long. Pilot hole 3 − 0.25 = 2.75 (S10), and at least 3 of plastic round it (S10), so the boss is Ø9. Lid holes: 3.4 + 0.25 = 3.65, so use 3.6. Base height is 2 floor + 20 module + 0.5 clearance + 2 lid lip + 0.5 spare = 25.
 
-**Origin and base:** centre of the footprint, bottom on Top. Extrude solid, shell from the top. **Variables:** `inner_l` 78, `inner_w` 41, `wall` 2, `base_h` 25, `outer_l` `'#inner_l + 2 * #wall'`, `outer_w` `'#inner_w + 2 * #wall'`, `boss_dx` `'#inner_l - 8'`, `boss_dy` `'#inner_w - 8'`, `lip_l` `'#boss_dx - 10'`, `lip_w` `'#inner_w - 0.6'`. So the outside is 82 × 45, and the bosses are 70 × 33 apart. Each boss overlaps the walls by 0.5 instead of just touching them, and clears the module by 0.5.
+**Origin and base:** centre of the footprint, bottom on Top. Extrude solid, shell from the top. **Variables:** `inner_l` 78, `inner_w` 41, `wall` 2, `base_h` 25, `outer_l` `'#inner_l + 2 * #wall'`, `outer_w` `'#inner_w + 2 * #wall'`, `boss_dx` `'#inner_l - 8 mm'`, `boss_dy` `'#inner_w - 8 mm'`, `lip_l` `'#boss_dx - 10 mm'`, `lip_w` `'#inner_w - 0.6 mm'`. So the outside is 82 × 45, and the bosses are 70 × 33 apart. Each boss overlaps the walls by 0.5 instead of just touching them, and clears the module by 0.5.
 
 **Outline sketch:** `rectangle({ width: '#outer_l', height: '#outer_w', center: [0, 0], cornerRadius: 5 })`. Four freedoms: two go to symmetry, two to sizes. The radius is in the sketch because the shell must follow it, which gives an inside radius of 3 and an even wall.
 
@@ -312,16 +312,17 @@ await G.extrude({ sketch: 'Base outline', depth: '#base_h', operation: 'New' });
 G.viewFor('Top');
 await G.shell({ faceAt: [0, 0], thickness: '#wall' });  // a screen point on the top face, px from the centre
 ```
-**Boss sketch on Top:** four circles have 12 freedoms.
+**Boss sketch on Top:** draw the two bosses on the left, tied to the spacing, and mirror them to the right.
 
-| Rule | Why | Removes |
-| --- | --- | --- |
-| Equal, three times | One boss size | 3 |
-| Symmetric, three times (left-right pair, then each front-back pair) | Bosses stay centred | 6 |
-| One Ø9 | Boss size | 1 |
-| Spacing `'#boss_dx'` and `'#boss_dy'` | This is what the lid must match | 2 |
-
-Draw each circle with the older form, `circle({ at: px([-35, -16.5]), radiusPx: 4.5 * f.pxPerMm })` (`f` and `px` as in section 5), which leaves the size free. Then `constrain('Equal', …)` on the edges, `constrain('Symmetric', …)` on the centres, and three dimensions. Extrude with `operation: 'Add'`, depth `'#base_h'`, scope the base. The quick way is two circles and `{ mirror: { of: [0, 1], about: 'u' } }`, but their positions are then numbers that won't follow `inner_l`.
+```js
+await G.newSketch('Top');
+await G.shapes([
+  { circle: { diameter: 9, center: ['-#boss_dx / 2', '-#boss_dy / 2'] } },
+  { circle: { diameter: 9, center: ['-#boss_dx / 2', '#boss_dy / 2'] } },   // Equal to the first
+  { mirror: { of: [0, 1], about: 'u' } },                                    // Equal, and Symmetric about the middle
+]);
+```
+One Ø9 sizes all four, and the positions follow `inner_l` and `inner_w`, so the bosses stay in the corners when the box grows. Extrude with `operation: 'Add'`, depth `'#base_h'`, scope the base.
 
 **Rim plane:** `offsetPlane({ name: 'Rim', from: 'Top', offset: '#base_h' })`, then `newSketch('Rim')`. The code accepts a variable here, but that hasn't been run live, so check that the returned `at` is 25.
 
