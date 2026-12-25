@@ -138,12 +138,12 @@ Best first: the feature that does the work (hole to hole, or hole to the face th
 ### What the quick actions do for you
 | Action | Good for | Watch out for |
 | --- | --- | --- |
-| `rectangle({width, height, center})` | Centred shapes: with `u` or `v` at 0 it is held by Symmetric about that plane and stays centred at any size | Off an axis, its nearer edge is placed by a plane distance. `width` and `height` take a number, a variable or an expression |
+| `rectangle({width, height, center})` | Centred shapes: with `u` or `v` at 0 it is held by Symmetric about that plane and stays centred at any size | Off an axis, its nearer edge is placed by a plane distance that keeps the centre where you put it. `width`, `height` and `center` take numbers, variables or expressions |
 | `circle({diameter, center: [0, 0]})` | Bores and discs on the origin | Away from the origin it is placed by two plane distances |
 | `profile({points})` | Outlines whose corner is at the origin | Uses distances from the planes, no variables, no Equal |
-| `cornerRadius` on a rectangle | Rounded plates: width, height and one radius for all four corners, each a number or a variable | Corners that a person would round last, as edges, belong in a `fillet` |
+| `cornerRadius` on a rectangle | Rounded plates: width, height and one radius for all four corners, each a number or a variable | Corners that a person would round last, as edges, belong in a `fillet`. So do small ones that fail here: Onshape tries the last radius typed first (20 mm in a fresh page), and it has to fit |
 | `mirror`, `pattern` in `shapes` | Matching holes. A mirrored circle is Equal to its original and Symmetric about the plane | Can't take a mirror, a pattern or construction shapes. Other shapes are mirrored about a helper line that adds two dimensions |
-| `slot`, `polygon` | Slots and hexagons. A slot whose ends mirror each other about a plane is held centred on it. `width` and `diameter` take a number, a variable or an expression, and so does a polygon's `center` | Elsewhere they are placed by plane distances |
+| `slot`, `polygon` | Slots and hexagons. A slot whose ends mirror each other about a plane is held centred on it. `width` and `diameter` take a number, a variable or an expression, and so do a polygon's `center` and a slot's `from` and `to` | Elsewhere they are placed by plane distances |
 
 If plane distances are the sizes you want, or nothing will ever change, use the quick action. Otherwise draw the shape and constrain it yourself with the recipe below.
 
@@ -174,7 +174,7 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 - `fillet` and `chamfer` take edges from one view per feature. Edges seen end-on or hidden can't be picked. If another part is in the way, use `showOnly`.
 - `hole`, `fillet` and `chamfer` sizes take a number or text with a variable in it, such as `'#hole_d'` or `'#thk / 4'`.
 - `hole` goes the way that an extrude from the same sketch goes. When the part is on the other side, give `opposite: true` and `scope`.
-- Expressions work in `extrude` depth, `dimension` value, the sizes of shapes, and the `center` of a circle or polygon: `center: ['#width / 2 - 8 mm', 0]` keeps a hole 8 from the edge at any width. Give plain numbers in a sum a unit: `- 8 mm`, not `- 8`.
+- Expressions work in `extrude` depth, `dimension` value, the sizes of shapes, and positions: the `center` of a circle, rectangle or polygon and the `from` and `to` of a slot. `center: ['#width / 2 - 8 mm', 0]` keeps a hole 8 from the edge at any width. Give plain numbers in a sum a unit: `- 8 mm`, not `- 8`.
 - Give `operation` and `scope` on every extrude. Without them a growing body can merge with its neighbour.
 
 ## 6. Parametric intent

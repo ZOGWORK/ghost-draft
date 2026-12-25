@@ -186,6 +186,9 @@ var GD_SELECTORS = {
   toolSearchInput: 'input.os-search-box-input',
   toolSearchPlaceholder: 'Search tools',
   toolLabel: '.tool-label',
+  // The search lists some tools under another name than their tooltip on the toolbar (read live 2026-12-25). The
+  // toolbar shows only the last used tool of a group, so after a Slot the Sketch fillet has to come from the search.
+  toolSearchNames: { 'Sketch fillet': 'Fillet' },
   // Icon buttons inside dialogs (the direction arrow) are the nearest ancestor matching this
   iconButton: '[class*="button"]',
   // An open sketch's dialog text starts with its name: "Sketch 3 Sketch plane Top plane ×..."
