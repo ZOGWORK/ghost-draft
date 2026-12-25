@@ -363,7 +363,7 @@ part count changed the way the operation should.
 | `sketchFrame()` | The open sketch's measured view: Origin on screen and px per mm, from a throwaway line read back and undone. |
 | `mateConnector({ name, at: [x, y, z], rotate: { axis, deg }, owner })` | Named mate connector at typed offsets from the Origin, for mating by name in an assembly. |
 | `line({ from, to, length })`, `arc({ from, to, through, radius })`, `spline({ points })` | |
-| `constrain(name, picks)` | `name` from `SEL.constraints` (Coincident, Concentric, Parallel, Tangent, Horizontal, Vertical, Perpendicular, Equal, Midpoint, Normal, Pierce, Symmetric, Fix, Curvature). `picks`: viewport points `[dx, dy]` on the geometry, or row names such as `'Origin'`. Returns `{ ok, state }`; an unsolvable result is undone. |
+| `constrain(name, picks, { mm })` | `name` from `SEL.constraints` (Coincident, Concentric, Parallel, Tangent, Horizontal, Vertical, Perpendicular, Equal, Midpoint, Normal, Pierce, Symmetric, Fix, Curvature). `picks`: points on the geometry, or row names such as `'Origin'`. With `{ mm: true }` the points are `[u, v]` in the plane's mm, each is checked to be on something first, and `took` lists what it selected; without it they are viewport px `[dx, dy]`. Returns `{ ok, state }`; an unsolvable result is undone. `draw(tool, points, { mm: true })` takes mm the same way. |
 | `sketchState()` | `'defined'`, `'underdefined'` or `'error: …'` for the open sketch. |
 | `closeSketch()` | Confirms the sketch; `made[0]` is its name. Shows the parts again if they were hidden for it (`partsShown`). |
 | `hideParts()`, `restoreParts()` | Hide every part in the open sketch (false, hiding nothing, when the user hid one already); show the parts Ghost Draft hid again. |
@@ -484,9 +484,10 @@ Ghost Draft. These checks do not cover sketch canvas dimension boxes. Unverified
 Onshape marks an underdefined sketch with an overlay on its row; Ghost Draft reads it as
 `state: 'underdefined'`. To finish fully defined:
 
-- tie the geometry to the Origin (`anchor: 'origin'`, or `constrain('Coincident', [[x, y], 'Origin'])`);
-- say how the shape behaves with constraints: `constrain('Horizontal', [[x, y]])`, `constrain('Equal', [a, b])`,
-  `constrain('Symmetric', [a, b, 'Right'])` to centre two points about a plane, …;
+- tie the geometry to the Origin (`anchor: 'origin'`, or `constrain('Coincident', [[0, 0], 'Origin'], { mm: true })`);
+- say how the shape behaves with constraints, on points in mm: `constrain('Horizontal', [a], { mm: true })`,
+  `constrain('Equal', [a, b], { mm: true })`, `constrain('Symmetric', [a, b, 'Right'], { mm: true })` to centre two
+  points about a plane, …;
 - then type only the sizes that are left, the ones a person would put on a drawing (see
   [designing-parts.md](designing-parts.md), section 4);
 - check `await G.sketchState()` is `'defined'` before `closeSketch()`.

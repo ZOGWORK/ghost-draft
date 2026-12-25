@@ -2,6 +2,14 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.49.0
+
+- `constrain(name, picks, { mm: true })` and `draw(tool, points, { mm: true })` take points in the sketch plane's mm,
+  so a model no longer has to work out screen pixels to constrain a shape the way a person does. `constrain` first
+  checks that each point selects a point or a curve: a press on nothing is refused by its coordinates, and `took`
+  lists what was selected (`Length:36.966mm`). Without `mm` both work as before.
+- The design guide uses mm throughout its hand-constrained examples.
+
 ## 0.48.0
 
 - Rounded rectangles are made the way a person makes them: a rectangle, held centred where it is centred, and

@@ -1240,6 +1240,17 @@ describe('dimensions between entities (0.37.0)', () => {
   });
 });
 
+describe('constrain and draw in mm (0.49.0)', () => {
+  it('refuses points it cannot use before touching the page', async () => {
+    expect((await setup().gd.constrain('Horizontal', [[1, 0]], { mm: true })).reason).toMatch(/Open a sketch first/);
+    const { gd } = setup('<div class="feature-dialog">Sketch 9 Sketch plane Top plane</div>');
+    expect((await gd.constrain('Horizontal', [], { mm: true })).reason).toMatch(/one or more points .*or a row's name/);
+    expect((await gd.constrain('Horizontal', [[1]], { mm: true })).reason).toMatch(/one or more points/);
+    // A row's name is a pick for a constraint, not a point to draw through.
+    expect((await gd.draw('Line', [[0, 0], 'Origin'], { mm: true })).reason).toMatch(/one or more points/);
+  });
+});
+
 describe('showOnly, showAgain and assignMaterial (0.47.0)', () => {
   const row = (name, hidden) => '<div class="os-list-item' + (hidden ? ' ' + SEL.hiddenRowClass : '') + '"><svg><use href="#svg-icon-part"></use></svg>' +
     '<div class="os-list-item-label"><span class="os-list-item-name">' + name + '</span></div><span class="ns-visibility-icon"></span></div>';
