@@ -16,6 +16,20 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Constrain and draw in mm (0.49.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, other parts
+in view. One sketch, `zoomTo({ from: [0, 0], to: [44, 34] })` (7.25 px/mm), then cancelled:
+
+- `draw('Line', …, { mm: true })` through the seven corners of a 44 × 34 L, 7 thick: `ok: true`.
+- `constrain('Horizontal', [[30, 25]], { mm: true })`, on empty canvas: `ok: false`, "Nothing to constrain at [30,25]".
+- `Coincident` [0, 0] with `Origin` (took `Point:0.000mm0.000mm0.000mm`), two `Horizontal`, two `Vertical` (took
+  `Length:36.966mm`, `6.959`, `27.035`, `6.984`), `Equal` on the two ends: all `ok: true`.
+- Three dimensions, 44, 34 and 7: `defined` after the third. 75 s from the first line to there.
+
+The bottom and left lines were made level and upright by Onshape's own snapping while drawing. Not run live: mm
+picks on Front and Right, and a press that selects a face.
+
 ## Rounded rectangles, slots and polygons that keep their design (0.48.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, among

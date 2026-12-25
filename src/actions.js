@@ -4700,6 +4700,49 @@ function createActions(doc, win, SEL, reader) {
     return frame;
   }
 
+  // ---------- constrain and draw in mm (0.49.0) ----------
+
+  /**
+   * constrain and draw with points in the sketch plane's mm instead of screen px: constrain('Horizontal',
+   * [[15, 0]], { mm: true }). For constrain, each point is pressed once first and has to select a point or a curve;
+   * what it selected comes back in `took`, so a press on empty canvas or on a region is reported before the
+   * constraint is tried. Names of rows ('Origin', 'Right') are left as they are. Constraint icons are hidden
+   * meanwhile. Without mm the points are px from the viewport centre, as before.
+   */
+  const withMm = (action, check) => async (name, points, { mm } = {}) => {
+    if (!mm) return action(name, points);
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    const rows = (p) => check && typeof p === 'string';
+    if (!Array.isArray(points) || !points.length || !points.every((p) => rows(p) || isUV(p))) {
+      return { ok: false, reason: 'With mm, give one or more points [u, v] in mm' + (check ? " (or a row's name, such as 'Origin')" : '') };
+    }
+    const frame = await openSketchView();
+    if (!frame.ok) return frame;
+    const px = points.map((p) => (rows(p) ? p : toPx(frame, p)));
+    if (!onCanvas(frame, px.filter((p) => typeof p !== 'string'))) return { ok: false, reason: 'A point is off screen: zoom out' };
+    await hidePartsForSketch();
+    return iconsHidden(async () => {
+      const took = [];
+      if (check) {
+        const vp = viewport();
+        key('Escape');
+        for (const [i, p] of px.entries()) {
+          if (typeof p === 'string') {
+            took.push(p);
+            continue;
+          }
+          const text = (await readoutAt(vp, p[0], p[1], null, 1500)) || '';
+          if (!text || SEL.regionReadout.test(text)) {
+            return { ok: false, constraint: name, took, reason: 'Nothing to constrain at ' + JSON.stringify(points[i]) + (text ? ': the press selects a face' : '') };
+          }
+          took.push(text);
+        }
+      }
+      const r = await action(name, px);
+      return check ? Object.assign(r, { took }) : r;
+    });
+  };
+
   // ---------- trim (0.38.0) ----------
 
   /**
@@ -5932,7 +5975,7 @@ function createActions(doc, win, SEL, reader) {
     press, key, setField, waitFor, sleep, clearSelection,
     tool, activate, rowLabel, revealRow, openDialog, dialogParam, pickInto, setNumber, chooseOption, confirmDialog,
     actionInProgress, sessionTimedOut, budget, createPartStudio: standalone(createPartStudio), renameTab: standalone(renameTab),
-    newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(constrain), sketchState, pointAt, locateOrigin,
+    newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
     arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem, bodyProblem, surfaceProblem, variableProblem,
@@ -5949,7 +5992,7 @@ function createActions(doc, win, SEL, reader) {
     massProperties: standalone(massProperties), assignMaterial: standalone(assignMaterial), showOnly: standalone(showOnly), showAgain: standalone(showAgain), flexTest: standalone(flexTest, true), flexProblem, flexFault, quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection, setDirection,
     // Any feature or sketch tool
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
-    finishEdit: inDialog(finishEdit), draw: inDialog(draw), dimensionAt: inDialog(dimensionAt),
+    finishEdit: inDialog(finishEdit), draw: inDialog(withMm(draw, false)), dimensionAt: inDialog(dimensionAt),
     trim: inDialog(trim), offset: inDialog(offset), slot: inDialog(slot), polygon: inDialog(polygon), sketchFillet: inDialog(sketchFillet), zoomTo: inDialog(zoomTo), zoomWindow, offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
     hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };

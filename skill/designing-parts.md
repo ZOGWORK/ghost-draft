@@ -148,24 +148,29 @@ Best first: the feature that does the work (hole to hole, or hole to the face th
 If plane distances are the sizes you want, or nothing will ever change, use the quick action. Otherwise draw the shape and constrain it yourself with the recipe below.
 
 ### The setup for hand constraints
-`constrain` and `draw` take screen points, so convert from mm once per sketch:
+Give `constrain` and `draw` points in mm with `{ mm: true }`. `constrain` then checks that something is there before it tries, and `took` says what each press selected:
 ```js
 await G.newSketch('Top');
+const mm = { mm: true };
+const r = await G.constrain('Horizontal', [[30, 7]], mm);   // r.took: ['Length:36.966mm']
+```
+Two actions still take screen points: the older `circle({ at, radiusPx })` and `revolve`'s `axisAt`. For those, convert while the sketch is open:
+```js
 const f = await G.sketchFrame();                       // f.ok must be true
 const px = ([u, v]) => [f.origin[0] + u * f.sx, f.origin[1] + v * f.sy];
 ```
 ### Centring by symmetry
 For a rectangle, `rectangle({ width: '#outer_l', height: '#outer_w', center: [0, 0] })` does it all: two sizes, two Symmetric constraints. For anything else, pick two matching points and then the plane between them:
 ```js
-await G.constrain('Symmetric', [px([-35, -16.5]), px([35, -16.5]), 'Right']);  // left and right, about u = 0
+await G.constrain('Symmetric', [[-35, -16.5], [35, -16.5], 'Right'], mm);  // left and right, about u = 0
 ```
 On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On Front use `'Right'` and `'Top'`. On Right use `'Front'` and `'Top'`. Verified live on Top.
 
 ### Tips that save failed picks
 - Press lines about 30% along. The middle can sit on a plane's line, and the wrong thing gets picked.
-- `constrain` returning `ok` doesn't prove the pick landed. Check the state, then the flex test.
+- `constrain` returning `ok` doesn't prove that it took the right thing. Read `took`: the length or point should be the one you meant. Then the state, then the flex test.
 - Circles under 24 px across are refused. Zoom in first: `await G.zoomTo({ from: [0, -20], to: [50, 20] })` right after `newSketch`, with two corners of the area you will draw in. The Origin always stays in view.
-- `draw` presses where you tell it and doesn't hide the other parts, so it can snap to them. In a tab with other parts, call `await G.hideParts()` first.
+- `draw` snaps to what is near, which often adds the Horizontal, Vertical or Coincident that you want. In a tab with other parts it can also snap to them: use `showOnly` before `newSketch`.
 - `fillet` and `chamfer` take edges from one view per feature. Edges seen end-on or hidden can't be picked. If another part is in the way, use `showOnly`.
 - `hole` sizes, `fillet` radius and sketch positions take numbers only. When a size must follow a variable, use a sketched circle with `diameter: '#hole_d'` and a `Remove` extrude instead of `hole`.
 - An expression works in `extrude` depth and `dimension` value. A `width`, `height` or `diameter` in a shape takes one variable name only, so make a variable for the expression.
@@ -259,12 +264,13 @@ Test each main variable up and down, for example by 10% and then 50%. A variable
 | Dimensions `base_len`, `wall_len`, `thk` | The sizes that a person would change | 3 |
 
 ```js
-await G.newSketch('Front');                           // f and px as in section 5
-await G.draw('Line', [[0,0],[50,0],[50,6],[6,6],[6,50],[0,50],[0,0]].map(px));
-await G.constrain('Coincident', [px([0, 0]), 'Origin']);
-for (const p of [[15, 0], [35, 6], [2, 50]]) await G.constrain('Horizontal', [px(p)]);
-for (const p of [[50, 2], [6, 20], [0, 35]]) await G.constrain('Vertical', [px(p)]);
-await G.constrain('Equal', [px([50, 2]), px([2, 50])]);
+const mm = { mm: true };
+await G.newSketch('Front');
+await G.draw('Line', [[0,0],[50,0],[50,6],[6,6],[6,50],[0,50],[0,0]], mm);
+await G.constrain('Coincident', [[0, 0], 'Origin'], mm);
+for (const p of [[15, 0], [35, 6], [2, 50]]) await G.constrain('Horizontal', [p], mm);
+for (const p of [[50, 2], [6, 20], [0, 35]]) await G.constrain('Vertical', [p], mm);
+await G.constrain('Equal', [[50, 2], [2, 50]], mm);
 await G.dimension({ kind: 'horizontal', from: [0, 0], to: [50, 0], value: '#base_len' });
 await G.dimension({ kind: 'vertical', from: [0, 0], to: [0, 50], value: '#wall_len' });
 await G.dimension({ kind: 'vertical', from: [50, 0], to: [50, 6], value: '#thk' });
@@ -314,7 +320,7 @@ await G.shell({ faceAt: [0, 0], thickness: '#wall' });  // a screen point on the
 | One Ø9 | Boss size | 1 |
 | Spacing `'#boss_dx'` and `'#boss_dy'` | This is what the lid must match | 2 |
 
-Draw each circle with the older form, `circle({ at: px([-35, -16.5]), radiusPx: 4.5 * f.pxPerMm })`, which leaves the size free. Then `constrain('Equal', …)` on the edges, `constrain('Symmetric', …)` on the centres, and three dimensions. Extrude with `operation: 'Add'`, depth `'#base_h'`, scope the base. The quick way is two circles and `{ mirror: { of: [0, 1], about: 'u' } }`, but their positions are then numbers that won't follow `inner_l`.
+Draw each circle with the older form, `circle({ at: px([-35, -16.5]), radiusPx: 4.5 * f.pxPerMm })` (`f` and `px` as in section 5), which leaves the size free. Then `constrain('Equal', …)` on the edges, `constrain('Symmetric', …)` on the centres, and three dimensions. Extrude with `operation: 'Add'`, depth `'#base_h'`, scope the base. The quick way is two circles and `{ mirror: { of: [0, 1], about: 'u' } }`, but their positions are then numbers that won't follow `inner_l`.
 
 **Rim plane:** `offsetPlane({ name: 'Rim', from: 'Top', offset: '#base_h' })`, then `newSketch('Rim')`. The code accepts a variable here, but that hasn't been run live, so check that the returned `at` is 25.
 
@@ -354,7 +360,7 @@ await G.dimension({ kind: 'vertical', from: [32, 0], to: [32, 8], value: '#flang
 await G.dimension({ kind: 'vertical', from: [0, 0], to: [6, 30], value: '#total_h' });
 await G.sketchFillet({ at: [[15, 8]], radius: 2 });     // the loaded inner corner
 const s = await G.closeSketch();
-await G.revolve({ sketch: s.made[0], axisAt: px([0, 20]), operation: 'New' });
+await G.revolve({ sketch: s.made[0], axisAt: px([0, 20]), operation: 'New' });  // px from section 5, measured before closing
 ```
 **Bolt holes:** one hole, then a pattern. On Top, draw a circle at `[22, 0]` with its centre Coincident with `'Front'`, diameter `'#hole_d'`, and a horizontal dimension of `'#pcd / 2'` from the Origin. Remove, Through all, then rename the cut "Bolt hole" and pattern it:
 ```js
