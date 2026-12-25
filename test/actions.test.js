@@ -442,6 +442,18 @@ describe('numeric dialog read-back', () => {
     await expect(gd.setNumber('Radius', 2)).rejects.toThrow(/saw 12 mm/);
   });
 
+  it.each([['focused', true], ['not the active window', false]])('focuses and blurs the box once when the page is %s', async (_, active) => {
+    const { doc, window, gd } = setup(dialogHtml);
+    window.setTimeout = (fn) => fn();
+    const input = doc.querySelector(SEL.numberField);
+    // A browser sends no focus or blur event while another window is active.
+    if (!active) input.focus = input.blur = () => {};
+    const seen = [];
+    for (const type of ['focus', 'blur']) input.addEventListener(type, () => seen.push(type));
+    await gd.setNumber('Radius', 2);
+    expect(seen).toEqual(['focus', 'blur']);
+  });
+
   it.each(['Extrude', 'Fillet'])('cancels %s if the size changes during preview', async (tool) => {
     const { doc, window, gd } = setup();
     const ok = vi.fn();
@@ -1070,6 +1082,28 @@ describe('draft (0.29.0)', () => {
     doc.getElementById('flip').addEventListener('click', () => doc.querySelector('#flip use').setAttribute('href', on));
     expect(await gd.flipDirection()).toEqual({ from: off, to: on });
   });
+
+  it('sets a direction whatever way the arrow points now, pressing only when it must', async () => {
+    // Read live 2026-12-25: Thicken starts at the "opposite" icon for New and Add, and Onshape turns it
+    // itself when Remove or Intersect is chosen.
+    const [start, turned] = [SEL.oppositeDirectionIcon, SEL.flipDirectionIcon];
+    const at = (icon, presses = true) => {
+      const { doc, window, gd } = setup('<div class="feature-dialog"><osc-svg-icon class="os-param-icon-button" id="flip">' +
+        '<svg><use href="' + icon + '"></use></svg></osc-svg-icon></div>');
+      window.setTimeout = (fn) => fn();
+      const use = doc.querySelector('#flip use');
+      if (presses) doc.getElementById('flip').addEventListener('click', () => use.setAttribute('href', use.getAttribute('href') === start ? turned : start));
+      return { gd, now: () => use.getAttribute('href') };
+    };
+    for (const [from, opposite, pressed, to] of [
+      [start, false, false, start], [start, true, true, turned], [turned, false, true, start], [turned, true, false, turned],
+    ]) {
+      const d = at(from);
+      expect(await d.gd.setDirection(opposite)).toBe(pressed);
+      expect(d.now()).toBe(to);
+    }
+    await expect(at(turned, false).gd.setDirection(false)).rejects.toThrow(/did not change/);
+  });
 });
 
 describe('variables (0.33.0)', () => {
@@ -1324,9 +1358,11 @@ describe('surfaces (0.32.0)', () => {
     expect((await gd.thicken({ thickness: 2 })).reason).toMatch(/surfaces needs/);
     expect((await gd.thicken({ surfaces: ['Surface 1', 'Surface 1'], thickness: 2 })).reason).toMatch(/surfaces needs/);
     expect((await gd.thicken({ surfaces: 'Surface 1', thickness: -1 })).reason).toMatch(/thickness must be/);
-    expect((await gd.thicken({ surfaces: 'Surface 1', thickness: 2, operation: 'Add' })).reason).toMatch(/Only operation 'New'/);
+    expect((await gd.thicken({ surfaces: 'Surface 1', thickness: 2, operation: 'Merge' })).reason).toMatch(/operation must be one of New, Add, Remove, Intersect/);
+    expect((await gd.thicken({ surfaces: 'Surface 1', thickness: 2, scope: 'Part 1' })).reason).toMatch(/scope is for Add, Remove or Intersect/);
     expect(gd.openDialog()).toBeFalsy();
     expect(gd.surfaceProblem('thicken', { surfaces: ['Surface 1', 'Surface 2'], thickness: 1.5 })).toBe(null);
+    expect(gd.surfaceProblem('thicken', { surfaces: 'Surface 1', thickness: 1, operation: 'Intersect', scope: ['Part 1', 'Part 2'] })).toBe(null);
     expect(gd.surfaceProblem('extrude', { sketch: 'Sketch 21', depth: 10 })).toBe(null);
   });
 });
@@ -1363,12 +1399,17 @@ describe('loft and sweep (0.31.0)', () => {
     expect(await loft({ profiles: ['Sketch 17', 'Sketch 17'] })).toMatch(/two or more different/);
     expect(await loft({ profiles: ['Sketch 17', ''] })).toMatch(/two or more different/);
     expect(await loft({ path: 'Sketch 19' })).toMatch(/takes profiles, not path/);
-    expect(await loft({ operation: 'Add' })).toMatch(/Only operation 'New'/);
+    expect(await loft({ operation: 'Union' })).toMatch(/operation must be one of/);
+    expect(await loft({ operation: 'Add', scope: [] })).toMatch(/Add needs scope: a part name/);
+    expect(await loft({ operation: 'Add', scope: ['Part 1', 'Part 1'] })).toMatch(/Add needs scope/);
     expect(await sweep({ profiles: [] })).toMatch(/profiles needs/);
     expect(await sweep({ path: '' })).toMatch(/path needs/);
     expect(await sweep({ path: undefined })).toMatch(/path needs/);
     expect(await sweep({ path: 'Sketch 20' })).toMatch(/different sketch/);
-    expect(await sweep({ operation: 'Remove' })).toMatch(/Only operation 'New'/);
+    expect(await sweep({ scope: 'Part 2' })).toMatch(/scope is for Add, Remove or Intersect/);
+    expect(gd.bodyProblem('loft', { profiles: ['Sketch 17', 'Sketch 18'], operation: 'Remove', scope: 'Part 3' })).toBe(null);
+    expect(gd.bodyProblem('sweep', { profiles: 'Sketch 20', path: 'Sketch 19', operation: 'Add' })).toMatch(/Add needs scope/);
+    expect(gd.bodyProblem('sweep', { profiles: 'Sketch 20', path: 'Sketch 19', operation: 'Add', scope: 'Part 2' })).toBe(null);
     expect(gd.openDialog()).toBeFalsy();
     expect(gd.bodyProblem('sweep', { profiles: ['Sketch 20', 'Sketch 21'], path: 'Sketch 19' })).toBe(null);
   });
