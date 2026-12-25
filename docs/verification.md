@@ -16,6 +16,31 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## showOnly, assignMaterial, undone errors, and the bracket finished (0.47.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), on the bracket
+(Part 51) of 0.45.0, among 50 other parts, 30 of them hidden before.
+
+Read by hand first: Onshape's Isolate makes the other parts transparent and not pickable, but closes when another
+tool opens: a fillet with it on still picked an edge of another part. Each part row's own eye hides and shows that
+part and selects nothing.
+
+| Run | Result |
+| --- | --- |
+| `assignMaterial({ part: 'Part 49', material: 'abs' })` | `ok: true`, `ABS`, 0.71387 g = 678.584 mm³ · 1.052 g/cm³ |
+| the same with `6061` | refused: `No material is named exactly "6061". The library has: Aluminum - 6061` |
+| `showOnly('Part 51')` | `ok: true`, 20 parts hidden, 39 s |
+| `fillet({ edges: { view: 'Right', at: [[−20, 3], [20, 3]] }, radius: 70 })` (too large) | `ok: false`, "The new feature has an error: End boundary intersects unfilleted edge. (undone)", feature count as before |
+| the same with `radius: 6` | `ok: true`, `Fillet 2`, 22206.11958 mm³ |
+| `fillet({ edges: { view: 'Top', at: [[3, −20], [3, 20]] }, radius: 6 })` | `ok: true`, `Fillet 3`, 22113.41159 mm³; the guide says 22,113.41 |
+| `showAgain()` | `ok: true`, the same 20 parts shown, 37 s |
+| `showOnly('Part 1')`, hidden before | refused, nothing changed |
+| `flexTest` `thk` 6 → 8, `volumes: 28741.54` | `ok: true`, 28741.53991 |
+| `flexTest` `width` 40 → 60, `centred: 'y'` | `ok: true`, 33547.92491 = 33733.3409 − 185.41598 |
+
+`showOnly` leaves surfaces and sketches as they are. Feature tree after: `… Extrude 54, Fillet 2, Fillet 3`
+(150 features). The failed fillet from trying Isolate was taken back with Undo.
+
 ## flexTest and the centre of mass (0.46.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows, on the bracket (Part 51) and the

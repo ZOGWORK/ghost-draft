@@ -127,7 +127,8 @@ function createActions(doc, win, SEL, reader) {
     if (type === 'focus') dispatch(input, new win.FocusEvent('focusin', { bubbles: true }));
   }
 
-  async function setField(input, value, { enter = true } = {}) {
+  // leave: false only types, for a search box whose list closes when it loses focus.
+  async function setField(input, value, { enter = true, leave = true } = {}) {
     checkTab();
     heard(input, 'focus');
     const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set;
@@ -139,7 +140,7 @@ function createActions(doc, win, SEL, reader) {
       for (const t of ['keydown', 'keypress', 'keyup']) {
         dispatch(input, new win.KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
       }
-    } else {
+    } else if (leave) {
       checkTab();
       heard(input, 'blur');
       dispatch(input, new win.FocusEvent('focusout', { bubbles: true }));
@@ -507,10 +508,20 @@ function createActions(doc, win, SEL, reader) {
     const ok = added === 1 && fresh.length === 1 && named.length === 1 && !bad.length && !dialogLeft && partsOk;
     // Every failure says why, so a feature that is in the tree but judged wrong can be told from one
     // that was never made (seen live: an extrude made two parts without an error and reported ok: false).
+    const snapshot = reader.snapshot();
+    // A feature that ended in error is no use in the tree and is easily left behind: this one, made a moment
+    // ago, is taken back. Only a feature that is surely the new one, and only the one step that made it.
+    const failed = added === 1 && fresh.length === 1 && fresh[0].error && !dialogLeft && before.count !== null && before.count !== undefined;
+    let undone;
+    if (failed) {
+      await activate(SEL.tools.undo);
+      undone = !!(await waitFor(() => reader.featureCount() === before.count, 6000));
+    }
     const reason = ok ? undefined
       : added !== 1 ? 'Expected one new feature, the Features count rose by ' + added
         : named.length !== 1 ? 'The new feature ' + (fresh[0] ? fresh[0].name : '?') + ' is not the expected kind'
-          : bad.length ? 'The new feature has an ' + (bad[0].error ? 'error' : 'warning') + ': ' + bad[0].message
+          : bad.length ? 'The new feature has an ' + (bad[0].error ? 'error' : 'warning') + ': ' + bad[0].message +
+            (undone ? ' (undone)' : failed ? ' (Undo did not remove it: it is still in the tree)' : '')
             : dialogLeft ? 'A dialog was still open after the feature was made'
               : 'The part count went from ' + partsBefore + ' to ' + partsAfter + ', not as this operation should';
     return Object.assign(
@@ -520,7 +531,8 @@ function createActions(doc, win, SEL, reader) {
         made: fresh.map((f) => f.name + (f.error ? ' [error: ' + f.message + ']' : f.warning ? ' [warning: ' + f.message + ']' : '')),
         partsBefore,
         partsAfter,
-        snapshot: reader.snapshot(),
+        undone,
+        snapshot: failed ? reader.snapshot() : snapshot,
       },
       extra,
     );
@@ -1619,6 +1631,68 @@ function createActions(doc, win, SEL, reader) {
     // closeSketch. No part was hidden before, so showing them all again is always right.
     partsHiddenIn = name;
     return setAllParts(false);
+  }
+
+  let hiddenByShowOnly = [];
+
+  /** Press one part row's own eye until the row is hidden or shown as asked. Nothing gets selected. */
+  async function setPartShown(name, show) {
+    const row = (await revealRow(name)).closest(SEL.listItem);
+    if (!isPartRow(row)) return false;
+    const done = () => row.classList.contains(SEL.hiddenRowClass) !== show;
+    if (done()) return true;
+    const eye = row.querySelector(SEL.rowEye);
+    if (!eye) return false;
+    press(eye);
+    return !!(await waitFor(done, 3000));
+  }
+
+  /**
+   * Hide every other part, so that a face or an edge of the named part(s) can be picked in a crowded Part
+   * Studio: showOnly('Part 5'). Only parts that show now are hidden, and they are remembered: showAgain()
+   * shows exactly those, so parts the user hid stay hidden. (Onshape's own Isolate closes when another tool
+   * opens, read live 2026-12-26.) Not inside a sketch, where Ghost Draft hides parts by itself.
+   */
+  async function showOnly(parts) {
+    const names = rowNames(parts, 1);
+    if (!names) return { ok: false, reason: 'Name the part to show, or a list of different parts' };
+    if (openDialog()) return { ok: false, reason: 'Close the open dialog or sketch first' };
+    if (hiddenByShowOnly.length) {
+      const back = await showAgain();
+      if (!back.ok) return back;
+    }
+    const seen = await partVisibility();
+    const missing = names.filter((n) => !seen.has(n));
+    if (missing.length) return { ok: false, reason: 'No part named ' + missing.join(', ') };
+    const away = names.filter((n) => seen.get(n));
+    if (away.length) return { ok: false, reason: away.join(', ') + ' is hidden, and not by showOnly: ask the user before showing it' };
+    const others = Array.from(seen).filter(([n, hidden]) => !hidden && !names.includes(n)).map(([n]) => n);
+    for (const n of others) {
+      if (!(await setPartShown(n, false))) {
+        const back = await showAgain();
+        return { ok: false, reason: 'Could not hide ' + n + (back.ok ? '; the others are shown again' : '; ' + back.reason) };
+      }
+      hiddenByShowOnly.push(n);
+    }
+    return { ok: true, showing: names, hidden: others };
+  }
+
+  /** Show the parts showOnly hid, and only those. */
+  async function showAgain() {
+    const left = [];
+    const shown = [];
+    for (const n of hiddenByShowOnly) {
+      let ok;
+      try {
+        ok = await setPartShown(n, true);
+      } catch {
+        // Gone from the list since (merged into another part, or undone): nothing to show.
+        continue;
+      }
+      (ok ? shown : left).push(n);
+    }
+    hiddenByShowOnly = left;
+    return { ok: !left.length, shown, reason: left.length ? 'Still hidden: ' + left.join(', ') : undefined };
   }
 
   /** Show the parts this session hid for a sketch again, once the sketch is closed or cancelled. */
@@ -5429,6 +5503,70 @@ function createActions(doc, win, SEL, reader) {
     return read || { ok: false, part, reason: 'No volume shown', retryable: true };
   }
 
+  /**
+   * Give a part a material from Onshape's library: assignMaterial({ part: 'Part 1', material: 'ABS' }). The name
+   * must be one in the list, exactly (any case): a search for ABS also finds ABS M30 and PC/ABS, so a name that
+   * is only part of others is refused with what was found. Checked by the mass Onshape then shows.
+   */
+  async function assignMaterial({ part, material } = {}) {
+    if (typeof part !== 'string' || !part.trim()) return { ok: false, reason: "part needs the part's name" };
+    if (typeof material !== 'string' || !material.trim()) return { ok: false, reason: 'material needs a name from the Onshape Material Library, such as "ABS" or "Aluminum - 6061"' };
+    if (openDialog()) return { ok: false, reason: 'Close the open dialog or sketch first' };
+    if (!(await clearSelection())) return selectionFailure();
+    const row = await revealRow(part);
+    if (!isPartRow(row.closest(SEL.listItem))) return { ok: false, reason: part + ' is not a part' };
+    press(row, { button: 2 });
+    const item = await waitFor(() => Array.from(doc.querySelectorAll(SEL.contextMenuItem))
+      .find((e) => visible(e) && SEL.materialMenuPattern.test(reader.text(e))));
+    if (!item) {
+      key('Escape');
+      return { ok: false, reason: 'The part menu had no material item' };
+    }
+    press(item.firstElementChild || item);
+    const dialog = () => Array.from(doc.querySelectorAll(SEL.materialDialog)).find(visible);
+    const giveUp = async (reason) => {
+      const d = dialog();
+      if (d) press(d.querySelector(SEL.dialogCancel));
+      const closed = await waitFor(() => !dialog(), 3000);
+      return { ok: false, part, reason: reason + (closed ? '' : '; the Material dialog is still open') };
+    };
+    const d = await waitFor(dialog, 5000);
+    if (!d) return { ok: false, part, reason: 'The Material dialog did not open' };
+    const toggle = await waitFor(() => d.querySelector(SEL.materialToggle), 3000);
+    if (!toggle) return giveUp('The Material dialog has no list');
+    press(toggle);
+    const search = await waitFor(() => Array.from(d.querySelectorAll(SEL.materialSearch)).find(visible), 3000);
+    if (!search) return giveUp('The material list did not open');
+    const want = material.trim().toLowerCase();
+    // The name is the row's text without the density under it.
+    const nameOf = (r) => {
+      const c = r.cloneNode(true);
+      c.querySelectorAll('small').forEach((e) => e.remove());
+      return c.textContent.replace(/\s+/g, ' ').trim();
+    };
+    const rows = () => Array.from(d.querySelectorAll(SEL.materialRow)).filter(visible);
+    await setField(search, material.trim(), { enter: false, leave: false });
+    const hit = await waitFor(() => rows().find((r) => nameOf(r).toLowerCase() === want), 3000);
+    if (!hit) {
+      const found = rows().map(nameOf).slice(0, 8);
+      return giveUp('No material is named exactly "' + material.trim() + '"' + (found.length ? '. The library has: ' + found.join('; ') : ''));
+    }
+    const name = nameOf(hit);
+    press(hit);
+    await sleep(500);
+    const ok = await waitFor(() => {
+      const b = d.querySelector(SEL.dialogOk);
+      return b && !b.classList.contains('disabled') ? b : null;
+    }, 3000);
+    if (!ok) return giveUp('The material was not taken');
+    press(ok);
+    if (!(await waitFor(() => !dialog(), 5000))) return giveUp('The Material dialog did not close');
+    await sleep(500);
+    const m = await massProperties(part);
+    return { ok: !!(m.ok && m.mass), part, material: name, mass: m.mass, centre: m.centre,
+      reason: m.ok && m.mass ? undefined : 'Onshape shows no mass for ' + part + ' after the material was set' };
+  }
+
   /** A length as text ("13.1 mm") in mm, or null. */
   function lengthMm(text) {
     try {
@@ -5717,7 +5855,7 @@ function createActions(doc, win, SEL, reader) {
     variable: adding(variable, true), setVariable: standalone(setVariable, true),
     shell: adding(shell, true), renameFeature: standalone(renameFeature), mateConnector: adding(mateConnector),
     offsetPlane: adding(offsetPlane, true),
-    massProperties: standalone(massProperties), flexTest: standalone(flexTest, true), flexProblem, flexFault, quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection, setDirection,
+    massProperties: standalone(massProperties), assignMaterial: standalone(assignMaterial), showOnly: standalone(showOnly), showAgain: standalone(showAgain), flexTest: standalone(flexTest, true), flexProblem, flexFault, quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection, setDirection,
     // Any feature or sketch tool
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(draw), dimensionAt: inDialog(dimensionAt),

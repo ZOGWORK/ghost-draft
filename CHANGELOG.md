@@ -2,6 +2,17 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.47.0
+
+- `showOnly('Part 5')` hides the other parts that show, so an edge or face can be picked in a crowded tab, and
+  `showAgain()` shows exactly those again. Parts the user hid stay hidden. Before, a part standing in front
+  took the press, and a fillet meant for one part got an edge of another.
+- `assignMaterial({ part, material })` gives a part a material from Onshape's library by its exact name. Onshape
+  shows a mass and a centre of mass only then, and `flexTest` needs the centre to check centring.
+- A feature that ends in error is taken back with Undo, and the result says so (`undone: true`). It used to stay
+  in the tree as a red leftover.
+- The design guide's L-bracket is run live from start to finish: 13 features, volumes as computed.
+
 ## 0.46.0
 
 - `flexTest({ name, value, parts, centred, volumes })` tries a design at another size and puts it back. A sketch
