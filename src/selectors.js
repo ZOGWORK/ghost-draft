@@ -101,7 +101,7 @@ var GD_SELECTORS = {
   massDialog: '.mass-property-dialog',
   massValuePattern: /^(Volume|Surface area|Mass):\s*(.*\S)\s*$/,
   massKeys: { Volume: 'volume', 'Surface area': 'area', Mass: 'mass' },
-  // Read live 2026-12-26: "Center of mass x coordinate: 13.1 mm", filled in a moment after the panel opens.
+  // Read live 2026-12-25: "Center of mass x coordinate: 13.1 mm", filled in a moment after the panel opens.
   massCentrePattern: /^Center of mass ([xyz]) coordinate:\s*(.*?)\s*$/,
   // Feature dialog extras (seen 1.224.1000707): the direction arrow beside the end type, and the info
   // bubble Onshape shows while previewing, e.g. "Selected tools and targets do not intersect."
@@ -236,8 +236,6 @@ var GD_SELECTORS = {
   holeFeatureType: 'hole',
   variableFeatureType: 'assign-variable',
   variableNamePattern: /^[A-Za-z_][A-Za-z0-9_]*$/,
-  // A size given as a variable reference: '#width'
-  variableRefPattern: /^#([A-Za-z_][A-Za-z0-9_]*)$/,
   // dimension() kinds: between two points, two parallel lines, two lines at an angle, or a circle's or arc's size
   dimensionKinds: ['horizontal', 'vertical', 'aligned', 'parallel', 'angle', 'diameter', 'radius'],
   entryPlaneSuffixPattern: / plane$/,
@@ -366,10 +364,10 @@ var GD_SELECTORS = {
     showAllParts: 'Show all parts',
   },
   partsHeadingEye: '.os-parts-heading-item .ns-visibility-icon',
-  // Each part row has its own eye, titled "Hide Part 50" or "Show Part 50"; it selects nothing (read live 2026-12-26)
+  // Each part row has its own eye, titled "Hide Part 50" or "Show Part 50"; it selects nothing (read live 2026-12-25)
   rowEye: '.ns-visibility-icon',
   // A part's menu says "Assign material…", or "Edit material…" once it has one. The dialog's list is searched by
-  // typing; each row holds the name, then its density in <small> (read live 2026-12-26).
+  // typing; each row holds the name, then its density in <small> (read live 2026-12-25).
   materialMenuPattern: /^(Assign|Edit) material/,
   materialDialog: '.material-dialog',
   materialToggle: '.ui-select-toggle',

@@ -2,6 +2,18 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.51.0
+
+- Positions can follow variables: `circle({ diameter: '#hole_d', center: ['#w / 2 - 8 mm', 0] })` keeps a hole 8 mm
+  from the edge when the plate grows, where it used to stay behind. This goes for circles (also in `shapes`) and
+  polygons.
+- Sizes of shapes take expressions, not only one variable: `width: '#inner + 2 * #wall'`. The tool works the
+  expression out to know where to draw, and Onshape gets the text. A sum of a length and a plain number is refused
+  with what to write (`8 mm`, not `8`).
+- `flexTest` tries up to three times to put the variable back. Once, its dialog opened just after the wait for it was
+  over, and the model was left at the size tried (it said so). Opening a feature for editing waits longer, too.
+- The design guide's enclosure places its bosses by variables, in one short call.
+
 ## 0.50.0
 
 - `hole`, `fillet` and `chamfer` sizes can follow a variable: `diameter: '#hole_d'`, `radius: '#thk / 6'`. One change of

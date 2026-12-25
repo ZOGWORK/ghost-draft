@@ -16,9 +16,29 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Positions and expressions (0.51.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows, Top plane, on the rounded plate of 0.48.0
+(Part 52, `#base_len` = 50 by 30 by 3, 4407.29201 mm³), other parts in view.
+
+| Run | Result | Volume and centre of mass |
+| --- | --- | --- |
+| `circle({ diameter: '#hole_d', center: ['#base_len / 2 - 8 mm', 0] })` (`Sketch 57`), cut through Part 52 | `ok: true`, `defined`, placed by `#base_len / 2 - 8 mm`, centre read [17, 0] | 4336.01712, x = −0.27944 |
+| `flexTest` `base_len` 70 | first run: right measurements, but the variable was **not set back** (`restored: false`, and it said so); set back by hand | 6136.01712, x = −0.31363 as computed for a hole that follows (−0.19747 had it stayed) |
+| the same after the fix, then `base_len` 40 | `ok: true`, put back both times | 6136.01712, −0.31363; 3436.01712, −0.24892 |
+| `circle({ diameter: '#hole_d - 1.5 mm', center: ['-#width / 4', '#thk'] })` | `ok: true`, `defined`, typed as `-(-#width / 4)`, centre read [−10, 6], Ø 4; cancelled | |
+| `shapes` with Ø 7 circles at `['-#width / 2', '-#width / 4']` and `['-#width / 2', '#width / 4']`, then `mirror` of both about `u` (the pattern of the guide's boss sketch) | `ok: true`, `defined`, 4 circles, the second Equal to the first, 244 s with the zoom; cancelled | |
+
+The variable's dialog had opened after the 5 s wait for it, and stood open at 70 mm. A test replays that.
+
+Not run live: a polygon's centre from a variable, expressions in rectangle, slot and `sketchFillet` sizes, and the
+guide's enclosure itself.
+
+Feature tree after: `… Chamfer 2, Sketch 57, Extrude 58` (162 features). Nothing was deleted.
+
 ## Hole, fillet and chamfer sizes from variables (0.50.0)
 
-Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows, on the hexagon (Part 54, 40 across flats,
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows, on the hexagon (Part 54, 40 across flats,
 3 thick, 4156.92194 mm³) with the 23 other visible parts hidden by `showOnly`. `#hole_d` = 5.5, `#thk` = 6.
 
 | Run | Result | Volume | Computed |
@@ -40,7 +60,7 @@ Not run live: a hole that needs `opposite`, and a Blind depth, counterbore or co
 
 ## Constrain and draw in mm (0.49.0)
 
-Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, other parts
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, other parts
 in view. One sketch, `zoomTo({ from: [0, 0], to: [44, 34] })` (7.25 px/mm), then cancelled:
 
 - `draw('Line', …, { mm: true })` through the seven corners of a 44 × 34 L, 7 thick: `ok: true`.
@@ -54,7 +74,7 @@ picks on Front and Right, and a press that selects a face.
 
 ## Rounded rectangles, slots and polygons that keep their design (0.48.0)
 
-Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, among
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, among
 50 other parts, some hidden before, so none are hidden while sketching.
 
 By hand first: with Sketch fillet on, three corners pressed and then Enter rounded all three, with one `R6`
@@ -89,7 +109,7 @@ Feature tree after: `… Fillet 3, Sketch 53, Extrude 55, Sketch 54, Extrude 56,
 
 ## showOnly, assignMaterial, undone errors, and the bracket finished (0.47.0)
 
-Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), on the bracket
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), on the bracket
 (Part 51) of 0.45.0, among 50 other parts, 30 of them hidden before.
 
 Read by hand first: Onshape's Isolate makes the other parts transparent and not pickable, but closes when another
@@ -114,7 +134,7 @@ part and selects nothing.
 
 ## flexTest and the centre of mass (0.46.0)
 
-Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows, on the bracket (Part 51) and the
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows, on the bracket (Part 51) and the
 centred plate (Part 50) made for 0.44.0 and 0.45.0. Read by hand first: the mass panel's `Center of mass x
 coordinate` rows stay blank for a part without a material. Aluminum 6061 was assigned by hand to Parts 50 and 51.
 
@@ -140,7 +160,7 @@ Not run live: a variable that causes an error, a restore that fails, a variable 
 
 ## The design guide's L-bracket, zoomTo and mirrored circles (0.45.0)
 
-Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), among 50 other
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), among 50 other
 parts. Example 1 of `skill/designing-parts.md`, followed as written:
 
 | Step | Result | Volume of Part 51 |

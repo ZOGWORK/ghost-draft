@@ -1163,21 +1163,19 @@ describe('sizes from variables (0.36.0)', () => {
 
   it('refuses a size that is neither a number nor a known length variable before drawing', async () => {
     const { gd } = setup(rows + '<div class="feature-dialog">Sketch 9 Sketch plane Top plane</div>');
-    expect((await gd.rectangle({ width: '#gd_w * 2', height: 8 })).reason).toMatch(/width takes one length variable/);
+    // Expressions are worked out since 0.51.0: only the missing canvas of this page stops a good one.
+    await expect(gd.rectangle({ width: '#gd_w * 2', height: 8 })).rejects.toThrow(/No 3D viewport/);
+    expect((await gd.rectangle({ width: '#gd_w - 12 mm', height: 8 })).reason).toMatch(/width: .* works out to 0 mm, and has to be more than 0/);
+    expect((await gd.circle({ diameter: 5, center: ['#gd_w * #gd_n - 1', 0] })).reason).toMatch(/center: .*give the number a unit/);
+    expect((await gd.circle({ diameter: 5, center: [3, '#gd_w - 12 mm'] })).reason).toMatch(/works out to 0: give 0/);
     expect((await gd.rectangle({ width: 'twelve', height: 8, center: [0, 0] })).reason).toMatch(/center needs/);
-    expect((await gd.circle({ diameter: '#nope', center: [0, 0] })).reason).toMatch(/No length variable #nope/);
-    expect((await gd.circle({ diameter: '#gd_n', center: [0, 0] })).reason).toMatch(/No length variable #gd_n/);
+    expect((await gd.circle({ diameter: '#nope', center: [0, 0] })).reason).toMatch(/No length or number variable #nope/);
+    expect((await gd.circle({ diameter: '#gd_n', center: [0, 0] })).reason).toMatch(/"#gd_n": it is not a length/);
     const r = await gd.shapes([{ circle: { diameter: 5, center: [0, 0] } }, { rectangle: { width: '#gd_x', height: 4, center: [9, 9] } }]);
-    expect(r.reason).toMatch(/^Shape 1: No length variable #gd_x/);
+    expect(r.reason).toMatch(/^Shape 1: width: No length or number variable #gd_x/);
     // Variables with rounded corners are taken since 0.48.0: only the missing canvas of this page stops it.
     await expect(gd.shapes([{ rectangle: { width: '#gd_w', height: 8, center: [0, 0], cornerRadius: 1 } }])).rejects.toThrow(/No 3D viewport/);
-    expect((await gd.shapes([{ rectangle: { width: 9, height: 8, center: [0, 0], cornerRadius: '#nope' } }])).reason).toMatch(/No length variable #nope/);
-  });
-
-  it('recognises a plain variable reference only', () => {
-    expect(SEL.variableRefPattern.exec('#gd_w')[1]).toBe('gd_w');
-    expect(SEL.variableRefPattern.test('#gd_w + 1 mm')).toBe(false);
-    expect(SEL.variableRefPattern.test('gd_w')).toBe(false);
+    expect((await gd.shapes([{ rectangle: { width: 9, height: 8, center: [0, 0], cornerRadius: '#nope' } }])).reason).toMatch(/No length or number variable #nope/);
   });
 });
 
@@ -1237,6 +1235,31 @@ describe('dimensions between entities (0.37.0)', () => {
     expect(await e({ label: [0] })).toMatch(/label needs/);
     expect(await e({ value: -1 })).toMatch(/value must be/);
     expect(gd.openDialog()).toBeFalsy();
+  });
+});
+
+describe('expressions for sizes and positions (0.51.0)', () => {
+  const values = { width: ['length', 40], thk: ['length', 6], n: ['unitless', 4], a: ['angle', 30] };
+  const read = (name) => values[name] && { kind: values[name][0], amount: values[name][1] };
+  const of = (text) => setup().gd.lengthOf(text, read);
+
+  it('works a length out as Onshape does', () => {
+    for (const [text, mm] of [
+      ['#width', 40], ['-#width / 2', -20], ['#width / 2 - 8 mm', 12], ['(#width - 2 * #thk) / #n', 7], ['#width - 1 cm - 2mm', 28],
+      ['2 * (#thk + 1.5 mm)', 15], ['#width * #thk / #thk', 40], ['1 in', 25.4], ['#width - #thk - #thk', 28], ['#width / 2 / 2', 10],
+    ]) expect(of(text).mm, text).toBeCloseTo(mm, 9);
+  });
+
+  it('says what is wrong with one it cannot work out', () => {
+    expect(of('#width / 2 - 8').problem).toMatch(/adds a length and a plain number: give the number a unit, such as 8 mm/);
+    expect(of('#n * 2').problem).toMatch(/not a length/);
+    expect(of('#width * #thk').problem).toMatch(/not a length/);
+    expect(of('#nope + 1 mm').problem).toMatch(/variable #nope/);
+    expect(of('#a').problem).toMatch(/length or number variable #a/);
+    expect(of('#width / 0').problem).toMatch(/divides by zero/);
+    expect(of('(#width').problem).toMatch(/bracket is not closed/);
+    for (const bad of ['#width +', '#width 2', '* #width', '()']) expect(of(bad).problem, bad).toMatch(/not complete/);
+    for (const bad of ['sqrt(#width)', '#width ^ 2', '#width; 1']) expect(of(bad).problem, bad).toMatch(/use numbers, units, #variables/);
   });
 });
 
@@ -1379,14 +1402,26 @@ describe('flexTest (0.46.0)', () => {
     menu.className = SEL.contextMenuItem.split('.').pop();
     menu.textContent = SEL.menu.edit;
     const opened = [];
+    const late = { on: 0 };
     menu.addEventListener('click', () => {
+      if (opened.length + 1 === late.on) {
+        opened.push(null); // nothing shows while it is waited for
+        return;
+      }
       doc.body.insertAdjacentHTML('beforeend', dialog);
       const d = gd.openDialog();
       opened.push(d);
+      const ok = d.querySelector(SEL.dialogOk);
+      if (ok) {
+        ok.addEventListener('click', () => {
+          row.querySelector(SEL.listItemName).textContent = '#width = ' + d.querySelector(SEL.numberField).value;
+          d.remove();
+        });
+      }
       if (closes) d.querySelector(SEL.dialogCancel).addEventListener('click', () => d.remove());
     });
     doc.body.append(menu);
-    return { gd, opened };
+    return { gd, opened, row, late };
   };
   const cancel = '<button class="ns-dialog-button-cancel"></button>';
 
@@ -1412,6 +1447,23 @@ describe('flexTest (0.46.0)', () => {
       const stuck = variablePage(dialog('40 mm'), false);
       expect((await stuck.gd.flexTest({ name: 'width', value: 60, parts: 'Part 1' })).reason).toMatch(/did not close; nothing was changed/);
       expect(stuck.opened.length).toBe(1);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('keeps trying to put the variable back when its dialog opens late', async () => {
+    const box = dialogHtml.replace('Radius', 'Value').replace(/value="[^"]*"/, 'value="40 mm"')
+      .replace(/<\/div>\s*$/, '<button class="ns-dialog-button-ok"></button>' + cancel + '</div>');
+    try {
+      const { gd, opened, row, late } = variablePage(box);
+      late.on = 3; // 1: the look, 2: the change, 3: the first try at putting it back
+      const r = await gd.flexTest({ name: 'width', value: 60, parts: 'Part 1' });
+      expect(row.textContent).toMatch(/#width = 40 mm/);
+      expect(r.restored).toBe(true);
+      expect(opened.length).toBe(4);
+      // This page's part never changes, which is all that is wrong here.
+      expect(r.reason).toMatch(/Nothing changed/);
     } finally {
       vi.restoreAllMocks();
     }
@@ -1491,7 +1543,7 @@ describe('polygon (0.41.0)', () => {
     expect((await open.polygon({ center: [0, 0], sides: 6.5, diameter: 10 })).reason).toMatch(/sides must be/);
     expect((await open.polygon({ center: [0, 0], sides: 100, diameter: 10 })).reason).toMatch(/sides must be/);
     expect((await open.polygon({ center: [0, 0], sides: 6, diameter: 0 })).reason).toMatch(/diameter must be a positive/);
-    expect((await open.polygon({ center: [0, 0], sides: 6, diameter: '#d' })).reason).toMatch(/No length variable #d/);
+    expect((await open.polygon({ center: [0, 0], sides: 6, diameter: '#d' })).reason).toMatch(/No length or number variable #d/);
   });
 });
 
@@ -1504,7 +1556,7 @@ describe('slot (0.40.0)', () => {
     expect((await open.slot({ from: [0], to: [20, 0], width: 8 })).reason).toMatch(/from and to need/);
     expect((await open.slot({ from: [5, 5], to: [5, 5], width: 8 })).reason).toMatch(/must differ/);
     expect((await open.slot({ from: [0, 0], to: [20, 0], width: 0 })).reason).toMatch(/width must be a positive/);
-    expect((await open.slot({ from: [0, 0], to: [20, 0], width: '#w' })).reason).toMatch(/No length variable #w/);
+    expect((await open.slot({ from: [0, 0], to: [20, 0], width: '#w' })).reason).toMatch(/No length or number variable #w/);
   });
 
   it('tries each of a list of angles for a radius, in order', () => {
