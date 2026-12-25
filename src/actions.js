@@ -3056,7 +3056,16 @@ function createActions(doc, win, SEL, reader) {
     const input = dialogParam(label).querySelector(SEL.numberField);
     if (!input) throw new Error('Field "' + label + '" has no number box');
     await setField(input, withUnits(value), { enter: false });
-    // Onshape's read-back of the committed value, e.g. "Radius: 2 mm"
+    // Onshape's read-back of the committed value, e.g. "Radius: 2 mm". A busy computer shows it later than the
+    // 600 ms setField allows (seen live 2026-12-26, with other work running), so it is waited for.
+    await waitFor(() => {
+      try {
+        checkNumber(label, value);
+        return true;
+      } catch {
+        return false;
+      }
+    }, 2000);
     return checkNumber(label, value);
   }
 
@@ -5384,27 +5393,173 @@ function createActions(doc, win, SEL, reader) {
       const row = selected[0];
       return isPartRow(row) && reader.text(row.querySelector(SEL.listItemName)) === part;
     };
-    if (!selectedTarget()) return blocked('Requested part is not the sole selected row');
+    // A busy computer shows the selection later than that (seen live 2026-12-26, with other work running).
+    if (!(await waitFor(selectedTarget, 3000))) return blocked('Requested part is not the sole selected row');
     press(byTooltip(SEL.massPropertiesTooltip));
     if (!(await waitFor(() => panels().length, 5000))) {
       return { ok: false, part, reason: 'Mass properties panel did not open' };
     }
+    let blanks = 0;
     const read = await waitFor(() => {
       const open = panels();
       if (open.length !== 1) return blocked('Expected one mass properties panel');
       if (!selectedTarget()) return blocked('Selected part changed during measurement');
       const out = {};
+      const centre = {};
       for (const e of open[0].querySelectorAll('[' + SEL.automationText + ']')) {
-        const m = SEL.massValuePattern.exec(e.getAttribute(SEL.automationText));
+        const text = e.getAttribute(SEL.automationText);
+        const c = SEL.massCentrePattern.exec(text);
+        if (c) centre[c[1]] = c[2];
+        const m = SEL.massValuePattern.exec(text);
         if (!m) continue;
         const key = SEL.massKeys[m[1]];
         if (key === 'volume' && out.volume) return blocked('Multiple volumes shown');
         out[key] = m[2];
       }
-      return out.volume ? { ok: true, part, ...out } : null;
+      const at = ['x', 'y', 'z'].map((k) => centre[k]);
+      if (!out.volume) return null;
+      // A centre still blank is waited for a little longer than the volume. Without a material it stays blank
+      // (read live 2026-12-26), and the reading then has no centre.
+      if (at.some((v) => v === '') && blanks++ < 8) return null;
+      const mm = at.map(lengthMm);
+      if (mm.every((v) => v !== null)) out.centre = mm;
+      return { ok: true, part, ...out };
     }, 10000);
     if (!(await close())) return panelError();
     return read || { ok: false, part, reason: 'No volume shown', retryable: true };
+  }
+
+  /** A length as text ("13.1 mm") in mm, or null. */
+  function lengthMm(text) {
+    try {
+      const q = scalar(String(text));
+      return q && q.kind === 'length' ? q.amount : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Why a flex test cannot be run, or null. Exported for tests. */
+  function flexProblem({ name, value, type = 'Length', parts, centred, volumes } = {}) {
+    const problem = variableProblem({ name, value, type });
+    if (problem) return problem;
+    if (typeof value !== 'number') return 'value must be a number: the size to try';
+    const names = rowNames(parts, 1);
+    if (!names) return 'parts needs a part name or a list of different part names';
+    const axes = [].concat(centred === undefined ? [] : centred);
+    if (!axes.every((a) => ['x', 'y', 'z'].includes(a))) return "centred must be 'x', 'y', 'z' or a list of them";
+    if (volumes !== undefined && !([].concat(volumes).length === names.length && [].concat(volumes).every((v) => Number.isFinite(v) && v > 0))) {
+      return 'volumes needs one expected volume in mm³ for each part';
+    }
+    return null;
+  }
+
+  const noCentre = (part) => 'Cannot tell whether ' + part + ' stays centred: Onshape shows no centre of mass for a part without a material. Assign one, or leave out centred';
+
+  /**
+   * What a flex test's measurements say is wrong, or null. Each reading is { volume, centre } per part, in
+   * mm³ and mm: before, flexed (at the new size) and after (put back). Exported for tests.
+   */
+  function flexFault({ before, flexed, after }, names, { centred, volumes } = {}) {
+    const near = (a, b) => Math.abs(a - b) <= Math.max(1e-3, 1e-7 * Math.abs(b));
+    const moved = (a, b) => !!a && !!b && a.some((v, i) => !near(v, b[i]));
+    const same = (a, b) => near(a.volume, b.volume) && !moved(a.centre, b.centre);
+    if (!after.every((r, i) => same(r, before[i]))) return 'The model did not come back to what it was: check the variable before going on';
+    if (flexed.every((r, i) => same(r, before[i]))) return 'Nothing changed at the new size: the variable does not drive these parts';
+    for (const [i, name] of names.entries()) {
+      // Given by hand, to two decimals or so.
+      if (volumes && Math.abs(flexed[i].volume - [].concat(volumes)[i]) > Math.max(0.01, 1e-6 * flexed[i].volume)) {
+        return name + ' measures ' + flexed[i].volume + ' mm³ at the new size, not ' + [].concat(volumes)[i];
+      }
+      for (const axis of [].concat(centred === undefined ? [] : centred)) {
+        const k = 'xyz'.indexOf(axis);
+        if (!before[i].centre || !flexed[i].centre) {
+          return noCentre(name);
+        }
+        if (!near(flexed[i].centre[k], before[i].centre[k])) {
+          return name + ' did not stay centred: its centre of mass moved from ' + axis + ' = ' + before[i].centre[k] + ' to ' + flexed[i].centre[k] + ' mm';
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Try a design at another size and put it back: flexTest({ name: 'width', value: 60, parts: 'Part 1',
+   * centred: 'y' }). "Defined" says a sketch cannot move, not that it is right: a shape placed by a distance to
+   * one edge reads defined and slides off centre when its width changes, with the volume still correct. So the
+   * variable is set to value, every part's volume and centre of mass read, and the variable always set back.
+   * ok when nothing errors, something changed, each centre stayed put along the centred axes, the volumes are
+   * those given (if any), and the model came back exactly. A variable worked out from others is refused:
+   * setting it would lose its expression.
+   */
+  async function flexTest(opts = {}) {
+    const problem = flexProblem(opts);
+    if (problem) return { ok: false, reason: problem };
+    const { name, value, type = 'Length' } = opts;
+    const names = [].concat(opts.parts);
+    const measure = async () => {
+      const out = [];
+      for (const part of names) {
+        const m = await massProperties(part);
+        if (!m.ok) throw new Error('Could not measure ' + part + ': ' + m.reason);
+        out.push({ volume: quantity(m.volume), centre: m.centre });
+      }
+      return out;
+    };
+    // Measured before the variable is looked at: its row stays selected for a while after its dialog closes.
+    let before;
+    try {
+      before = await measure();
+    } catch (e) {
+      return { ok: false, reason: e.message };
+    }
+    const bare = opts.centred === undefined ? -1 : before.findIndex((r) => !r.centre);
+    if (bare >= 0) return { ok: false, before, reason: noCentre(names[bare]) };
+    const prefix = '#' + name + ' =';
+    const test = Object.assign((text) => text.indexOf(prefix) === 0, { label: '"' + prefix + ' …"' });
+    const opened = await editFeature(test);
+    if (!opened.ok) return opened;
+    // Only looked at: a throw here is caught by guarded(), which cancels the dialog.
+    const input = dialogParam(SEL.labels.variableValue).querySelector(SEL.numberField);
+    if (!input) throw new Error('The dialog of #' + name + ' has no value box');
+    const from = input.value.trim();
+    await cancelDialog();
+    if (!(await waitFor(() => !openDialog(), 3000))) throw new Error('The dialog of #' + name + ' did not close; nothing was changed');
+    let literal = null;
+    try {
+      literal = scalar(from);
+    } catch {
+      literal = null;
+    }
+    if (!literal) return { ok: false, from, reason: '#' + name + ' is worked out ("' + from + '"): try the variables it is worked out from' };
+    const result = { ok: false, name, from, to: value, parts: names, before };
+    let fault = null;
+    try {
+      const up = await setVariable({ name, value, type });
+      if (up.ok) result.flexed = await measure();
+      else fault = 'At ' + value + ': ' + (up.reason || 'the change did not take');
+    } catch (e) {
+      fault = e.message;
+    } finally {
+      let back;
+      try {
+        back = await setVariable({ name, value: from, type });
+      } catch (e) {
+        back = { ok: false, reason: e.message };
+      }
+      result.restored = back.ok;
+      if (!back.ok) fault = '#' + name + ' was NOT set back to ' + from + ' (' + back.reason + '): set it before going on. ' + (fault || '');
+    }
+    if (!fault) {
+      try {
+        result.after = await measure();
+        fault = flexFault(result, names, opts);
+      } catch (e) {
+        fault = e.message;
+      }
+    }
+    return { ...result, ok: !fault, reason: fault ? fault.trim() : undefined };
   }
 
   /** Parse "7999.999 mm³" into a number in the unit shown. */
@@ -5562,7 +5717,7 @@ function createActions(doc, win, SEL, reader) {
     variable: adding(variable, true), setVariable: standalone(setVariable, true),
     shell: adding(shell, true), renameFeature: standalone(renameFeature), mateConnector: adding(mateConnector),
     offsetPlane: adding(offsetPlane, true),
-    massProperties: standalone(massProperties), quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection, setDirection,
+    massProperties: standalone(massProperties), flexTest: standalone(flexTest, true), flexProblem, flexFault, quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection, setDirection,
     // Any feature or sketch tool
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(draw), dimensionAt: inDialog(dimensionAt),

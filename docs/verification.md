@@ -16,6 +16,32 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## flexTest and the centre of mass (0.46.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows, on the bracket (Part 51) and the
+centred plate (Part 50) made for 0.44.0 and 0.45.0. Read by hand first: the mass panel's `Center of mass x
+coordinate` rows stay blank for a part without a material. Aluminum 6061 was assigned by hand to Parts 50 and 51.
+
+| `flexTest` | Result | Volume and centre at the new size |
+| --- | --- | --- |
+| `width` 40 → 60, `centred: 'y'`, `volumes: 33733.34` | `ok: true` | 33733.3409 mm³, [14.51987, 0, 14.51987] |
+| `wall_len` 50 → 60, `centred: 'z'` (it should not stay) | `ok: false`, "Part 51 did not stay centred: its centre of mass moved from z = 14.47742 to 18.41502 mm" | 24698.82758, [13.36215, 0, 18.41502] |
+| `gd_w` 80 → 100 on Part 50, `centred: ['x', 'y']`, `volumes: 12000` | `ok: true` | 12000, [0, 0, 1.5] |
+| Part 49 (no material), `centred: 'y'` | refused before anything was changed | |
+
+Every run that changed a variable put it back (`restored: true`), and volume and centre read as before. The
+bracket's volumes and centres agree with a separate calculation to three decimals. About 13 s a run.
+
+With the full test suite running on the same computer: a run stopped before the change ("Requested part is not the
+sole selected row"), and another stopped at the change ("Field \"Value\" did not retain 30 mm") and put the variable
+back. After the longer waits, under the same load: `width` 40 → 30 gave 16581.57092 mm³ and 40 → 60 gave
+33733.3409, both centred and `ok: true`.
+
+A variable that does not exist: `ok: false`, "No row named …", nothing changed, after 48 s (the whole feature and
+parts lists, 148 features in a small window, are searched twice).
+
+Not run live: a variable that causes an error, a restore that fails, a variable worked out from others.
+
 ## The design guide's L-bracket, zoomTo and mirrored circles (0.45.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), among 50 other
