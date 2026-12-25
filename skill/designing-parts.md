@@ -166,7 +166,7 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 - `constrain` returning `ok` doesn't prove the pick landed. Check the state, then the flex test.
 - Circles under 24 px across are refused. Zoom in first: `await G.zoomTo({ from: [0, -20], to: [50, 20] })` right after `newSketch`, with two corners of the area you will draw in. The Origin always stays in view.
 - `draw` presses where you tell it and doesn't hide the other parts, so it can snap to them. In a tab with other parts, call `await G.hideParts()` first.
-- `fillet` and `chamfer` take edges from one view per feature. Edges seen end-on or hidden can't be picked.
+- `fillet` and `chamfer` take edges from one view per feature. Edges seen end-on or hidden can't be picked. If another part is in the way, use `showOnly`.
 - `hole` sizes, `fillet` radius and sketch positions take numbers only. When a size must follow a variable, use a sketched circle with `diameter: '#hole_d'` and a `Remove` extrude instead of `hole`.
 - An expression works in `extrude` depth and `dimension` value. A `width`, `height` or `diameter` in a shape takes one variable name only, so make a variable for the expression.
 - Give `operation` and `scope` on every extrude. Without them a growing body can merge with its neighbour.
@@ -224,7 +224,7 @@ If a supplier, a datasheet or the user gives a different number, use theirs.
 const r = await G.flexTest({ name: 'width', value: 60, parts: 'Part 1', centred: 'y', volumes: 33733.34 });
 // r.ok, or r.reason: 'Part 1 did not stay centred: its centre of mass moved from y = 0 to 10 mm'
 ```
-- `centred` names the axes along which the part should stay put (`'x'`, `'y'`, `'z'` or a list). This is the check that volume can't make: a plate that slides off centre has the same volume. It needs a material on the part, because Onshape shows no centre of mass without one. Pick the material that you planned for.
+- `centred` names the axes along which the part should stay put (`'x'`, `'y'`, `'z'` or a list). This is the check that volume can't make: a plate that slides off centre has the same volume. It needs a material on the part, because Onshape shows no centre of mass without one: `await G.assignMaterial({ part: 'Part 1', material: 'Aluminum - 6061' })`, with the material that you planned for.
 - `volumes` is your own arithmetic for the new size. Leave it out only if you can't work it out.
 - If `r.restored` is false, the model is still at the test size. Set it back before you do anything else.
 
@@ -285,11 +285,11 @@ await G.extrude({ sketch: h1.made[0], operation: 'Remove', end: 'Through all', s
 ```
 Do the same on Right with `center: [-10, 36]` and `about: 'u'`. The 36 is measured from the seating corner on purpose: longer legs won't move the holes. Through all from the origin plane must cut only the intended leg, so check the volume. Zoom in on the leg before you draw the holes: on a small screen a Ø5.5 circle is otherwise refused as too small.
 
-**Finish:** round the outer corners by 6 with two fillets, because each takes one view: view `'Right'` at `[[-20, 3], [20, 3]]` and view `'Top'` at `[[3, -20], [3, 20]]`. Another edge lies behind each of these. The nearest should be picked, but that isn't verified live, so check the volume.
+**Finish:** round the outer corners by 6 with two fillets, because each takes one view: view `'Right'` at `[[-20, 3], [20, 3]]` and view `'Top'` at `[[3, -20], [3, 20]]`. Another edge lies behind each of these, and the nearest is the one picked. In a tab with other parts, call `showOnly('Part 1')` first so that nothing stands in front, and `showAgain()` after.
 
 **Tree, 13 features:** 5 variables, base sketch, extrude, base-hole sketch, cut, wall-hole sketch, cut, 2 fillets.
 
-**Checks:** body 22,869.03 mm³, holes remove 570.20, corners remove 185.42, final **22,113.41**. Set `thk` to 8 and expect **28,741.54**. Run live up to the corners: 22,298.83 with the holes, 28,988.76 with `thk` 8, 33,733.34 with `width` 60, all as computed. The two corner fillets are not run live yet. Both thicknesses must change and the back must stay on the wall plane. Change `width` to 60: the holes stay 20 apart and centred.
+**Checks:** body 22,869.03 mm³, holes remove 570.20, corners remove 185.42, final **22,113.41**. Set `thk` to 8 and expect **28,741.54**. Run live from start to finish: 13 features, 22,113.41 at the end and 28,741.54 with `thk` 8, both as computed. Both thicknesses must change and the back must stay on the wall plane. Change `width` to 60: the holes stay 20 apart and centred.
 
 ## 10. Worked example 2: printed enclosure with lid
 **Request:** "A box for a 60 × 40 × 20 electronics module, with a lid." **Reasoning.** Assume FDM. Wall 2 (S10). The module needs 0.5 around it (S10), so the inside is 41 wide. The lid needs four M3 screws. Bosses beside the module's ends keep the box narrow, and that makes the inside 78 long. Pilot hole 3 − 0.25 = 2.75 (S10), and at least 3 of plastic round it (S10), so the boss is Ø9. Lid holes: 3.4 + 0.25 = 3.65, so use 3.6. Base height is 2 floor + 20 module + 0.5 clearance + 2 lid lip + 0.5 spare = 25.

@@ -1239,6 +1239,76 @@ describe('dimensions between entities (0.37.0)', () => {
   });
 });
 
+describe('showOnly, showAgain and assignMaterial (0.47.0)', () => {
+  const row = (name, hidden) => '<div class="os-list-item' + (hidden ? ' ' + SEL.hiddenRowClass : '') + '"><svg><use href="#svg-icon-part"></use></svg>' +
+    '<div class="os-list-item-label"><span class="os-list-item-name">' + name + '</span></div><span class="ns-visibility-icon"></span></div>';
+  const crowd = (names) => {
+    const { doc, window, gd } = setup('<div id="crowd"><div class="os-list-item ns-list-item-not-selectable os-parts-heading-item">' +
+      '<div class="os-list-item-label"><span class="os-list-item-name">Parts</span></div></div>' + names.map(([n, h]) => row(n, h)).join('') + '</div>');
+    window.setTimeout = (fn) => fn();
+    // Only this page's own rows count: the fixture's list is taken out.
+    for (const el of doc.querySelectorAll(SEL.listItem)) if (!el.closest('#crowd')) el.remove();
+    for (const el of doc.querySelectorAll('#crowd .ns-visibility-icon')) {
+      el.addEventListener('click', () => el.closest(SEL.listItem).classList.toggle(SEL.hiddenRowClass));
+    }
+    const hidden = () => Array.from(doc.querySelectorAll('#crowd .' + SEL.hiddenRowClass + ' .os-list-item-name')).map((e) => e.textContent);
+    return { doc, gd, hidden };
+  };
+
+  it('hides only the parts that show, and shows only those again', async () => {
+    const { gd, hidden } = crowd([['Base', false], ['Lid', false], ['Old try', true], ['Pin', false]]);
+    expect(await gd.showOnly('Lid')).toEqual({ ok: true, showing: ['Lid'], hidden: ['Base', 'Pin'] });
+    expect(hidden()).toEqual(['Base', 'Old try', 'Pin']);
+    // Another part: what was hidden comes back first, so nothing is forgotten.
+    expect((await gd.showOnly(['Base', 'Pin'])).hidden).toEqual(['Lid']);
+    expect(hidden()).toEqual(['Lid', 'Old try']);
+    expect(await gd.showAgain()).toMatchObject({ ok: true, shown: ['Lid'] });
+    // Hidden by the user, so still hidden.
+    expect(hidden()).toEqual(['Old try']);
+  });
+
+  it('refuses a part that is missing, or that the user hid, and changes nothing', async () => {
+    const { gd, hidden } = crowd([['Base', false], ['Old try', true]]);
+    expect((await gd.showOnly('Lid')).reason).toMatch(/No part named Lid/);
+    expect((await gd.showOnly('Old try')).reason).toMatch(/ask the user before showing it/);
+    expect((await gd.showOnly([])).reason).toMatch(/Name the part/);
+    expect(hidden()).toEqual(['Old try']);
+  });
+
+  it('takes a material by its exact name and refuses one that only finds others', async () => {
+    const library = ['ABS', 'ABS M30', 'PC/ABS', 'Aluminum - 6061'];
+    const page = () => {
+      const { doc, gd } = crowd([['Base', false]]);
+      doc.body.insertAdjacentHTML('beforeend', '<li class="context-menu-item"><span>Assign material…</span></li>');
+      let taken = null;
+      doc.querySelector('li.context-menu-item').addEventListener('click', () => {
+        doc.body.insertAdjacentHTML('beforeend', '<div class="material-dialog"><span class="ui-select-toggle"></span><input class="ui-select-search">' +
+          '<div id="found"></div><div class="ns-dialog-button-ok disabled"></div><div class="ns-dialog-button-cancel"></div></div>');
+        const d = doc.querySelector('.material-dialog');
+        const search = d.querySelector('input');
+        search.addEventListener('input', () => {
+          d.querySelector('#found').innerHTML = library.filter((n) => n.toLowerCase().includes(search.value.toLowerCase()))
+            .map((n) => '<div class="ui-select-choices-row"><div>' + n + '</div><small>Density: 1 g/cm<sup>3</sup></small></div>').join('');
+          for (const r of d.querySelectorAll('.ui-select-choices-row')) {
+            r.addEventListener('click', () => { taken = r.firstElementChild.textContent; d.querySelector('.ns-dialog-button-ok').classList.remove('disabled'); });
+          }
+        });
+        for (const b of ['ok', 'cancel']) d.querySelector('.ns-dialog-button-' + b).addEventListener('click', () => d.remove());
+      });
+      return { doc, gd, taken: () => taken };
+    };
+    const abs = page();
+    // This page has no mass panel, so only the choice is judged here.
+    expect((await abs.gd.assignMaterial({ part: 'Base', material: 'abs' })).reason).not.toMatch(/No material is named/);
+    expect(abs.taken()).toBe('ABS');
+    const partial = page();
+    expect((await partial.gd.assignMaterial({ part: 'Base', material: '6061' })).reason).toBe('No material is named exactly "6061". The library has: Aluminum - 6061');
+    expect(partial.taken()).toBe(null);
+    expect(partial.doc.querySelector('.material-dialog')).toBe(null);
+    expect((await partial.gd.assignMaterial({ part: 'Base' })).reason).toMatch(/material needs a name/);
+  });
+});
+
 describe('flexTest (0.46.0)', () => {
   it('refuses a test it cannot run before touching the page', async () => {
     const { gd } = setup();

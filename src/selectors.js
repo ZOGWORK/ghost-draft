@@ -364,6 +364,15 @@ var GD_SELECTORS = {
     showAllParts: 'Show all parts',
   },
   partsHeadingEye: '.os-parts-heading-item .ns-visibility-icon',
+  // Each part row has its own eye, titled "Hide Part 50" or "Show Part 50"; it selects nothing (read live 2026-12-26)
+  rowEye: '.ns-visibility-icon',
+  // A part's menu says "Assign material…", or "Edit material…" once it has one. The dialog's list is searched by
+  // typing; each row holds the name, then its density in <small> (read live 2026-12-26).
+  materialMenuPattern: /^(Assign|Edit) material/,
+  materialDialog: '.material-dialog',
+  materialToggle: '.ui-select-toggle',
+  materialSearch: 'input.ui-select-search',
+  materialRow: '.ui-select-choices-row',
   // A hidden part's row in the parts list carries this class
   hiddenRowClass: 'ns-list-item-hidden',
 
