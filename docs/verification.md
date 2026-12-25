@@ -16,6 +16,37 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Four corner holes (0.54.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, other parts in
+view, 6.8 px/mm after `zoomTo`. `#base_len` = 50, `#thk` = 6, `#width` = 40, `#hole_d` = 5.5.
+
+| Run | Result |
+| --- | --- |
+| `cornerCircles` `#base_len - 12 mm` by `#thk * 4`, diameter `#hole_d`, centre [0, 0] | `ok: true`, `defined`, first try, 100 s; a dash-dotted rectangle, one Ø and two spacings on screen; cancelled |
+| the same with diameter `#hole_d - 1.5 mm` (`Sketch 60`), cut through Part 52 (`Extrude 61`) | `ok: true`, `defined`; volumes below |
+| in one sketch: `rectangle` `#width` by 30, `cornerCircles` `#width - 12 mm` by 18 with Ø 4, and a Ø 8 circle, all centred on `['#width / 2', 0]` | `ok: true`, `defined`, 201 s; cancelled |
+
+`flexTest` on `#base_len`, put back both times. At 40 the plate ends at ±20, so holes left at ±19 would run off it and
+take away less:
+
+| `#base_len` | Volume | Computed | Centre of mass y | Computed |
+| --- | --- | --- | --- | --- |
+| 50 | 3688.31581 | 3688.31581 | 0.33608 | 0.33608 |
+| 70 | 5248.31581 | 5248.31581 | 0.60201 | 0.60201 |
+| 40 | 2908.31581 | 2908.31581 | 0.09613 | 0.09613 |
+
+(The y moves because the plate has a slot on one side that grows with `#base_len`. `flexTest` was told `centred: 'y'`,
+which was wrong for this plate, and said `ok: false` for that reason only.)
+
+Known limit, in `rectangle` and not new: `width: 40` with the centre at `'#width / 2'` has an edge on the plane only while
+`#width` is 40. Its placing dimension did not land (`ok: false`, "No placement pick measured 40 mm from Right"), and a
+grey dimension was left in the sketch, which was cancelled. With `width: '#width'` it works.
+
+Not run live: a construction rectangle that fails half way, and planes other than Top.
+
+Feature tree after: `… Extrude 60, Sketch 60, Extrude 61` (168 features). Nothing was deleted.
+
 ## Small rounded corners (0.53.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, other parts in

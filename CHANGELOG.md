@@ -2,6 +2,15 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.54.0
+
+- `shapes` draws four corner holes the way a person does: `{ cornerCircles: { width, height, center, diameter } }`. A
+  construction rectangle carries the two spacings, the circles sit on its corners, one has the diameter and the others are
+  Equal to it. Three dimensions in all, each a number, a variable or an expression, and the holes stay centred when a
+  spacing changes. Before, this took two circles with four position expressions and a mirror.
+- The rectangle is drawn with Onshape's Construction toggle on, instead of being converted edge by edge.
+- The design guide uses it for corner holes and for the bosses of the enclosure.
+
 ## 0.53.0
 
 - Small rounded corners work: `rectangle({ width: 7.5, height: 6, cornerRadius: 1.5 })`, and `sketchFillet`. Onshape

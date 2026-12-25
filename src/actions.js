@@ -2181,12 +2181,12 @@ function createActions(doc, win, SEL, reader) {
 
   const profile = (options) => iconsHidden(() => drawProfile(options));
 
-  const SHAPE_KINDS = ['rectangle', 'circle', 'profile', 'mirror', 'pattern'];
+  const SHAPE_KINDS = ['rectangle', 'circle', 'cornerCircles', 'profile', 'mirror', 'pattern'];
 
   // Whether a shapes() item is drawn as construction geometry.
   const constructionOf = (item) => {
     const [kind] = Object.keys(item);
-    return !!(item[kind] && item[kind].construction === true);
+    return kind === 'cornerCircles' || !!(item[kind] && item[kind].construction === true);
   };
 
   /**
@@ -2200,6 +2200,10 @@ function createActions(doc, win, SEL, reader) {
       const [cu, cv] = o.center;
       return { picks: [[cu, cv - o.diameter / 2]], points: [o.center], circles: [{ center: o.center, diameter: o.diameter }], segments: [] };
     }
+    if (kind === 'cornerCircles') {
+      const points = cornersOf(o);
+      return { picks: points.map(([u, v]) => [u, v - o.diameter / 2]), points, circles: points.map((center) => ({ center, diameter: o.diameter })), segments: [] };
+    }
     const plan = planProfile(kind === 'profile' ? o : o.cornerRadius !== undefined ? roundedRectangle(o)
       : rectangleProfile(o));
     const picks = plan.segments.map((sg) => {
@@ -2209,6 +2213,10 @@ function createActions(doc, win, SEL, reader) {
     });
     return { picks, points: plan.vertices, circles: [], segments: plan.segments };
   }
+
+  // A rectangle's corners, the upper right one first, then clockwise as seen with v up.
+  const cornersOf = ({ width, height, center: [cu, cv] }) =>
+    [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => [cu + (a * width) / 2, cv + (b * height) / 2]);
 
   function rectangleProfile({ width, height, center: [cu, cv] }) {
     const x0 = cu - width / 2;
@@ -2325,6 +2333,15 @@ function createActions(doc, win, SEL, reader) {
    * next shape is not drawn as construction.
    */
   async function makeConstruction(frame, item) {
+    const entities = entityPicks(item);
+    if (!onCanvas(frame, entities.flatMap((e) => e.at.map((p) => toPx(frame, p))), 20)) {
+      return { ok: false, reason: 'Construction shape off screen: zoom out' };
+    }
+    return convertEntities(entities, constructionPicks(frame));
+  }
+
+  /** The page side of convertEntities, see there. */
+  function constructionPicks(frame) {
     const vp = viewport();
     const readout = () => reader.text(doc.querySelector(SEL.selectionReadout));
     const on = () => {
@@ -2334,10 +2351,6 @@ function createActions(doc, win, SEL, reader) {
         return null;
       }
     };
-    const entities = entityPicks(item);
-    if (!onCanvas(frame, entities.flatMap((e) => e.at.map((p) => toPx(frame, p))), 20)) {
-      return { ok: false, reason: 'Construction shape off screen: zoom out' };
-    }
     // Press until a point gives this entity's own readout; a press on a dimension's text or another
     // entity is let go and the next point tried. Returns the point in px, or null.
     // Let go of what a press at px selected: Escape, then the same press again where Escape leaves a
@@ -2365,7 +2378,7 @@ function createActions(doc, win, SEL, reader) {
       }
       return null;
     };
-    return convertEntities(entities, {
+    return {
       select, release, on,
       toggle: async () => {
         press(tool(SEL.sketchTools.construction));
@@ -2373,7 +2386,31 @@ function createActions(doc, win, SEL, reader) {
       },
       settle: async (done) => !!(await waitFor(done, 2000)),
       clear: () => !readout(),
-    });
+    };
+  }
+
+  /**
+   * Run draw() with Onshape's Construction toggle on, so that what it draws is construction from the start, and
+   * turn it off again. The toggle is only pressed with nothing selected: with a selection it would switch that.
+   * Returns { result, problem }.
+   */
+  async function asConstruction(io, draw) {
+    const set = async (want) => {
+      if (!io.clear() && !(await io.release(null))) return false;
+      if (io.on() !== want) await io.toggle();
+      return io.settle(() => io.on() === want);
+    };
+    if (!(await set(true))) {
+      return { problem: 'The Construction toggle did not turn on' + ((await set(false)) ? '' : ', and may be left on') };
+    }
+    let off = false;
+    let result;
+    try {
+      result = await draw();
+    } finally {
+      off = await set(false);
+    }
+    return off ? { result } : { result, problem: 'The Construction toggle stayed on' };
   }
 
   /**
@@ -2970,6 +3007,73 @@ function createActions(doc, win, SEL, reader) {
     return Object.assign({}, r, { ok: !sharp.length && fillet.state === 'defined', fillet, lengths, state: fillet.state, reason });
   }
 
+  const upperRight = ([x, y]) => x - y;
+
+  /**
+   * Where to press circles of radius r (px) round the corners px of an upright rectangle, the upper right one first:
+   * on the diagonal away from the rectangle, whose edges leave each corner level and upright. The first circle has its
+   * diameter's label there, so it is pressed across that diagonal, below its corner instead of above it.
+   */
+  function cornerRims(px, r) {
+    const middle = [0, 1].map((n) => px.reduce((sum, p) => sum + p[n], 0) / px.length);
+    const k = r * Math.SQRT1_2;
+    return px.map((p, i) => {
+      const [dx, dy] = p.map((v, n) => Math.sign(v - middle[n]) * k);
+      return [p[0] + dx, p[1] + (i ? dy : -dy)];
+    });
+  }
+
+  /**
+   * Four equal circles on the corners of a construction rectangle, as a person draws the screw holes of a plate: the
+   * spacings are the rectangle's width and height, one circle has the diameter and the others are Equal to it. Three
+   * dimensions, and the pattern stays centred when a spacing changes. Each centre is pressed onto its corner with
+   * Onshape's snapping on, which holds it there; a sketch that is not fully defined after that shows that it did not.
+   */
+  async function placedCornerCircles({ width, height, center, diameter, typed = {} }, frame) {
+    const vp = viewport();
+    const r = (diameter / 2) * frame.pxPerMm;
+    if (r < 12) return { ok: false, reason: 'Too small on screen to pick: zoom in (zoomTo)' };
+    // The upper right one on screen first: circleDiameter puts its label up and to the right, off the rectangle.
+    const corners = cornersOf({ width, height, center }).sort((a, b) => upperRight(toPx(frame, b)) - upperRight(toPx(frame, a)));
+    const px = corners.map((p) => toPx(frame, p));
+    if (!onCanvas(frame, px.flatMap(([x, y]) => [[x - r, y - r], [x + r, y + r]]))) return { ok: false, reason: 'Shape off screen: zoom out' };
+    const io = constructionPicks(frame);
+    const size = { width: typed.width, height: typed.height, center: typed.center };
+    const { result: box, problem } = await asConstruction(io, () => placedRectangle({ width, height, center, typed: size }, frame));
+    if (!box || !box.ok || problem) return Object.assign({}, box, { ok: false, reason: problem || box.reason || 'The construction rectangle was not placed' });
+    const [edge] = entityPicks({ rectangle: { width, height, center } });
+    const picked = await io.select(edge);
+    const construction = !!picked && io.on() === true;
+    const released = !picked || (await io.release(picked));
+    if (!construction || !released) return Object.assign({}, box, { ok: false, reason: 'The rectangle under the circles does not read as construction' });
+    const rims = cornerRims(px, r);
+    const circles = [];
+    for (const [i, [x, y]] of px.entries()) {
+      await activate(SEL.sketchTools.circle);
+      await sleep(300);
+      await hoverCanvas(vp, x, y);
+      await pressCanvas(vp, x, y);
+      await unsnapped(async () => {
+        const [ex, ey] = [rims[i][0] - x, rims[i][1] - y];
+        for (let n = 1; n <= 5; n++) move(vp, vp.cx + x + (n * ex) / 5, vp.cy + y + (n * ey) / 5);
+        await pressCanvas(vp, x + ex, y + ey);
+      });
+      key('Escape');
+      await sleep(300);
+      const tied = i ? await constrain('Equal', [rims[i], rims[0]]) : await circleDiameter(vp, x, y, r, typed.diameter || diameter);
+      const read = tied && tied.ok ? await diameterAt(vp, ...rims[i]) : null;
+      const state = await sketchState();
+      const ok = read !== null && Math.abs(read - diameter) <= 1e-3 && state === 'defined';
+      circles.push({ ok, center: corners[i], [i ? 'equal' : 'dimension']: !!(tied && tied.ok), diameter: read, state });
+      if (!ok) {
+        const reason = !(tied && tied.ok) ? (i ? 'Equal did not take' : 'The diameter was not set')
+          : read === null || Math.abs(read - diameter) > 1e-3 ? 'The circle does not read its diameter' : 'The sketch reads ' + state + ', so the centre may not be held on the corner';
+        return Object.assign({}, box, { ok: false, circles, state, reason: reason + ' at ' + JSON.stringify(corners[i]) });
+      }
+    }
+    return Object.assign({}, box, { ok: true, circles, state: circles[3].state });
+  }
+
   /**
    * Where the lines and arcs of a rounded rectangle are, as a profile: for planProfile, and for mirror and
    * pattern to know what to pick and read back.
@@ -2998,6 +3102,7 @@ function createActions(doc, win, SEL, reader) {
    * Several shapes in the open sketch, drawn the way one sketch feeds one feature: a plate outline and
    * its holes, a row of slots. The view is measured once for all of them. Each item is one of
    *   { rectangle: { width, height, center, cornerRadius } }, { circle: { diameter, center } },
+   *   { cornerCircles: { width, height, center, diameter } } (see placedCornerCircles),
    *   { profile: { points, close } }, { mirror: { of: [indexes], about: 'u' | 'v' } },
    *   { pattern: { of: [indexes], count, spacing, along: 'u' | 'v' } }
    * construction: true on a rectangle, circle or profile draws it as construction geometry (see
@@ -3015,7 +3120,7 @@ function createActions(doc, win, SEL, reader) {
     for (const [i, item] of list.entries()) {
       const kinds = item && typeof item === 'object' ? Object.keys(item) : [];
       if (kinds.length !== 1 || !SHAPE_KINDS.includes(kinds[0]) || !item[kinds[0]] || typeof item[kinds[0]] !== 'object') {
-        return { ok: false, reason: 'Shape ' + i + ' must be one of { rectangle }, { circle }, { profile }, { mirror }, { pattern }' };
+        return { ok: false, reason: 'Shape ' + i + ' must be one of { rectangle }, { circle }, { cornerCircles }, { profile }, { mirror }, { pattern }' };
       }
       if (kinds[0] === 'pattern') {
         const { of, count, spacing, along } = item.pattern;
@@ -3089,6 +3194,9 @@ function createActions(doc, win, SEL, reader) {
       if (kinds[0] === 'rectangle' && !(at && finiteMm(o.width, o.height, ...at) && o.width > 0 && o.height > 0)) {
         return { ok: false, reason: 'Shape ' + i + ': a rectangle needs width and height > 0 and center: [u, v] in mm' };
       }
+      if (kinds[0] === 'cornerCircles' && !(at && finiteMm(o.width, o.height, o.diameter, ...at) && o.diameter > 0 && Math.min(o.width, o.height) > o.diameter)) {
+        return { ok: false, reason: 'Shape ' + i + ': cornerCircles needs center: [u, v], diameter > 0, and width and height (the spacings) more than the diameter, in mm' };
+      }
       if (kinds[0] === 'rectangle' && o.cornerRadius !== undefined && !roundedOk(o)) {
         return { ok: false, reason: 'Shape ' + i + ': cornerRadius must be positive and under half of width and height' };
       }
@@ -3105,6 +3213,7 @@ function createActions(doc, win, SEL, reader) {
         r = options.cornerRadius !== undefined ? await placedRounded(options, frame) : await placedRectangle(options, frame);
       }
       if (kind === 'profile') r = await drawProfile(options, frame);
+      if (kind === 'cornerCircles') r = await placedCornerCircles(options, frame);
       if (kind === 'mirror') r = await mirrorShapes(frame, [].concat(options.of).map((k) => list[k]), options.about);
       if (kind === 'pattern') {
         const avoid = drawnBefore(list, list.indexOf(item)).flatMap((g) => g.points);
@@ -3148,7 +3257,8 @@ function createActions(doc, win, SEL, reader) {
     for (let i = 0; i < list.length; i++) {
       const item = list[i];
       const kind = item && typeof item === 'object' ? Object.keys(item)[0] : null;
-      const keys = kind === 'rectangle' ? ['width', 'height', 'cornerRadius', 'center'] : kind === 'circle' ? ['diameter', 'center'] : [];
+      const keys = kind === 'rectangle' ? ['width', 'height', 'cornerRadius', 'center'] : kind === 'circle' ? ['diameter', 'center']
+        : kind === 'cornerCircles' ? ['width', 'height', 'diameter', 'center'] : [];
       if (!keys.length || !item[kind] || typeof item[kind] !== 'object') {
         resolved.push(item);
         continue;
@@ -6396,7 +6506,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem, lengthOf, sumText, placingEdge, slotTwin, seenBox, bentLine, cornerPress, sharpCorners, againIfMissed, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem, lengthOf, sumText, placingEdge, slotTwin, seenBox, bentLine, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),
