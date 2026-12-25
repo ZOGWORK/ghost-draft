@@ -16,6 +16,41 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Rounded rectangles, slots and polygons that keep their design (0.48.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, among
+50 other parts, some hidden before, so none are hidden while sketching.
+
+By hand first: with Sketch fillet on, three corners pressed and then Enter rounded all three, with one `R6`
+dimension on the first; typing `4 mm` changed all three.
+
+| Run | Result | Volume at 3 mm, and after `flexTest` |
+| --- | --- | --- |
+| `rectangle({ width: '#base_len', height: 30, center: [0, 0], cornerRadius: '#thk' })` (50 × 30, R6) | `ok: true`, `defined`; three dimensions, `fx 50`, `30`, `fx R6` | Part 52 4407.29201; `base_len` 70: 6207.29201, centre [0, 0, 1.5] both times |
+| `slot({ from: [−16, 0], to: [16, 0], width: '#thk' })` | held Symmetric about `Right`, but the width label was off the zoomed screen: `ok: false`. The width was then set with `editDimension` | Part 53 660.823; `thk` 8: 918.79645, centred |
+| `slot({ from: [−15, 2], to: [15, 2], width: '#thk' })` after the fixes | `ok: true`, `defined`, label `20 mm` → `#thk`, ends exact; cancelled | |
+| `polygon({ center: [0, 0], sides: 6, diameter: '#width' })` | `ok: true`, `defined`; the circle's diameter `#width`, centre Coincident with both planes | Part 54 4156.92194; `width` 50: 6495.19053, centred |
+
+All volumes are as computed: (50·30 − (4 − π)·36)·3, (32·6 + 9π)·3, 6·20²·tan 30°·3.
+
+Found on the way, each fixed here:
+
+- After `zoomTo`, an 80 mm rectangle's corner lay on the view cube. The press turned the view back to Top, the
+  zoom was lost and nothing was drawn. That corner of the canvas now counts as off screen.
+- The slot's width was worked out as 47.5 mm from the area of a part under it. With parts in view, 20 mm is
+  assumed now, and the label has to read it before anything is typed.
+- `Z` zooms out by uneven steps (four presses: 9.7 to about 0.65 px/mm), so the named view is used to go back.
+- A calibration line was reported as not undone because a part's corner lay where it had ended.
+- Twice a cancelled sketch stayed in the tree. Onshape then offers "Sketch 55 has been canceled. Restore". Not
+  explained: it did not happen again in ten more cancels. `cancelSketch` now returns false when it does. Both
+  sketches were used for the runs above.
+
+Not run live: the check that a corner stayed sharp, a polygon whose circle is too close to its edges, a rounded
+rectangle off the axes, and mirrors and patterns of the new rounded rectangle.
+
+Feature tree after: `… Fillet 3, Sketch 53, Extrude 55, Sketch 54, Extrude 56, Sketch 55, Extrude 57`
+(156 features), parts `Part 1 … Part 54`. Nothing was deleted.
+
 ## showOnly, assignMaterial, undone errors, and the bracket finished (0.47.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), on the bracket
