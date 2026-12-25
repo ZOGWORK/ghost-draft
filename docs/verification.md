@@ -16,6 +16,28 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Hole, fillet and chamfer sizes from variables (0.50.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows, on the hexagon (Part 54, 40 across flats,
+3 thick, 4156.92194 mm³) with the 23 other visible parts hidden by `showOnly`. `#hole_d` = 5.5, `#thk` = 6.
+
+| Run | Result | Volume | Computed |
+| --- | --- | --- | --- |
+| Ø6 circle at [10, 0] (`Sketch 56`); `hole({ points: { view: 'Top', at: [[10, 0]] }, diameter: '#hole_d', end: 'Through all', scope: 'Part 54' })` | `ok: true`, `Ø 5.5 mm THRU`, `Diameter: #hole_d` | 4085.64705 | 4085.647 |
+| `fillet({ edges: { view: 'Top', at: [[0, −20]] }, radius: '#thk / 6' })` | `ok: true`, `Fillet 4`, `Radius: #thk / 6` | 4080.62755 | 4080.636 |
+| `chamfer({ edges: { view: 'Top', at: [[0, 20]] }, distance: '#thk / 4' })` | `ok: true`, `Chamfer 2`, `Distance: #thk / 4` | 4053.99727 (26.63028 less) | 26.63028 less |
+| `flexTest` `hole_d` 8; `thk` 9; `thk` 12 | all `ok: true`, put back | 3974.4757; 4013.64839; 3956.24556 | 3974.484; 4013.660; 3956.261 |
+
+Every difference is the fillet's: it takes 0.008, 0.012 and 0.015 mm³ more than computed at radius 1, 1.5 and 2,
+0.16 to 0.08 % of what it removes. Not explained; its ends run into faces at 120°, where earlier fillets, exact to
+five decimals, ended square.
+
+The same hole with `opposite: true` first stopped at an empty Merge scope, then, with the scope picked, ended in "None
+of the holes intersected a part. (undone)": a hole from a Top sketch goes up, as an extrude does, and it had been
+turned away from the part.
+
+Not run live: a hole that needs `opposite`, and a Blind depth, counterbore or countersink from a variable.
+
 ## Constrain and draw in mm (0.49.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, other parts

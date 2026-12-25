@@ -3470,6 +3470,14 @@ function createActions(doc, win, SEL, reader) {
     );
   }
 
+  /**
+   * True for a size a feature dialog can take: a positive number of mm, or text with a variable in it ("#r",
+   * "#wall / 2"), typed as it is, so the feature follows the variable. Other text is refused: "5" would be five of
+   * whatever unit the document uses.
+   */
+  const isSize = (v) => (typeof v === 'number' ? Number.isFinite(v) && v > 0 : typeof v === 'string' && /#[A-Za-z_]/.test(v));
+  const SIZE = 'a positive number of mm or text with a variable, such as "#r"';
+
   /** Why an edges option cannot be used, or null. Exported for tests. */
   function edgesProblem(edges) {
     if (!edges || !SEL.namedViews[edges.view] || !Array.isArray(edges.at) || !edges.at.length ||
@@ -3523,13 +3531,13 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
-   * Fillet with a typed radius. edges: { view, at: [[u, v], ...] } picks every edge into one feature (see
+   * Fillet with a typed radius, a number of mm or text with a variable ("#r"). edges: { view, at: [[u, v], ...] } picks every edge into one feature (see
    * edgeFeature). The older edgesAt: [[dx, dy], ...] presses viewport px from the centre, unchecked.
    */
   async function fillet({ edges, edgesAt, radius } = {}) {
     if (edges !== undefined) {
       if (edgesAt !== undefined) return { ok: false, reason: 'Give edges or edgesAt, not both' };
-      if (!(Number.isFinite(radius) && radius > 0)) return { ok: false, reason: 'radius must be a positive number of mm' };
+      if (!isSize(radius)) return { ok: false, reason: 'radius must be ' + SIZE };
       return edgeFeature(SEL.tools.fillet, SEL.labels.entitiesToFillet, edges,
         async () => ({ radius: await setNumber(SEL.labels.radius, radius) }));
     }
@@ -3705,24 +3713,26 @@ function createActions(doc, win, SEL, reader) {
   function holeProblem({ points, diameter, end = 'Through all', depth, scope, counterbore, countersink } = {}) {
     const bad = edgesProblem(points);
     if (bad) return bad.replace(/^edges/, 'points');
-    if (!(Number.isFinite(diameter) && diameter > 0)) return 'diameter must be a positive number of mm';
+    if (!isSize(diameter)) return 'diameter must be ' + SIZE;
     if (!SEL.labels.holeEnds.includes(end)) return 'end must be ' + SEL.labels.holeEnds.map((e) => "'" + e + "'").join(' or ');
-    if (end === 'Blind' && !(Number.isFinite(depth) && depth > 0)) return 'A Blind hole needs a positive depth in mm';
+    if (end === 'Blind' && !isSize(depth)) return 'A Blind hole needs a depth: ' + SIZE;
     if (end !== 'Blind' && depth !== undefined) return 'Only a Blind hole takes a depth';
     if (scope !== undefined) {
       const names = [].concat(scope);
       if (!names.length || !names.every((n) => typeof n === 'string' && n.trim())) return 'scope needs a part name or a list of them';
     }
     if (counterbore !== undefined && countersink !== undefined) return 'A hole takes counterbore or countersink, not both';
+    // Two sizes can be compared only when both are numbers; Onshape judges the rest.
+    const over = (d, than) => isSize(d) && (typeof d !== 'number' || typeof than !== 'number' || d > than);
     if (counterbore !== undefined) {
       const { diameter: d, depth: h } = counterbore || {};
-      if (!(Number.isFinite(d) && d > diameter)) return 'counterbore.diameter must be a number of mm larger than the hole';
-      if (!(Number.isFinite(h) && h > 0)) return 'counterbore.depth must be a positive number of mm';
-      if (end === 'Blind' && h >= depth) return 'counterbore.depth must be less than the hole depth';
+      if (!over(d, diameter)) return 'counterbore.diameter must be larger than the hole: ' + SIZE;
+      if (!isSize(h)) return 'counterbore.depth must be ' + SIZE;
+      if (end === 'Blind' && typeof h === 'number' && typeof depth === 'number' && h >= depth) return 'counterbore.depth must be less than the hole depth';
     }
     if (countersink !== undefined) {
       const { diameter: d, angle } = countersink || {};
-      if (!(Number.isFinite(d) && d > diameter)) return 'countersink.diameter must be a number of mm larger than the hole';
+      if (!over(d, diameter)) return 'countersink.diameter must be larger than the hole: ' + SIZE;
       if (!(Number.isFinite(angle) && angle > 0 && angle < 180)) return 'countersink.angle must be more than 0 and less than 180 degrees';
     }
     return null;
@@ -3735,7 +3745,7 @@ function createActions(doc, win, SEL, reader) {
    * (Onshape opens on the last ones used). end is 'Through all' (default) or 'Blind' with depth. Onshape fills
    * Merge scope with the part under the points; scope, when given, must match it. opposite: true flips the
    * hole's direction. counterbore: { diameter, depth } or countersink: { diameter, angle } (degrees) makes
-   * that style instead of Simple; every size is typed. The picks are read back before OK, and the part count
+   * that style instead of Simple; every size is typed, a number of mm or text with a variable ("#hole_d"). The picks are read back before OK, and the part count
    * must not change.
    */
   async function hole(opts = {}) {
@@ -3814,8 +3824,16 @@ function createActions(doc, win, SEL, reader) {
       flipped = true;
     }
     await sleep(1000);
-    const merged = entries(dialogParam(SEL.labels.mergeScope));
-    if (!merged.length) throw new Error('Merge scope stayed empty: the points are not over a part');
+    let merged = entries(dialogParam(SEL.labels.mergeScope));
+    // Onshape fills this in when the points are picked and the hole then points at a part. Turned round afterwards,
+    // it stays empty (seen live 2026-12-26), so the part that was asked for is picked.
+    if (!merged.length && scope !== undefined) {
+      await pickInto(SEL.labels.mergeScope, [].concat(scope));
+      merged = entries(dialogParam(SEL.labels.mergeScope));
+    }
+    if (!merged.length) {
+      throw new Error('Merge scope stayed empty: no part lies the way the hole goes. Give scope, and opposite: true when the part is on the other side');
+    }
     if (scope !== undefined) {
       const want = [].concat(scope).slice().sort();
       const have = merged.slice().sort();
@@ -4161,7 +4179,7 @@ function createActions(doc, win, SEL, reader) {
 
   /** An equal-distance chamfer of `distance` mm on edges picked as fillet's edges are. */
   async function chamfer({ edges, distance } = {}) {
-    if (!(Number.isFinite(distance) && distance > 0)) return { ok: false, reason: 'distance must be a positive number of mm' };
+    if (!isSize(distance)) return { ok: false, reason: 'distance must be ' + SIZE };
     return edgeFeature(SEL.tools.chamfer, SEL.labels.entitiesToChamfer, edges, async () => {
       const type = await fill(SEL.labels.chamferType, SEL.labels.chamferEqual);
       return { type, distance: await setNumber(SEL.labels.distance, distance) };

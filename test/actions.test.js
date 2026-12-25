@@ -1240,6 +1240,25 @@ describe('dimensions between entities (0.37.0)', () => {
   });
 });
 
+describe('hole, fillet and chamfer sizes from variables (0.50.0)', () => {
+  const points = { view: 'Top', at: [[10, 0]] };
+  it('takes a number or text with a variable, and no bare text', async () => {
+    const { gd } = setup();
+    const r = (o) => gd.holeProblem({ points, diameter: 5, ...o });
+    expect(r({ diameter: '#hole_d' })).toBe(null);
+    expect(r({ diameter: '#hole_d + 1 mm', end: 'Blind', depth: '#thk / 2' })).toBe(null);
+    expect(r({ diameter: '#hole_d', counterbore: { diameter: '#hole_d * 1.8', depth: 3 } })).toBe(null);
+    expect(r({ diameter: '#hole_d', countersink: { diameter: 11, angle: 90 } })).toBe(null);
+    for (const bad of ['5', '5 mm', '', '#', 0, NaN]) expect(r({ diameter: bad })).toMatch(/text with a variable/);
+    // Still compared when both are numbers.
+    expect(r({ counterbore: { diameter: 4, depth: 3 } })).toMatch(/larger than the hole/);
+    expect(r({ end: 'Blind', depth: 2, counterbore: { diameter: 9, depth: 3 } })).toMatch(/less than the hole depth/);
+    const edges = { view: 'Top', at: [[0, 0]] };
+    expect((await gd.fillet({ edges, radius: '3' })).reason).toMatch(/radius must be a positive number of mm or text with a variable/);
+    expect((await gd.chamfer({ edges, distance: '3 mm' })).reason).toMatch(/distance must be a positive number of mm or text with a variable/);
+  });
+});
+
 describe('constrain and draw in mm (0.49.0)', () => {
   it('refuses points it cannot use before touching the page', async () => {
     expect((await setup().gd.constrain('Horizontal', [[1, 0]], { mm: true })).reason).toMatch(/Open a sketch first/);
@@ -1645,8 +1664,8 @@ describe('hole (0.30.0)', () => {
     expect(await r({ points: { view: 'Top', at: [[1, 2], [1, 2]] } })).toMatch(/same point twice/);
     expect(await r({ diameter: 0 })).toMatch(/diameter must be/);
     expect(await r({ end: 'Up to next' })).toMatch(/end must be 'Blind' or 'Through all'/);
-    expect(await r({ end: 'Blind' })).toMatch(/Blind hole needs a positive depth/);
-    expect(await r({ end: 'Blind', depth: -2 })).toMatch(/Blind hole needs a positive depth/);
+    expect(await r({ end: 'Blind' })).toMatch(/Blind hole needs a depth: a positive number/);
+    expect(await r({ end: 'Blind', depth: -2 })).toMatch(/Blind hole needs a depth: a positive number/);
     expect(await r({ depth: 4 })).toMatch(/Only a Blind hole takes a depth/);
     expect(await r({ scope: [] })).toMatch(/scope needs/);
     expect(await r({ scope: ['Part 14', ''] })).toMatch(/scope needs/);
