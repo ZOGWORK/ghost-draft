@@ -188,6 +188,10 @@ var GD_SELECTORS = {
   toolLabel: '.tool-label',
   // The search lists some tools under another name than their tooltip on the toolbar (read live 2026-12-25). The
   // toolbar shows only the last used tool of a group, so after a Slot the Sketch fillet has to come from the search.
+  // The radius Sketch fillet tries first in a fresh page, in mm; later it is the last one typed (read live 2026-12-25).
+  filletRadius: 20,
+  // Taken as the last radius typed (mm) after no radius box opened: finite, so that the helper line still has a bend.
+  unknownFilletRadius: 200,
   toolSearchNames: { 'Sketch fillet': 'Fillet' },
   // Icon buttons inside dialogs (the direction arrow) are the nearest ancestor matching this
   iconButton: '[class*="button"]',

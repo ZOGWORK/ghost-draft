@@ -2,6 +2,21 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.53.0
+
+- Small rounded corners work: `rectangle({ width: 7.5, height: 6, cornerRadius: 1.5 })`, and `sketchFillet`. Onshape
+  previews a sketch fillet at the last radius typed, 20 mm in a fresh page, and opens no radius box while that does not
+  fit. When it may not, a helper line is drawn first, rounded with the wanted radius, and undone (`primed`).
+- `sketchFillet` rounds every corner given. The preview has a drag handle, and a corner under it was not picked, without a
+  sign: such a corner is now pressed just beyond the handle.
+- `ok` from a rounded rectangle means that all four corners were read as round, from the lengths of the four sides. Three of
+  four came back as `ok: true` before.
+- `sketchFillet` is `ok: false` when it cannot tell whether a corner other than the first is round, and says which one.
+  Before, that was `ok: true` with `checked: false`.
+- When no radius box opens all the same (a larger radius was typed by hand in this page), the reason says so, and the
+  same shape drawn again sets the radius first.
+- `zoomTo` tries once more when the view did not zoom (`tries: 2`).
+
 ## 0.52.0
 
 - Rectangles (also in `shapes`) and slots can be placed by variables, as circles and polygons can since 0.51.0:

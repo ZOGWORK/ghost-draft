@@ -1590,6 +1590,60 @@ describe('zoomTo (0.45.0)', () => {
   });
 });
 
+describe('small rounded corners (0.53.0)', () => {
+  it('bends a line so little that the fillet fits its legs', () => {
+    const { gd } = setup();
+    for (const radius of [5, 30, 48, 137, 400, 2000]) {
+      const [a, b, c] = gd.bentLine([10, 20], radius);
+      expect(b).toEqual([10, 20]);
+      const legs = [a, c].map((p) => [p[0] - b[0], p[1] - b[1]]);
+      for (const l of legs) expect(Math.hypot(...l)).toBeCloseTo(60, 9);
+      const angle = Math.acos((legs[0][0] * legs[1][0] + legs[0][1] * legs[1][1]) / 3600);
+      // What the fillet takes of each leg, and still a bend to round.
+      expect(radius / Math.tan(angle / 2)).toBeLessThanOrEqual(30 + 1e-6);
+      expect(Math.PI - angle).toBeGreaterThan(0.02);
+    }
+  });
+
+  it('presses a corner under the drag handle from beyond it, and others where they are', () => {
+    const { gd } = setup();
+    // 7.5 by 6 mm at 6.84 px/mm, seen live: the handle's tip lay on the opposite corner.
+    const px = [[0, 0], [51.3, 0], [51.3, -41], [0, -41]];
+    expect(gd.cornerPress(px, 0, 10)).toEqual([0, 0]);
+    const [x, y] = gd.cornerPress(px, 2, 10);
+    expect(Math.hypot(x - 51.3, y + 41)).toBeCloseTo(8, 9);
+    expect(Math.hypot(x, y)).toBeCloseTo(Math.hypot(51.3, 41) + 8, 9);
+    const wide = [[0, 0], [300, 0], [300, -200]];
+    expect(gd.cornerPress(wide, 2, 10)).toEqual([300, -200]);
+  });
+
+  it('tells from the sides which corners are not round', () => {
+    const { gd } = setup();
+    const full = [7.5, 6, 7.5, 6];
+    expect(gd.sharpCorners([4.5, 3, 4.5, 3], full, 1.5)).toEqual([]);
+    // Seen live: the third press was lost, and the result said ok.
+    expect(gd.sharpCorners([4.5, 4.5, 6, 3], full, 1.5)).toEqual([2]);
+    expect(gd.sharpCorners([7.5, 6, 7.5, 6], full, 1.5)).toEqual([0, 1, 2, 3]);
+    // Two sides that could not be read still leave every corner shown by the other two.
+    expect(gd.sharpCorners([4.5, null, 4.5, null], full, 1.5)).toEqual([]);
+    expect(gd.sharpCorners([4.5, null, null, null], full, 1.5)).toEqual([2, 3]);
+  });
+
+  it('zooms again only when the view did not change', async () => {
+    const { gd } = setup();
+    const run = (...results) => {
+      let calls = 0;
+      return gd.againIfMissed(async () => results[calls++]).then((r) => [r, calls]);
+    };
+    const missed = { ok: false, missed: true, pxPerMm: 2.4, before: 2.4 };
+    expect(await run({ ok: true, pxPerMm: 6.8, before: 2.4 })).toEqual([{ ok: true, pxPerMm: 6.8, before: 2.4 }, 1]);
+    // Zoomed, but the area is off screen: a second drag would not help.
+    expect((await run({ ok: false, reason: 'off screen' }))[1]).toBe(1);
+    expect(await run(missed, { ok: true, pxPerMm: 6.8, before: 2.4 })).toEqual([{ ok: true, pxPerMm: 6.8, before: 2.4, tries: 2 }, 2]);
+    expect(await run(missed, missed)).toEqual([{ ...missed, tries: 2 }, 2]);
+  });
+});
+
 describe('a tool under another name in the search (0.52.0)', () => {
   it('finds Sketch fillet, which the search lists as Fillet', async () => {
     const { doc, gd } = setup('<button class="command-search-trigger"></button>');
