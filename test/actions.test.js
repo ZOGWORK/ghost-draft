@@ -166,16 +166,19 @@ describe('pointAt', () => {
   it('parses the selection readout and presses the point again to deselect it', async () => {
     const { window, doc, gd } = setup('<canvas></canvas><div class="primary-measurements"></div>');
     const canvas = doc.querySelector('canvas');
-    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 100 });
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 400 });
     const out = doc.querySelector('.primary-measurements');
     let presses = 0;
     canvas.addEventListener('click', () => {
       presses += 1;
       out.textContent = presses % 2 ? 'Point:0.000mm-51.462mm-31.187mm' : '';
     });
-    const vp = { el: canvas, cx: 100, cy: 50 };
+    const vp = { el: canvas, cx: 500, cy: 200 };
     window.setTimeout = (fn) => fn();
     expect(await gd.pointAt(vp, 10, 10)).toEqual([0, -51.462, -31.187]);
+    expect(presses).toBe(2);
+    // On the view cube, upper right, nothing is pressed: that would turn the view.
+    expect(await gd.pointAt(vp, 420, -150)).toBe(null);
     expect(presses).toBe(2);
   });
 });
@@ -1310,6 +1313,78 @@ describe('rectangles and slots placed by variables (0.52.0)', () => {
     await expect(gd.slot({ from: ['-#l / 2', 0], to: ['#l / 2', 0], width: 6 })).rejects.toThrow(/No 3D viewport/);
     expect((await gd.slot({ from: [1, 1], to: ['#w - 20 mm', 1], width: 6 })).reason).toMatch(/^to: .*works out to 0/);
     expect((await gd.slot({ from: [0, '#nope'], to: [9, 1], width: 6 })).reason).toMatch(/^from: .*#nope/);
+  });
+
+  it('ties an outline together by what its points are made of (0.55.0)', async () => {
+    const { profileTies, planProfile } = page();
+    const ties = (points, typed) => profileTies(planProfile({ points }), typed);
+    // An L with a corner on the Origin: nothing mirrored, three groups each way.
+    const L = [[0, 0], [40, 0], [40, 10], [10, 10], [10, 20], [0, 20]];
+    const l = await ties(L);
+    expect(l.pairs).toEqual([[], []]);
+    expect(l.groups.map((g) => new Set(g).size)).toEqual([3, 3]);
+    // A T centred on u = 0: the bar and the stem each get their whole width.
+    const T = [[-20, 0], [20, 0], [20, 10], [5, 10], [5, 30], [-5, 30], [-5, 10], [-20, 10]];
+    expect((await ties(T)).pairs).toEqual([[{ i: 1, j: 0, value: 40 }, { i: 3, j: 6, value: 10 }], []]);
+    const u = ['-#l / 2', '#l / 2', '#l / 2', '#gap - 5 mm', '#gap - 5 mm', '5 mm - #gap', '5 mm - #gap', '-#l / 2'];
+    expect((await ties(T, u.map((t) => [t]))).pairs[0]).toEqual([{ i: 1, j: 0, value: '#l' }, { i: 3, j: 6, value: '2 * (#gap - 5 mm)' }]);
+    // Mirrored only while #l is 40: no Symmetric, so the left side stays where it was put.
+    expect((await ties([[-20, 0], [20, 0], [20, 10], [-20, 10]], [undefined, ['#l / 2'], ['#l / 2']])).pairs[0]).toEqual([]);
+    // Upright only while #gap is 10.
+    const thin = [undefined, undefined, undefined, ['#gap'], [undefined, '#w'], [undefined, '#w']];
+    expect((await ties(L, thin)).problem).toMatch(/Points 3 and 4 have the same u only at the variables' values now/);
+  });
+
+  it('presses a line only where the press selects that line', async () => {
+    const { lineSpot } = page();
+    const line = { from: [0, 0], to: [50, 0] };
+    const spot = (reads) => {
+      const at = [];
+      return lineSpot(line, 0.8, async (p) => (at.push(p), reads[at.length - 1])).then((r) => [r, at.length]);
+    };
+    // Not dimensioned yet, so a little short is still this line.
+    expect(await spot(['Length:49.881mm'])).toEqual([[15, 0], 1]);
+    // A point of another sketch, then an edge of a part, then the line.
+    expect(await spot(['Point:14.141mm95.178mm0.000mm', 'Length:80.000mm', 'Length:50.000mm'])).toEqual([[37.5, 0], 3]);
+    expect(await spot([null])).toEqual([null, 5]);
+  });
+
+  it('keeps a dimension label on the canvas and off the view cube', () => {
+    const { labelSpot } = page();
+    const frame = { size: [1000, 400] };
+    expect(labelSpot(frame, [100, 50])).toEqual([100, 50]);
+    // The cube is the upper right 165 by 170: the label goes below it.
+    expect(labelSpot(frame, [420, -150])).toEqual([420, -15]);
+    expect(labelSpot(frame, [900, 250])).toEqual([485, 185]);
+    expect(labelSpot(frame, [900, -900])).toEqual([485, -15]);
+  });
+
+  it('reads a corner again when it read nothing, not when it read wrong', async () => {
+    const { readAll } = page();
+    const reads = { a: [{ ok: true, read: [1, 1] }], b: [{ ok: false, read: null }, { ok: true, read: [2, 2] }], c: [{ ok: false, read: [9, 9] }, { ok: true, read: [3, 3] }] };
+    const out = await readAll(['a', 'b', 'c'], async (p) => reads[p].shift());
+    expect(out.map((r) => r.ok)).toEqual([true, true, false]);
+    const never = await readAll(['x'], async () => ({ ok: false, read: null }));
+    expect(never[0].ok).toBe(false);
+  });
+
+  it('writes a whole width from half of one', () => {
+    const { doubledText, lengthOf } = page();
+    const read = () => ({ kind: 'length', amount: 40 });
+    for (const [half, whole, mm] of [['#l / 2', '#l', 40], ['#l/2', '#l', 40], ['#l', '2 * (#l)', 80], ['#l / 2 - 3 mm', '2 * (#l / 2 - 3 mm)', 34], ['#l * 3 / 2', '2 * (#l * 3 / 2)', 120]]) {
+      expect(doubledText(half)).toBe(whole);
+      expect(lengthOf(whole, read).mm).toBeCloseTo(mm, 9);
+    }
+  });
+
+  it('takes variables in the points of an outline, and says which point is wrong', async () => {
+    const gd = page();
+    const at = (p) => [[0, 0], p, [45, 12], { to: ['#gap / 2', 30], arc: 'tangent' }];
+    await expect(gd.profile({ points: at(['#l', 0]) })).rejects.toThrow(/No 3D viewport/);
+    expect((await gd.profile({ points: at(['#nope', 0]) })).reason).toMatch(/^Point 1: .*#nope/);
+    expect((await gd.shapes([{ profile: { points: at([40, '#l - 40']) } }])).reason).toMatch(/^Shape 0: Point 1: .*give the number a unit/);
+    expect((await gd.profile({ points: at([40, '#l - 40 mm']) })).reason).toMatch(/^Point 1: .*works out to 0: give 0/);
+    expect((await gd.profile({ points: [[0, 0], ['#l', 0], [40, 10]] })).reason).toMatch(/Points 1 and 2 have the same u only/);
   });
 
   it('holds a slot centred only when its ends mirror each other at every value', async () => {

@@ -16,6 +16,43 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Profiles from variables, held symmetric (0.55.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), other parts in view.
+`#width` = 40, `#hole_d` = 5.5, `#thk` = 6, `#base_len` = `#wall_len` = 50. "Exact" means that every corner read back
+where it was asked for.
+
+| Run | Result |
+| --- | --- |
+| T outline on Top, `±#width / 2` and `±#hole_d` across (`Sketch 61`), extruded 4 mm as Part 55 (`Extrude 62`) | `ok: true`, `defined`, exact; volumes below. One dimension short, see failure 3 |
+| the same T with the final drawing code, 4.4 px/mm | `ok: true`, `defined`, exact; 2 Symmetric and 5 dimensions (`#width`, `2 * (#hole_d)`, 56, `-(-56 mm + #width / 4)`, 34), none skipped; 251 s with the zoom; cancelled |
+| stadium on Top: two lines, a tangent arc whose height follows `#width`, `close: 'tangent'` | `ok: true`, `defined`, exact, 6 dimensions, 155 s; cancelled |
+| L-bracket outline on Top, `#base_len`, `#wall_len`, `#thk` twice, 4.93 px/mm, then `sketchFillet` `#thk` in the inner corner | `ok: true`, `defined`, exact, about 170 s; the fillet too, 21 s; cancelled |
+| the same on Front, fillet R6 (the base sketch of the design guide's bracket) | `ok: true`, `defined`, exact, 181 s; the fillet too, 14 s; cancelled |
+
+`flexTest` on `#width` with Part 55, `centred: 'x'`, put back after. The centre of mass stayed at x = 0:
+
+| `#width` | Volume | Computed |
+| --- | --- | --- |
+| 40 | 2128 | 2128 |
+| 60 | 3908 | 3908 |
+| 30 | 1538 | 1538 |
+
+Failures on the way, each fixed and the outline run again:
+
+1. Two corners read nothing under constraint icons (`ok: false`, sketch right). They are read once more at the end.
+2. The view reset in the middle of a sketch: a placing press had landed on the view cube.
+3. `ok: true` with the 34 mm height missing: the top edge had snapped to a point of an older sketch. Profiles are now drawn
+   unsnapped. `Sketch 61` is from before this fix, and its top edge is still tied to that point.
+4. The stadium's height was not placed, its label being on another part. Labels now start close to the outline on each side.
+5. On Front, Horizontal on the bottom edge took a point of a sketch on Top, 95 mm behind (`Point: 14.141 95.178 0.000`):
+   `ok: false`, `underdefined`. A line is now constrained only where a press reads that line's length.
+
+Not run live: the Right plane, a pair mirrored about v = 0, a profile with variables inside `shapes`, and the bracket
+extruded from this outline.
+
+Feature tree after: `… Extrude 61, Sketch 61, Extrude 62` (170 features). Nothing was deleted.
+
 ## Four corner holes (0.54.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, other parts in

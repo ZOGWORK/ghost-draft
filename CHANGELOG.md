@@ -2,6 +2,23 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.55.0
+
+- The points of a `profile` (also in `shapes`) take variables and expressions: `['#base_len', '#thk']`. Each dimension
+  follows its variable, so a bracket's thickness is one number to change. Points that line up only at the values the
+  variables have now are refused, with the two points named.
+- A profile whose points mirror each other about a plane is held Symmetric there, with one dimension of the whole width
+  instead of two halves. It stays centred when the width changes.
+- A profile is drawn with Onshape's snapping off, except where its ends join. An edge could tie itself to a point of
+  another sketch: the profile then read fully defined with a dimension missing, and would have moved with that sketch.
+- Horizontal and Vertical go on a line only where a press selects that line. A point of another sketch on the same spot
+  was taken instead, without a sign, and the profile stayed under-defined (`ok: false`). It happened on Front, where all
+  that is drawn on Top lies along one line.
+- Nothing presses the view cube any more. A placing press could land on it, which reset the view in the middle of a sketch.
+- Placing is quicker where parts cover the planes: the reference that worked last in the sketch is tried first.
+- A corner that reads nothing, because a constraint icon lies over it, is read once more at the end.
+- A profile's side may be as short as 24 px on screen, as for a rectangle (was 30).
+
 ## 0.54.0
 
 - `shapes` draws four corner holes the way a person does: `{ cornerCircles: { width, height, center, diameter } }`. A

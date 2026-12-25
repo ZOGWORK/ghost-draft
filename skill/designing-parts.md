@@ -140,7 +140,7 @@ Best first: the feature that does the work (hole to hole, or hole to the face th
 | --- | --- | --- |
 | `rectangle({width, height, center})` | Centred shapes: with `u` or `v` at 0 it is held by Symmetric about that plane and stays centred at any size | Off an axis, its nearer edge is placed by a plane distance that keeps the centre where you put it. `width`, `height` and `center` take numbers, variables or expressions |
 | `circle({diameter, center: [0, 0]})` | Bores and discs on the origin | Away from the origin it is placed by two plane distances |
-| `profile({points})` | Outlines whose corner is at the origin | Uses distances from the planes, no variables, no Equal |
+| `profile({points})` | Outlines with a corner on the origin, where distances from the planes are the sizes, and outlines centred on a plane, which are held Symmetric with whole widths. Points take variables and expressions | No Equal: give equal sizes the same variable. Elsewhere it is placed by plane distances |
 | `cornerRadius` on a rectangle | Rounded plates: width, height and one radius for all four corners, each a number or a variable | Corners that a person would round last, as edges, belong in a `fillet`. |
 | `mirror`, `pattern` in `shapes` | Matching holes. A mirrored circle is Equal to its original and Symmetric about the plane | Can't take a mirror, a pattern or construction shapes. Other shapes are mirrored about a helper line that adds two dimensions |
 | `cornerCircles` in `shapes` | Four matching holes or bosses at the corners of a rectangle: two spacings and one Ø, centred with the rectangle | `width` and `height` are the spacings between centres, not the plate. Can't be mirrored or patterned |
@@ -262,25 +262,18 @@ Test each main variable up and down, for example by 10% and then 50%. A variable
 | --- | --- | --- |
 | Corner Coincident with Origin | Both seating faces are the datum | 2 |
 | Three Horizontal, three Vertical | Legs are square to each other | 6 |
-| Equal on the two end faces | One thickness for both legs | 1 |
-| Dimensions `base_len`, `wall_len`, `thk` | The sizes that a person would change | 3 |
+| Dimensions `base_len` and `wall_len` | The sizes that a person would change | 2 |
+| Dimension `thk`, once for each leg | One variable, so one thickness for both | 2 |
 
 ```js
-const mm = { mm: true };
 await G.newSketch('Front');
-await G.draw('Line', [[0,0],[50,0],[50,6],[6,6],[6,50],[0,50],[0,0]], mm);
-await G.constrain('Coincident', [[0, 0], 'Origin'], mm);
-for (const p of [[15, 0], [35, 6], [2, 50]]) await G.constrain('Horizontal', [p], mm);
-for (const p of [[50, 2], [6, 20], [0, 35]]) await G.constrain('Vertical', [p], mm);
-await G.constrain('Equal', [[50, 2], [2, 50]], mm);
-await G.dimension({ kind: 'horizontal', from: [0, 0], to: [50, 0], value: '#base_len' });
-await G.dimension({ kind: 'vertical', from: [0, 0], to: [0, 50], value: '#wall_len' });
-await G.dimension({ kind: 'vertical', from: [50, 0], to: [50, 6], value: '#thk' });
+await G.zoomTo({ from: [0, 0], to: [50, 50] });
+await G.profile({ points: [[0, 0], ['#base_len', 0], ['#base_len', '#thk'], ['#thk', '#thk'], ['#thk', '#wall_len'], [0, '#wall_len']] });
 await G.sketchFillet({ at: [[6, 6]], radius: 6 });    // the loaded root
 const base = await G.closeSketch();
 await G.extrude({ sketch: base.made[0], depth: '#width', symmetric: true, operation: 'New' });
 ```
-The root radius is sketched for two reasons: it carries load, and later its 3D edge is hidden behind other edges in every view that `fillet` can use.
+`profile` adds every rule in the table and reads each corner back. By hand it is `draw`, `constrain` and `dimension`. The root radius is sketched for two reasons: it carries load, and later its 3D edge is hidden behind other edges in every view that `fillet` can use.
 
 **Holes:** each pair is one circle and its mirror, so the pair can't drift off centre.
 
@@ -297,7 +290,7 @@ Do the same on Right with `center: [-10, 36]` and `about: 'u'`. The 36 is measur
 
 **Tree, 13 features:** 5 variables, base sketch, extrude, base-hole sketch, cut, wall-hole sketch, cut, 2 fillets.
 
-**Checks:** body 22,869.03 mm³, holes remove 570.20, corners remove 185.42, final **22,113.41**. Set `thk` to 8 and expect **28,741.54**. Run live from start to finish: 13 features, 22,113.41 at the end and 28,741.54 with `thk` 8, both as computed. Both thicknesses must change and the back must stay on the wall plane. Change `width` to 60: the holes stay 20 apart and centred.
+**Checks:** body 22,869.03 mm³, holes remove 570.20, corners remove 185.42, final **22,113.41**. Set `thk` to 8 and expect **28,741.54**. Run live from start to finish: 13 features, 22,113.41 at the end and 28,741.54 with `thk` 8, both as computed. (That run drew the base sketch by hand, with Equal for the second thickness. The `profile` above was run on its own, with its fillet.) Both thicknesses must change and the back must stay on the wall plane. Change `width` to 60: the holes stay 20 apart and centred.
 
 ## 10. Worked example 2: printed enclosure with lid
 **Request:** "A box for a 60 × 40 × 20 electronics module, with a lid." **Reasoning.** Assume FDM. Wall 2 (S10). The module needs 0.5 around it (S10), so the inside is 41 wide. The lid needs four M3 screws. Bosses beside the module's ends keep the box narrow, and that makes the inside 78 long. Pilot hole 3 − 0.25 = 2.75 (S10), and at least 3 of plastic round it (S10), so the boss is Ø9. Lid holes: 3.4 + 0.25 = 3.65, so use 3.6. Base height is 2 floor + 20 module + 0.5 clearance + 2 lid lip + 0.5 spare = 25.
