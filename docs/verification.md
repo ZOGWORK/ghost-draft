@@ -16,6 +16,27 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Small rounded corners (0.53.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, other parts in
+view. The first two runs were at 6.84 px/mm after `zoomTo` and started from a freshly loaded page, where Onshape previews R20.
+
+| Run | Result |
+| --- | --- |
+| `rectangle` 7.5 by `#thk`, centre `['#width / 10', 5]`, `cornerRadius: '#thk / 4'` (`Sketch 59`), cut through Part 52 (`Extrude 60`) | `ok: true`, `defined`, four round corners seen on screen; 3839.11226 mm³, computed 3839.11226 (3968.31801 less 129.20575) |
+| `sketchFillet` with `radius: 1.5` on the four corners of a sharp 7.5 by 6 rectangle | `ok: true`, `defined`, three corners checked round, the first not checked (under its label), all four round on screen; cancelled |
+| a radius typed that Ghost Draft does not know of: R30 on 80 by 70, its record of it removed, then `rectangle` 50 by 44 with `cornerRadius: 5` | `ok: false`, "No radius box opened …"; cancelled, and the same call in a new sketch `ok: true`, `defined`, four round corners on screen; cancelled |
+
+Before the fix the same rectangle came back as `ok: true` with three of four corners round: the preview's drag handle lay
+over the fourth and took the press. The same was seen with `sketchFillet`, which said `checked: false` there and still `ok`.
+
+Once, `zoomTo` right after the first `newSketch` in a fresh page did not zoom, and said so. The same call again did. It
+now tries again by itself. **Not run live**: that second try, since the next fresh page zoomed at the first one.
+
+It is slow: 150 s for the rounded rectangle, 144 s for the four corners alone.
+
+Feature tree after: `… Extrude 59, Sketch 59, Extrude 60` (166 features). Nothing was deleted.
+
 ## Rectangles and slots placed by variables (0.52.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, other parts in
@@ -49,8 +70,7 @@ Slot for the group, and the search lists the tool as "Fillet". A test replays th
 
 Rounding then failed twice more, with "No radius box opened", on 7.5 by 6 and on 28 by 24 mm. Onshape previews the corners
 at the last radius typed, R20 here, and opens no box while that does not fit; on the second it left two corners at R20. With
-R3 typed once on a rectangle that has room for R20, the same 28 by 24 came out right. **Not fixed yet**: the message says
-what to do instead.
+R3 typed once on a rectangle that has room for R20, the same 28 by 24 came out right. Fixed in 0.53.0.
 
 Not run live: the report of a slot placed twice.
 

@@ -2925,6 +2925,29 @@ function createActions(doc, win, SEL, reader) {
     };
   }
 
+  /** The length Onshape reads for the straight edge between two points (mm), pressed at a few spots along it, or null. */
+  async function sideLength(frame, a, b) {
+    const vp = viewport();
+    for (const t of [0.5, 0.38, 0.62]) {
+      const [x, y] = toPx(frame, [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+      const m = SEL.lengthReadout.exec((await readoutAt(vp, x, y, null, 1200)) || '');
+      if (m) return Number(m[1]);
+    }
+    return null;
+  }
+
+  /**
+   * The corners not shown to be round, by index. lengths: the four sides as read (null for unread), side i from corner
+   * i to corner i + 1; full: their lengths before rounding. Only a side short by two radii shows both its corners round.
+   */
+  function sharpCorners(lengths, full, r) {
+    const round = new Set();
+    lengths.forEach((n, i) => {
+      if (n !== null && Math.abs(full[i] - 2 * r - n) <= 1e-2) for (const c of [i, (i + 1) % 4]) round.add(c);
+    });
+    return [0, 1, 2, 3].filter((c) => !round.has(c));
+  }
+
   /**
    * A rectangle with rounded corners the way a person makes one: the rectangle, held centred and with its own
    * width and height, then one Sketch fillet on its four corners with one radius.
@@ -2934,9 +2957,17 @@ function createActions(doc, win, SEL, reader) {
     const r = await placedRectangle(options, frame);
     if (!r.ok) return r;
     measuredView = { sketch: openSketchName(), frame };
-    const at = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [cu + (a * width) / 2, cv + (b * height) / 2]);
-    const fillet = await filletSketch({ at, radius: cornerRadius, typed: { radius: typed.cornerRadius } });
-    return Object.assign({}, r, { ok: fillet.ok && fillet.state === 'defined', fillet, state: fillet.state, reason: fillet.reason });
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    const at = corners.map(([a, b]) => [cu + (a * width) / 2, cv + (b * height) / 2]);
+    const fillet = await filletSketch({ at, radius: cornerRadius, room: Math.min(width, height) / 2, checks: false, typed: { radius: typed.cornerRadius } });
+    if (!fillet.ok) return Object.assign({}, r, { ok: false, fillet, state: fillet.state, reason: fillet.reason });
+    // Each side is shorter by one radius for each of its ends that is round: whichever press was lost shows here,
+    // at any size on screen.
+    const lengths = [];
+    for (let i = 0; i < 4; i++) lengths.push(await sideLength(frame, at[i], at[(i + 1) % 4]));
+    const sharp = sharpCorners(lengths, [width, height, width, height], cornerRadius);
+    const reason = sharp.length ? 'Not round, or not to be told: the corner at ' + sharp.map((i) => JSON.stringify(at[i])).join(' and ') : undefined;
+    return Object.assign({}, r, { ok: !sharp.length && fillet.state === 'defined', fillet, lengths, state: fillet.state, reason });
   }
 
   /**
@@ -4777,6 +4808,21 @@ function createActions(doc, win, SEL, reader) {
    * Zoom before drawing. Returns { ok, pxPerMm, before }.
    */
   async function zoomTo({ from, to } = {}) {
+    return againIfMissed(() => zoomOnce(from, to));
+  }
+
+  /**
+   * Run a zoom, and once more when it left the view as it was: the first drag in a freshly loaded page did that,
+   * and the same call again zoomed (read live 2026-12-25). Each try measures the view, so a zoom that did happen
+   * is never done twice.
+   */
+  async function againIfMissed(run) {
+    const first = await run();
+    if (!first.missed) return first;
+    return Object.assign(await run(), { before: first.before, tries: 2 });
+  }
+
+  async function zoomOnce(from, to) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     if (!isUV(from) || !isUV(to)) return { ok: false, reason: 'from and to need [u, v] in mm: two opposite corners of the area to see' };
     const frame = await openSketchView();
@@ -4813,7 +4859,7 @@ function createActions(doc, win, SEL, reader) {
     if (!now.ok) return now;
     const zoomed = now.pxPerMm > frame.pxPerMm * 1.02;
     const seen = onCanvas(now, [from, to, [0, 0]].map((p) => toPx(now, p)));
-    return { ok: zoomed && seen, pxPerMm: now.pxPerMm, before: frame.pxPerMm,
+    return { ok: zoomed && seen, missed: zoomed ? undefined : true, pxPerMm: now.pxPerMm, before: frame.pxPerMm,
       reason: !zoomed ? 'The view did not zoom' : seen ? undefined : 'The area or the Origin is off screen after the zoom' };
   }
 
@@ -4970,15 +5016,117 @@ function createActions(doc, win, SEL, reader) {
 
   // ---------- sketch fillet (0.42.0) ----------
 
+  // Onshape's Sketch fillet previews at the last radius typed, and opens its value box only if that fits. Kept on the
+  // page, as Onshape's own memory is, so that it outlives an injection. A radius typed by hand is not seen here.
+  const RADIUS_KEY = '__ghostDraftFilletRadius';
+  const lastRadius = () => win[RADIUS_KEY] || SEL.filletRadius;
+
+  /**
+   * Three points (px) of a line with one bend that a fillet of `radius` px fits: legs of 60 px, bent so little that
+   * the fillet takes at most 30 px of each. at is the bend.
+   */
+  function bentLine([x, y], radius) {
+    // A fillet takes radius / tan(angle / 2) of each leg.
+    const turn = Math.PI - 2 * Math.max(Math.atan(radius / 30), Math.PI / 4);
+    return [[x - 60, y], [x, y], [x + 60 * Math.cos(turn), y - 60 * Math.sin(turn)]];
+  }
+
+  /**
+   * Where to press corner i of `px` for Sketch fillet. Its preview has a drag handle from the first corner inward,
+   * about 60 px long, and a corner under that is not picked (seen live 2026-12-25: 7.5 by 6 mm at 6.8 px/mm, three
+   * corners of four rounded). So a corner that near is pressed 8 px beyond, where the point is still picked.
+   * radius: the preview's, in px.
+   */
+  function cornerPress(px, i, radius) {
+    const [dx, dy] = [px[i][0] - px[0][0], px[i][1] - px[0][1]];
+    const far = Math.hypot(dx, dy);
+    if (!(far > 0) || far > 0.42 * radius + 75) return px[i];
+    return [px[i][0] + (8 * dx) / far, px[i][1] + (8 * dy) / far];
+  }
+
+  /**
+   * Whether the corner at p (mm) is round: an arc of radius r begins on a side r from a square corner, and only then
+   * is there a point. Level and upright sides only.
+   */
+  async function roundedAt(frame, p, r) {
+    const vp = viewport();
+    for (const [du, dv] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+      const want = [p[0] + r * du, p[1] + r * dv];
+      const [x, y] = toPx(frame, want);
+      const [cx, cy] = toPx(frame, p);
+      const far = Math.hypot(x - cx, y - cy);
+      // On it, then a little further from the corner's own point.
+      for (const k of [0, 3]) {
+        const read = await pointAt(vp, x + (k * (x - cx)) / far, y + (k * (y - cy)) / far);
+        if (read && [0, 1].every((i) => Math.abs(read[frame.axes[i]] - want[i]) <= 1e-3)) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Make `text` the radius that Sketch fillet tries first, where the one it has does not fit: a bent line is drawn in
+   * an empty spot, rounded with it, and undone. The spot is read before, and the undoing stops as soon as it reads as
+   * it did, so nothing drawn earlier is taken back. Returns { ok, undone } or { ok: false, reason, sketchModified }.
+   */
+  async function primeRadius(frame, avoid, text) {
+    const vp = viewport();
+    const isCurve = async ([x, y]) => SEL.lengthReadout.test((await readoutAt(vp, x, y, null, 600)) || '');
+    const middle = ([a, b]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const spots = [0.3, 0, -0.3].flatMap((v) => [-0.25, 0, 0.2].map((u) => [u * frame.size[0], v * frame.size[1]]));
+    let line = null;
+    for (const at of spots) {
+      const pts = bentLine(at, lastRadius() * frame.pxPerMm);
+      if (!onCanvas(frame, pts) || avoid.some((p) => Math.hypot(p[0] - at[0], p[1] - at[1]) < 90)) continue;
+      if ((await isCurve(middle(pts))) || (await isCurve(middle(pts.slice(1))))) continue;
+      line = pts;
+      break;
+    }
+    if (!line) return { ok: false, reason: 'no empty spot was found for it' };
+    await activate(SEL.sketchTools.line);
+    await sleep(300);
+    await unsnapped(async () => {
+      for (const [x, y] of line) await pressCanvas(vp, x, y);
+    });
+    key('Escape');
+    await sleep(300);
+    await activate(SEL.sketchTools.fillet);
+    await sleep(300);
+    const [x, y] = line[1];
+    await hoverCanvas(vp, x, y);
+    press(vp.el, { x: vp.cx + x, y: vp.cy + y, target: vp.el, hovered: true });
+    await sleep(600);
+    key('Enter');
+    const settled = await settledBox(6000);
+    if (settled.box) {
+      await setField(settled.box, text);
+      await sleep(800);
+    }
+    key('Escape');
+    await sleep(300);
+    // The first leg goes last: once it is gone, all of the line is.
+    const first = [line[0][0] + 12, line[0][1]];
+    let undone = 0;
+    while (undone < 8 && (await isCurve(first))) {
+      await activate(SEL.tools.undo);
+      await sleep(900);
+      undone += 1;
+    }
+    if (await isCurve(first)) return { ok: false, sketchModified: true, undone, reason: 'the line drawn for it could not be undone' };
+    return settled.box ? { ok: true, undone } : { ok: false, undone, reason: 'no radius box opened there either' };
+  }
+
   /**
    * Round corners of the open sketch with Onshape's Sketch fillet: each `at` ([u, v] mm) a corner point,
    * `radius` mm, a length variable ("#r") or other text. All corners are pressed first, then Enter opens one
    * value box: Onshape gives the first corner the radius and ties the others to it by Equal (read live
    * 2026-12-25), so the whole group has one size to change. Checked: a point is at each corner before, the
    * box opened and closed on the radius, no straight edge still reaches a corner, and the sketch is not in
-   * error. Returns { ok, radius, filleted: [{ at, ok, checked }], state }.
+   * error. Returns { ok, radius, filleted: [{ at, ok, checked }], state }. room: the largest radius that fits
+   * beside each corner, if known: else Onshape's own first try is trusted only when it is no larger than radius.
+   * checks: false when the caller checks the corners itself.
    */
-  async function filletSketch({ at, radius, typed = {} } = {}) {
+  async function filletSketch({ at, radius, room, checks = true, typed = {} } = {}) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     const points = Array.isArray(at) && at.length && at.every(isUV) ? at : null;
     if (!points) return { ok: false, reason: 'at needs one or more corner points [u, v] in mm' };
@@ -5000,11 +5148,20 @@ function createActions(doc, win, SEL, reader) {
     // Only told for a radius that clears that spot on screen.
     const clear = typeof radius === 'number' && radius * frame.pxPerMm >= 18;
     const edges = [];
-    for (const [x, y] of clear ? px : []) edges.push(await straightNear(vp, x, y));
+    for (const [x, y] of clear && checks ? px : []) edges.push(await straightNear(vp, x, y));
+    const want = typeof radius === 'number' ? radius : amountOf(text, 'length');
+    let primed;
+    if (lastRadius() > (room || want || 0) + 1e-9) {
+      primed = await primeRadius(frame, px, text);
+      if (primed.sketchModified) return { ok: false, sketchModified: true, radius: text, primed, reason: 'Setting the radius first failed: ' + primed.reason };
+      win[RADIUS_KEY] = primed.ok && want ? want : undefined;
+    }
     await activate(SEL.sketchTools.fillet);
     await sleep(300);
-    for (const [x, y] of px) {
-      await hoverCanvas(vp, x, y);
+    for (let i = 0; i < px.length; i++) {
+      const [x, y] = cornerPress(px, i, lastRadius() * frame.pxPerMm);
+      // Coming from outside, not over the handle, which would keep the pointer.
+      await hoverCanvas(vp, x, y, i ? [Math.sign(px[i][0] - px[0][0]) || 1, Math.sign(px[i][1] - px[0][1]) || 1] : undefined);
       press(vp.el, { x: vp.cx + x, y: vp.cy + y, target: vp.el, hovered: true });
       await sleep(600);
     }
@@ -5013,25 +5170,36 @@ function createActions(doc, win, SEL, reader) {
     if (!settled.box) {
       key('Escape');
       await sleep(300);
+      // A larger radius typed by hand in this page would do this, and is not known here: set the radius first next time.
+      if (!primed) win[RADIUS_KEY] = SEL.unknownFilletRadius;
       // Onshape previews corners at the last radius typed (20 mm in a fresh page), and opens no box while that does
       // not fit. It can still round some of the corners at that radius (seen live 2026-12-25: R20 on 28 by 24).
-      return { ok: false, sketchModified: true, radius: text, reason: settled.unsettled ? 'The radius box kept changing (undone)'
-        : 'No radius box opened. Onshape first tries the last radius typed (20 mm in a fresh page), and a side with two corners has to be twice that. Some corners may be round now: cancelSketch(), then leave the corners sharp and round the edges with fillet after the extrude' };
+      return { ok: false, sketchModified: true, radius: text, primed, reason: settled.unsettled ? 'The radius box kept changing (undone)'
+        : 'No radius box opened, so the radius may not fit: a side with two round corners has to be longer than twice the radius. Some corners may be round now: cancelSketch(), then draw it again' + (primed ? ' with a smaller radius' : ': the radius is then set on a helper line first') };
     }
     await setField(settled.box, text);
     await sleep(800);
     const closed = !visible(doc.querySelector(SEL.canvasValueBox));
+    if (closed) win[RADIUS_KEY] = want || undefined;
     key('Escape');
     await sleep(300);
     const filleted = [];
     for (const [i, p] of points.entries()) {
       const spot = edges[i];
       const sharp = !!spot && SEL.lengthReadout.test((await readoutAt(vp, spot[0], spot[1], null, 600)) || '');
-      filleted.push({ at: p, ok: closed && !sharp, checked: !!spot, reason: !closed ? 'The radius box stayed open' : sharp ? 'The corner is still sharp' : undefined });
+      // Without such a spot: the point where the arc begins, on a side that is level or upright.
+      const round = checks && !spot && closed && want * frame.pxPerMm >= 5 && (await roundedAt(frame, p, want));
+      // The first corner carries the radius dimension: its label covers that point, and shows that it is round. A
+      // press on any other can be lost without a sign (seen live 2026-12-25), so not being able to tell is not ok.
+      const known = !checks || !!spot || round || i === 0;
+      filleted.push({ at: p, ok: closed && !sharp && known, checked: !!spot || round,
+        reason: !closed ? 'The radius box stayed open' : sharp ? 'The corner is still sharp'
+          : known ? undefined : 'Could not check that the corner is round: look at it, or zoom in (zoomTo) before rounding, corner' });
     }
     const state = await sketchState();
     const bad = filleted.find((f) => !f.ok);
-    return { ok: !bad && !/^error/.test(state), radius: text, filleted, state,
+    return { ok: !bad && !/^error/.test(state), radius: text, primed, filleted, state,
+      sketchModified: bad ? true : undefined,
       reason: bad ? bad.reason + ' at ' + JSON.stringify(bad.at) : /^error/.test(state) ? 'The sketch is in error: ' + state : undefined };
   }
 
@@ -5048,10 +5216,10 @@ function createActions(doc, win, SEL, reader) {
 
   // ---------- offset (0.39.0) ----------
 
-  /** Move the pointer onto px [x, y] (from the viewport centre) in small steps and rest, as a hover. */
-  async function hoverCanvas(vp, x, y) {
+  /** Move the pointer onto px [x, y] (from the viewport centre) in small steps and rest, as a hover. from: the side it comes from. */
+  async function hoverCanvas(vp, x, y, from = [-1, -1]) {
     for (let k = 8; k >= 0; k--) {
-      move(vp, vp.cx + x - k * 2, vp.cy + y - k);
+      move(vp, vp.cx + x + from[0] * k * 2, vp.cy + y + from[1] * k);
       await sleep(80);
     }
     await sleep(600);
@@ -6228,7 +6396,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem, lengthOf, sumText, placingEdge, slotTwin, seenBox, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem, lengthOf, sumText, placingEdge, slotTwin, seenBox, bentLine, cornerPress, sharpCorners, againIfMissed, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),
