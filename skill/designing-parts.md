@@ -222,13 +222,19 @@ If a supplier, a datasheet or the user gives a different number, use theirs.
 ```js
 const volume = async (part) => G.quantity((await G.massProperties(part)).volume);
 const before = await volume('Part 1');
-const up = await G.setVariable({ name: 'width', value: 60 });        // was 40
-const flexed = await volume('Part 1');
-const errors = G.features().filter((x) => x.error).map((x) => x.name);
-const back = await G.setVariable({ name: 'width', value: 40 });      // always restore
+let up, flexed, errors, back;
+try {
+  up = await G.setVariable({ name: 'width', value: 60 });            // was 40
+  flexed = await volume('Part 1');
+  errors = G.features().filter((x) => x.error).map((x) => x.name);
+} finally {
+  back = await G.setVariable({ name: 'width', value: 40 });          // restore, even when a check fails
+}
 const after = await volume('Part 1');
 // up.ok and back.ok, errors empty, flexed equals your arithmetic for 60, after equals before
 ```
+If `back.ok` is false, the model is still at the test size: set it back before you do anything else.
+
 Change each main variable up and down, for example by 10% and then 50%. Volume can't see everything: a block that has slipped off centre has the same volume. For a symmetric part, look at the Top view too and compare both edge distances.
 
 **Is the tree clean?** Names say what things are. No failed, duplicate or unused features. The count is near the plan.
