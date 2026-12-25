@@ -5175,6 +5175,22 @@ function createActions(doc, win, SEL, reader) {
   // ---------- slot (0.40.0) ----------
 
   /**
+   * Which plane a slot's ends mirror each other about: 0 for u = 0, 1 for v = 0, null for neither. Ends given by
+   * variables count only if they mirror each other at every value, not just at the ones the variables have now.
+   */
+  async function slotTwin(from, to, typed = {}) {
+    for (const i of [0, 1]) {
+      if (from[i] !== -to[i] || from[1 - i] !== to[1 - i]) continue;
+      const a = { mm: from[i], text: typed.from && typed.from[i] };
+      const b = { mm: to[i], text: typed.to && typed.to[i] };
+      if (!a.text && !b.text) return i;
+      const always = await staysZero(sumText(b, a, 1));
+      if (always) return i;
+    }
+    return null;
+  }
+
+  /**
    * A straight slot from `from` to `to` ([u, v] mm, the centres of its round ends) of `width` mm, fully
    * defined. The centre line is drawn and Onshape's Slot tool placed round it; Onshape draws it at its own
    * width (worked out from the line's length and the slot's area) with its own width dimension. The line
@@ -5196,7 +5212,6 @@ function createActions(doc, win, SEL, reader) {
     const varies = (i) => !!(textAt('from', i) || textAt('to', i));
     const end = (name, i) => ({ mm: name === 'to' ? to[i] : from[i], text: textAt(name, i) });
     const apart = (i) => (to[i] < from[i] ? sumText(end('from', i), end('to', i)) : sumText(end('to', i), end('from', i)));
-    const together = (i) => sumText(end('to', i), end('from', i), 1);
     for (const i of [0, 1]) {
       // Level (or upright) only at today's values: Horizontal would then hold it so when they change.
       if (varies(i) && Math.abs(to[i] - from[i]) < 1e-9 && !(await staysZero(apart(i)))) {
@@ -5316,8 +5331,7 @@ function createActions(doc, win, SEL, reader) {
     const placed = [];
     // Ends in mirror image about a plane are held so (it stays centred when its length changes), which also
     // keeps the centre line square to that plane.
-    const mirrored = async (i) => from[i] === -to[i] && from[1 - i] === to[1 - i] && (!varies(i) || staysZero(together(i)));
-    const twin = (await mirrored(0)) ? 0 : (await mirrored(1)) ? 1 : null;
+    const twin = await slotTwin(from, to, typed);
     placed.push(twin === 0 ? await centreAbout(frame, [fromPx, b], 0)
       : await placeFrom(frame, fromPx, acrossAt(fromPx), from[0], 0, landedAt(frame, from, 0), textAt('from', 0)));
     placed.push(twin === 1 ? await centreAbout(frame, [fromPx, b], 1)
@@ -6214,7 +6228,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem, lengthOf, sumText, placingEdge, seenBox, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem, lengthOf, sumText, placingEdge, slotTwin, seenBox, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),

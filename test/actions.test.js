@@ -1312,6 +1312,18 @@ describe('rectangles and slots placed by variables (0.52.0)', () => {
     expect((await gd.slot({ from: [0, '#nope'], to: [9, 1], width: 6 })).reason).toMatch(/^from: .*#nope/);
   });
 
+  it('holds a slot centred only when its ends mirror each other at every value', async () => {
+    const { slotTwin } = page();
+    expect(await slotTwin([-10, 0], [10, 0])).toBe(0);
+    expect(await slotTwin([5, 8], [5, -8])).toBe(1);
+    expect(await slotTwin([-10, 0], [12, 0])).toBe(null);
+    expect(await slotTwin([-20, 0], [20, 0], { from: ['-#l / 2'], to: ['#l / 2'] })).toBe(0);
+    expect(await slotTwin([5, 10], [5, -10], { from: [undefined, '#gap'], to: [undefined, '-#gap'] })).toBe(1);
+    // Mirrored only while #gap is 10, and while #gap is half of #w.
+    expect(await slotTwin([10, 0], [-10, 0], { from: ['#gap'] })).toBe(null);
+    expect(await slotTwin([10, 0], [-10, 0], { from: ['#gap'], to: ['-#w / 2'] })).toBe(null);
+  });
+
   it('refuses a slot that is level only at the values its variables have now', async () => {
     const gd = page();
     expect((await gd.slot({ from: [0, '#gap'], to: [30, 10], width: 6 })).reason).toMatch(/same v only at the variables' values now/);
