@@ -16,6 +16,46 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Rectangles and slots placed by variables (0.52.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, other parts in
+view. `#width` = 40, `#thk` = 6, `#hole_d` = 5.5, `#base_len` = 50.
+
+| Run | Result |
+| --- | --- |
+| `rectangle` `#width` by `#thk` at `[20, '#thk + 8 mm']`: its near edge is at 0 only while `#width` is 40 | `ok: true`, `defined`, placed by its far edge (`20 mm + #width / 2`) and `#thk + 8 mm - #thk / 2`; corners read [0, 11] and [40, 17]; cancelled |
+| sloping `slot` from `['#thk', -18]` to `['#width - 8 mm', '-#thk']`, `width: '#thk'` | with that rectangle in the sketch it failed (below); alone `ok: true`, `defined`, run typed as `#width - 8 mm - #thk`, ends read [6, −18] and [32, −6]; cancelled |
+| `slot` from `['-#width / 2 + 8 mm', 0]` to `['#width / 2 - 8 mm', 0]`, 6 wide | `ok: true`, `defined`, Symmetric about Right and Coincident with Front, ends read [±12, 0], 3 tries; one slot in the sketch, seen on screen; cancelled |
+| upright `slot` from `['#base_len / 2', '#thk']` to `['#base_len / 2', '#thk + 14 mm']`, 5 wide | first run: its label was off the top of the screen, and the place was not set (it said so); after the fix `ok: true`, `defined`, ends read [25, 6] and [25, 20], 1 try; cancelled |
+| `rectangle` `#width - 12 mm` by `#thk * 4` at `['#width / 4', '#thk']`, `cornerRadius: 3` | failed at first (below); after a 70 by 56 rectangle with the same radius in the sketch `ok: true`, `defined`, corners were read at [−4, −6] and [24, 18] before rounding; cancelled |
+| in one sketch (`Sketch 58`), `rectangle` `#hole_d` by 4 at `['-#base_len / 2 + 12 mm', 8]` and `slot` from `['-#base_len / 2 + 8 mm', -8]` to `['#base_len / 2 - 20 mm', -8]`, 4 wide | `ok: true`, `defined`, the slot in 2 tries |
+
+Both cut through the plate (Part 52, `Extrude 59`), then `flexTest` on `#base_len`, put back both times:
+
+| `#base_len` | Volume | Computed | Centre of mass x | Computed |
+| --- | --- | --- | --- | --- |
+| 50 | 3968.31801 | 3968.31801 | 0.36704 | 0.36704 |
+| 70 | 5528.31801 | 5528.31801 | 0.5144 | 0.51440 |
+| 40 | 3188.31801 | 3188.31801 | 0.23928 | 0.23928 |
+
+Three runs failed before that, all with a rectangle and a slot in one sketch. Twice the press that places the slot
+landed on a dimension of the rectangle and selected it, so no slot was drawn. (The 3 tries above were probably the same with the
+edge of a part underneath, 3 mm from the line like the press.) In the third the slot was exact, but its
+ends were read from too far off (2.4 px/mm) and a corner was taken for the centre. Both are fixed as in the changelog.
+No unit test replays the slot's presses: the test page has no canvas geometry for them.
+
+The first `rectangle` with `cornerRadius` after a slot stopped with "No tool named "Sketch fillet"": the toolbar showed
+Slot for the group, and the search lists the tool as "Fillet". A test replays the search.
+
+Rounding then failed twice more, with "No radius box opened", on 7.5 by 6 and on 28 by 24 mm. Onshape previews the corners
+at the last radius typed, R20 here, and opens no box while that does not fit; on the second it left two corners at R20. With
+R3 typed once on a rectangle that has room for R20, the same 28 by 24 came out right. **Not fixed yet**: the message says
+what to do instead.
+
+Not run live: the report of a slot placed twice.
+
+Feature tree after: `… Extrude 58, Sketch 58, Extrude 59` (164 features). Nothing was deleted.
+
 ## Positions and expressions (0.51.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows, Top plane, on the rounded plate of 0.48.0

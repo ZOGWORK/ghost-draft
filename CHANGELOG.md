@@ -2,6 +2,24 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.52.0
+
+- Rectangles (also in `shapes`) and slots can be placed by variables, as circles and polygons can since 0.51.0:
+  `rectangle({ width: 12, height: 6, center: ['#w / 2 - 10 mm', 0] })`, `slot({ from: ['-#w / 2 + 8 mm', 0], ... })`.
+- A rectangle with a variable `width` or `height` keeps its centre when it is not centred on a plane. Its nearer edge
+  was held at a fixed distance, so it grew to one side only and the centre moved.
+- `slot` works beside other shapes. The press that places it could land on a dimension already in the sketch, which
+  selected the dimension: only the centre line was drawn, and the slot was reported as missing its width label. Now
+  the slot is looked for, and placed from the other side of the line if it is not there (`tries` says how many times).
+  Were it placed twice, that is found and reported too.
+- `slot` goes back to the view you had before it reads its ends, so a narrow one is not refused though it is exact, and
+  the next shape can be drawn. A dimension label that would be off screen goes on the slot's other side.
+- `sketchFillet` and `cornerRadius` work after another tool of the same toolbar group was used (`slot`, `trim`,
+  `offset`). The toolbar then hides Sketch fillet, and Onshape's tool search calls it "Fillet".
+- `sketchFillet` says why no radius box opened. Known limit: Onshape tries the last radius typed first, 20 mm in a fresh
+  page, so rounding the corners of a rectangle with a side under 40 mm fails until a smaller radius was typed once.
+- `SKILL.md` no longer says that a sketch size takes a single variable only (expressions work since 0.51.0).
+
 ## 0.51.0
 
 - Positions can follow variables: `circle({ diameter: '#hole_d', center: ['#w / 2 - 8 mm', 0] })` keeps a hole 8 mm

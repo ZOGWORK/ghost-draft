@@ -1263,6 +1263,63 @@ describe('expressions for sizes and positions (0.51.0)', () => {
   });
 });
 
+describe('rectangles and slots placed by variables (0.52.0)', () => {
+  const row = (text) => '<div class="os-list-item"><div class="os-list-item-label"><span class="os-list-item-name">' + text + '</span></div></div>';
+  const rows = row('#w = 20 mm') + row('#gap = 10 mm') + row('#l = 40 mm');
+  const page = () => setup(rows + '<div class="feature-dialog">Sketch 9 Sketch plane Top plane</div>').gd;
+
+  it('places the nearer edge by what the centre and the size are made of', async () => {
+    const { placingEdge } = page();
+    expect(await placingEdge({ mm: 30 }, { mm: 20 })).toEqual({ at: 20, text: undefined });
+    expect(await placingEdge({ mm: 30 }, { mm: 20, text: '#w' })).toEqual({ at: 20, text: '30 mm - #w / 2' });
+    expect(await placingEdge({ mm: -30 }, { mm: 20, text: '#w' })).toEqual({ at: -20, text: '-30 mm + #w / 2' });
+    expect(await placingEdge({ mm: 40, text: '#l' }, { mm: 5 })).toEqual({ at: 37.5, text: '#l - 2.5 mm' });
+    expect(await placingEdge({ mm: 32, text: '#l - 8 mm' }, { mm: 24, text: '#w + 4 mm' })).toEqual({ at: 20, text: '#l - 8 mm - (#w + 4 mm) / 2' });
+  });
+
+  it('ties an edge to the plane only when it belongs there at every size', async () => {
+    const { placingEdge } = page();
+    // A corner on the Origin: the edge stays at 0 whatever #w is.
+    expect((await placingEdge({ mm: 10, text: '#w / 2' }, { mm: 20, text: '#w' })).at).toBe(0);
+    // Centred 10 mm out: at 0 only while #w is 20, so the far edge places it.
+    expect(await placingEdge({ mm: 10 }, { mm: 20, text: '#w' })).toEqual({ at: 20, text: '10 mm + #w / 2' });
+    expect(await placingEdge({ mm: 10, text: '#gap' }, { mm: 20, text: '#w' })).toEqual({ at: 20, text: '#gap + #w / 2' });
+    expect(await placingEdge({ mm: 10 }, { mm: 20 })).toEqual({ at: 0, text: undefined });
+  });
+
+  it('writes sums that Onshape and the evaluator both read right', () => {
+    const { sumText, lengthOf } = page();
+    const read = () => ({ kind: 'length', amount: 40 });
+    for (const [a, b, sign, text, mm] of [
+      [{ mm: 20, text: '#l / 2' }, { mm: -20, text: '-#l / 2' }, -1, '#l / 2 - (-#l / 2)', 40],
+      [{ mm: 20, text: '#l / 2' }, { mm: -5 }, -1, '#l / 2 - (-5 mm)', 25],
+      [{ mm: 12.5 }, { mm: -20, text: '#l - 60 mm' }, 1, '12.5 mm + (#l - 60 mm)', -7.5],
+      [{ mm: 0 }, { mm: 40, text: '#l' }, -1, '0 mm - #l', -40],
+      [{ mm: 100 }, { mm: 10 }, -1, '100 mm - 10 mm', 90],
+    ]) {
+      expect(sumText(a, b, sign)).toBe(text);
+      expect(lengthOf(text, read).mm).toBeCloseTo(mm, 9);
+    }
+  });
+
+  it('takes expressions for a rectangle\'s centre and a slot\'s ends, and says which one is wrong', async () => {
+    const gd = page();
+    await expect(gd.rectangle({ width: 5, height: 5, center: ['#l / 2 - 8 mm', 0] })).rejects.toThrow(/No 3D viewport/);
+    expect((await gd.rectangle({ width: 5, height: 5, center: ['#l / 2 - 8', 0] })).reason).toMatch(/^center: .*give the number a unit/);
+    expect((await gd.shapes([{ rectangle: { width: 5, height: 5, center: [0, '#nope'] } }])).reason).toMatch(/^Shape 0: center: .*#nope/);
+    await expect(gd.slot({ from: ['-#l / 2', 0], to: ['#l / 2', 0], width: 6 })).rejects.toThrow(/No 3D viewport/);
+    expect((await gd.slot({ from: [1, 1], to: ['#w - 20 mm', 1], width: 6 })).reason).toMatch(/^to: .*works out to 0/);
+    expect((await gd.slot({ from: [0, '#nope'], to: [9, 1], width: 6 })).reason).toMatch(/^from: .*#nope/);
+  });
+
+  it('refuses a slot that is level only at the values its variables have now', async () => {
+    const gd = page();
+    expect((await gd.slot({ from: [0, '#gap'], to: [30, 10], width: 6 })).reason).toMatch(/same v only at the variables' values now/);
+    expect((await gd.slot({ from: ['#gap', 0], to: ['#w / 2', 30], width: 6 })).reason).toMatch(/same u only/);
+    await expect(gd.slot({ from: [0, '#gap'], to: [30, '#gap'], width: 6 })).rejects.toThrow(/No 3D viewport/);
+  });
+});
+
 describe('hole, fillet and chamfer sizes from variables (0.50.0)', () => {
   const points = { view: 'Top', at: [[10, 0]] };
   it('takes a number or text with a variable, and no bare text', async () => {
@@ -1518,6 +1575,48 @@ describe('zoomTo (0.45.0)', () => {
     expect(right).toBeLessThan(797 / 2 - 165);
     expect(gd.zoomWindow(frame, [-150, -70], [150, 80])).toEqual({});
     expect(gd.zoomWindow({ ...frame, size: [300, 180] }, [0, 0], [5, 5]).problem).toMatch(/too small to work in/);
+  });
+});
+
+describe('a tool under another name in the search (0.52.0)', () => {
+  it('finds Sketch fillet, which the search lists as Fillet', async () => {
+    const { doc, gd } = setup('<button class="command-search-trigger"></button>');
+    const pressed = [];
+    // The box and its list open on the press, as Onshape's do; the list holds what matches the typed text.
+    doc.querySelector('.command-search-trigger').addEventListener('click', () => {
+      doc.body.insertAdjacentHTML('beforeend', '<div id="search"><input class="os-search-box-input" placeholder="Search tools"></div>');
+      const box = doc.querySelector('#search');
+      box.querySelector('input').addEventListener('input', (e) => {
+        for (const name of ['Fillet', 'Slot'].filter((n) => n === e.target.value)) {
+          box.insertAdjacentHTML('beforeend', '<div class="tool"><span class="tool-label">' + name + '</span></div>');
+          box.lastChild.addEventListener('click', () => {
+            pressed.push(name);
+            box.replaceChildren();
+            box.remove();
+          });
+        }
+      });
+    });
+    await gd.activate('Sketch fillet');
+    await gd.activate('Slot');
+    expect(pressed).toEqual(['Fillet', 'Slot']);
+  });
+});
+
+describe('going back to a closer view (0.52.0)', () => {
+  it('names the area that zoomTo needs to bring the same view back', () => {
+    const { gd } = setup();
+    const size = [797, 399];
+    const far = { ok: true, origin: [30, 37.5], sx: 2.38, sy: -2.38, pxPerMm: 2.38, size };
+    for (const origin of [[0, 0], [-60, 40], [90, -30]]) {
+      const close = { ok: true, origin, sx: 6.8, sy: -6.8, pxPerMm: 6.8, size };
+      const { from, to } = gd.seenBox(close);
+      const [[x0, y0], [x1, y1]] = gd.zoomWindow(far, from, to).corners;
+      // The scale after the drag, and the plane's point in the middle of the view.
+      expect(2.38 * (size[0] / (x1 - x0))).toBeCloseTo(6.8, 6);
+      expect(((x0 + x1) / 2 - 30) / 2.38).toBeCloseTo(-origin[0] / 6.8, 6);
+      expect(((y0 + y1) / 2 - 37.5) / -2.38).toBeCloseTo(origin[1] / 6.8, 6);
+    }
   });
 });
 
