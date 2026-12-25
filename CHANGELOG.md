@@ -2,6 +2,18 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.44.0
+
+- A rectangle centred on an axis is held there by Symmetric about that plane, not by a distance to one edge.
+  Before, a later change of width moved only the far edge: a 60 mm plate at the Origin made 80 mm wide ended
+  30 mm on one side and 50 on the other, and its sketch still read defined. Now it stays centred, with two
+  dimensions instead of four. This goes for `rectangle` and for rectangles in `shapes`. Rounded rectangles
+  (`cornerRadius`) are still placed by distances.
+- New `skill/designing-parts.md`: how to design a part the way a person does, for a model with no CAD
+  background. A procedure from request to finished part, which constraint or dimension to use when, default
+  sizes with sources, checks, and three worked examples. `SKILL.md` points to it first and no longer says to
+  give every size a typed dimension.
+
 ## 0.43.0
 
 - `loft`, `sweep` and `thicken` take `operation`: New (default), Add, Remove or Intersect. The last three

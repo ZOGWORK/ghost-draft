@@ -1,0 +1,396 @@
+# Designing parts like a person
+Read this before you model anything in Onshape through Ghost Draft. It assumes no CAD background. [SKILL.md](SKILL.md) tells you what each action does. This guide tells you what to build and why.
+
+The whole guide in one paragraph: **decide what the part must do, plan it on paper, draw the shape, say how the shape behaves with constraints, then type only the few sizes that a person would want to change.** Finish with fillets, and prove the model by changing a size and checking that it still makes sense.
+
+How to read it:
+- Numbers marked **(S1)** to **(S15)** have a source, listed at the end. Numbers marked **(rule of thumb)** do not.
+- "Not run live" means each step uses an action that exists, but nobody has run that exact sequence in Onshape. Do it one step at a time and check each result.
+- `G` is `window.GhostDraft`. Sizes are mm. Follow the safety rules in SKILL.md: ask before the first change to a document, work in the "Agent sandbox" tab, delete nothing without asking.
+
+## 1. The procedure
+Do these in order. Steps 1 to 4 happen before you touch Onshape.
+1. **Say what the part does** in one sentence. "Holds a sensor to a wall." If you can't, ask.
+2. **List the interfaces**: everything the part touches (screws, shafts, boards, walls, hands). They fix most sizes.
+3. **Sort the sizes**: given, derived from an interface, or chosen by you. Write down the ones you chose.
+4. **Write the plan**: process, origin, base feature, variables, ordered feature list with a count. Aim for 10 to 20 features (rule of thumb). If a simple part needs more than 30, plan again.
+5. **Set a budget**: `G.budget(30)`. Then create the variables.
+6. **Base sketch**: draw near true size, add geometric constraints, add dimensions last, reach `'defined'`.
+7. **Base feature**, then check its volume against your arithmetic.
+8. **Main features** (adds, then cuts), each tied to the origin planes or variables, not to small details.
+9. **Holes**, then **patterns and mirrors**.
+10. **Draft and shell**, if the process needs them. Then **fillets and chamfers**, last.
+11. **Name** the sketches and features. If a failed attempt is left in the tree, report it and ask before deleting it.
+12. **Flex test**: change a driving variable, check errors, volume and symmetry, then change it back (section 8).
+13. **Report** what you built, the sizes you assumed, and anything you couldn't check.
+
+## 2. From the need to a plan
+### Ask or assume
+Ask only when a wrong guess would make the part useless: the size of the thing it mates with, the screw size, a load that could hurt someone, the process. Assume the rest, choose a sensible value, and report it.
+
+| Question | Why it matters | If nobody answers |
+| --- | --- | --- |
+| What does it mate with? | Fixes hole positions, bores and pockets | Ask. Don't invent a mating size |
+| What load, which direction? | Fixes thickness and rib direction | Assume light hand load and say so |
+| How is it made? | Fixes walls, corners, draft, hole sizes | Assume FDM 3D printing for a one-off, and say so |
+| How big may it be? | Fixes the envelope | Smallest size that clears the interfaces |
+| What will change later? | Fixes which sizes become variables | Overall sizes, thickness, hole size |
+
+**Work outward from the interfaces.** Start with what is fixed and build material around it. A bracket isn't "60 by 40 with some holes". It is "two M5 screws, room for their heads, enough edge material, and a thickness that carries the load". The outline is a result.
+
+**Pick numbers like a designer:**
+- Use whole millimetres, and prefer 5s and 10s for overall sizes (rule of thumb). Odd numbers should have a reason.
+- Use standard screw, drill and stock sizes. Standard drills save special tooling (S4).
+- For a load, do a one-line check. A flat arm held at one end has stress `6·F·L / (b·t²)` and tip movement `F·L³ / (3·E·I)` with `I = b·t³/12` (S12). Doubling thickness cuts stress to 1/4 and bending to 1/8.
+- That check isn't a safety approval. If failure could hurt someone, say an engineer must review it.
+
+## 3. Origin, planes and the base feature
+**Put the origin where the part is measured from.**
+
+| Part | Origin | Reason |
+| --- | --- | --- |
+| Symmetric plate, box, cover | Centre of the footprint, on the bottom face | Default planes become the symmetry planes |
+| Bracket that seats against something | The corner of the two seating faces | Sizes are measured from the faces that locate the part |
+| Turned part | On the axis, at the seating face | The axis is free, and lengths start at the shoulder |
+| Part fitted to another part | The shared interface | A change on one side doesn't move the interface |
+
+**Stand the part as it is used.** Z up, bottom on the Top plane. Plane axes are Top (X, Y), Front (X, Z), Right (Y, Z).
+
+**Choose the base feature** by asking which single sketch explains most of the shape:
+- Same outline all the way through: **extrude** the outline. An L-bracket is one L, not two plates joined.
+- Round about an axis: **revolve** half the section. Don't stack discs.
+- Hollow box: extrude the solid outline, then **shell** it. Don't draw inner and outer walls.
+- Prefer the view that shows the most detail in one profile. That removes later features.
+
+**Use symmetry early.** If the part is symmetric, centre it on the default planes and use `symmetric: true` when you extrude from a middle plane. A hole at the middle then stays at the middle when the width changes. If you extrude one way and dimension the hole from an edge, it doesn't (S1, S2).
+
+**Feature order** (after the Resilient Modeling groups, S3). Each group may depend on groups above it, never below:
+1. Variables and reference planes
+2. Base feature
+3. Main adds and cuts
+4. Holes, bosses, ribs
+5. Draft, patterns, mirrors
+6. Shell. Put it earlier when bosses or ribs must not be hollowed out, as in example 2
+7. Fillets and chamfers, larger radii before smaller
+
+Details in the same group shouldn't depend on each other. If hole B is measured from hole A only because A was nearby, deleting A breaks B.
+
+## 4. Sketching: the part that is usually done badly
+### The method
+1. **Shape first.** Draw all the lines near true size. In Onshape, the first typed dimension rescales the whole sketch, so a true-size drawing barely moves.
+2. **Tie it to the origin.** One Coincident or a pair of symmetry constraints.
+3. **Say what the lines are**: Horizontal, Vertical, Parallel, Perpendicular, Tangent.
+4. **Say what matches**: Equal, Concentric, Symmetric, Midpoint.
+5. **Dimension what is left.** Now each remaining number should be a size a person would ask for.
+6. **Check** `await G.sketchState()` is `'defined'`.
+
+Why this order: a constraint states a rule that stays true at any size. A dimension states a number that is true today. If two holes should always be the same size, two "5.5" dimensions are two chances to be wrong. One Ø and one Equal isn't.
+
+### Count what is free
+Every point can move 2 ways. A circle has 3 freedoms (centre and size). Each constraint or dimension removes some:
+- **Removes 1:** Horizontal, Vertical, Parallel, Perpendicular, Equal, Tangent, a point on a line, any dimension.
+- **Removes 2:** Coincident of two points, Concentric, Midpoint, Symmetric of two points.
+
+A drawn rectangle has 4 left: width, height and two for position. A person spends the position on symmetry and types two numbers. Four typed numbers is the mark of a tool, not a person.
+
+**Test for each dimension you are about to type:** "Would someone put this number on a drawing?" If not, look for a constraint. A half-width, the distance from a plane to an edge of a centred shape, and a second copy of the same size all fail this test.
+
+### Which constraint or dimension
+| Situation | Use | Not |
+| --- | --- | --- |
+| Shape centred on the origin | Symmetric about the planes, or Midpoint of a diagonal on the Origin | Distances from planes to edges |
+| Circle at the origin | Coincident with Origin (`circle({center: [0, 0]})` does this) | Two zero dimensions |
+| Level or upright line | Horizontal or Vertical | A 0° or 90° angle, or matching end heights |
+| Same-size holes, arcs, sides | Equal, with one dimension on the group | The same number typed on each |
+| Hole centred on a rounded end | Concentric | Two distances |
+| Line running into an arc | Tangent | Guessed end points |
+| Holes in mirror image | `mirror` in `shapes`, or Symmetric | Both positions dimensioned |
+| Two holes about a centre line | Symmetric, plus one spacing dimension between them | Each from an edge |
+| Hole in the middle of a side | Midpoint, or Horizontal/Vertical to a centre point | Half the length typed |
+| Row of equal holes | `pattern` in `shapes` (one spacing, one count) | A dimension for every gap |
+| Bolt circle | Construction pitch circle with a Ø, one hole, `circularPattern` | X and Y of every hole |
+| Four corner holes | One Ø, Equal, Symmetric, two spacings | Eight position dimensions |
+| Hole that must clear an edge | Dimension from that edge | From an unrelated plane |
+| Hole that must match another part | Spacing between the holes, matching that part | From the part's edge |
+| Overall length, width, thickness | Dimension, usually a variable | Fix |
+| Slope or bend | Angle dimension | Two offsets that happen to make it |
+| Screw or shaft size | Diameter dimension | Radius |
+| Functional inner corner | `sketchFillet` with a radius | Arc drawn by hand |
+| Size that depends on another | Expression such as `'#outer - 2 * #wall'` | The worked-out number |
+| Sketch won't define | Find the free point and state its rule | Fix, or dimensions added until it turns black |
+
+### What to dimension from
+Best first: the feature that does the work (hole to hole, or hole to the face that locates the part), then the origin planes, then a stable edge of the base feature. Never a fillet, chamfer or other late cosmetic edge, because those get edited and removed.
+
+### Under and over defined
+- **Underdefined** (blue): something can still move. Find which point, then add the rule it lacks.
+- **Overdefined** (red): two rules compete. Remove the last one, usually a dimension. `constrain` and `dimension` undo an addition that can't be solved, so read the `reason` and rethink. Don't try a different number.
+- **Defined isn't the same as good.** A sketch pinned by eight plane distances is defined and still breaks when one size changes. The flex test finds this. `sketchState()` can't.
+- Don't use **Fix** to finish a sketch. It freezes a point where it happened to land and hides the missing rule.
+
+### Construction geometry, and simple against dense sketches
+- Construction lines, pitch circles and layout boxes carry rules without becoming edges. Use `construction: true` on a rectangle, circle or profile in `shapes`.
+- One sketch should describe one idea. Put the outline in one sketch, and all holes of one depth in another.
+- Don't split so far that each hole has its own sketch. That is how trees reach 200 features.
+- Keep edge rounding out of sketches. Sketch a radius only when it does a job: a load-bearing root, an outer corner that a shell must follow, or a corner that no edge pick can reach.
+
+## 5. Doing this with Ghost Draft
+### What the quick actions do for you
+| Action | Good for | Watch out for |
+| --- | --- | --- |
+| `rectangle({width, height, center})` | Centred shapes: with `u` or `v` at 0 it is held by Symmetric about that plane and stays centred at any size | Off an axis, its nearer edge is placed by a plane distance. `width` and `height` take a number or one variable name |
+| `circle({diameter, center: [0, 0]})` | Bores and discs on the origin | Away from the origin it is placed by two plane distances |
+| `profile({points})` | Outlines whose corner is at the origin | Uses distances from the planes, no variables, no Equal |
+| `cornerRadius` on a rectangle | Quick fixed plates | Many distances, no width or radius dimension, no variable |
+| `mirror`, `pattern` in `shapes` | Matching holes. Real links to the original | Can't take a mirror, a pattern or construction shapes |
+| `slot`, `polygon` | Slots and hexagons | Placed by plane distances, width is a number only |
+
+If plane distances are the sizes you want, or nothing will ever change, use the quick action. Otherwise draw the shape and constrain it yourself with the recipe below.
+
+### The setup for hand constraints
+`constrain` and `draw` take screen points, so convert from mm once per sketch:
+```js
+await G.newSketch('Top');
+const f = await G.sketchFrame();                       // f.ok must be true
+const px = ([u, v]) => [f.origin[0] + u * f.sx, f.origin[1] + v * f.sy];
+```
+### Centring by symmetry
+For a rectangle, `rectangle({ width: '#outer_l', height: '#outer_w', center: [0, 0] })` does it all: two sizes, two Symmetric constraints. For anything else, pick two matching points and then the plane between them:
+```js
+await G.constrain('Symmetric', [px([-35, -16.5]), px([35, -16.5]), 'Right']);  // left and right, about u = 0
+```
+On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On Front use `'Right'` and `'Top'`. On Right use `'Front'` and `'Top'`. Verified live on Top.
+
+### Tips that save failed picks
+- Press lines about 30% along. The middle can sit on a plane's line, and the wrong thing gets picked.
+- `constrain` returning `ok` doesn't prove the pick landed. Check the state, then the flex test.
+- Circles under 24 px across are refused, and there is no zoom action. For small screw holes, sketch a larger marker circle at each centre and use `hole()`, which only needs the centres.
+- `fillet` and `chamfer` take edges from one view per feature. Edges seen end-on or hidden can't be picked.
+- `hole` sizes, `fillet` radius and sketch positions take numbers only. When a size must follow a variable, use a sketched circle with `diameter: '#hole_d'` and a `Remove` extrude instead of `hole`.
+- An expression works in `extrude` depth and `dimension` value. A `width`, `height` or `diameter` in a shape takes one variable name only, so make a variable for the expression.
+- Give `operation` and `scope` on every extrude. Without them a growing body can merge with its neighbour.
+
+## 6. Parametric intent
+- **Make a variable** for a size that a person would change or that appears twice: overall sizes, wall, screw hole, hole spacing. Four to eight is normal (rule of thumb). Don't make one for every number.
+- **Name by purpose**: `wall`, `hole_d`, `base_len`. Not `d1`, and never a name that contains the value.
+- **Derive, don't repeat**: `outer_l = '#inner_l + 2 * #wall'`. Order matters. A variable must come before its use.
+- **Refer to things that won't vanish.** Best to worst: origin and planes, variables, base sketch, base faces, detail edges. A reference to a deleted edge fails.
+- **Use the end that states the intent.** A hole through the part is `end: 'Through all'`. A blind cut that is just deep enough today fails when the part gets thicker.
+- **Predict each change.** Before you build, say aloud what should happen when the main size grows by half. Do the holes follow the edge, keep their spacing, or stay centred? That answer picks the constraint.
+
+## 7. Finishing features and default sizes
+### How to use each one
+- **Holes**: through where possible. `hole()` for fixed sizes with counterbores and countersinks. Don't model threads unless the part is 3D printed. State the thread and drill size in your report instead.
+- **Bosses**: a circle on the same sketch plane as the base, extruded with Add. Let it overlap a wall slightly. Never let it just touch, because a contact of zero thickness isn't valid solid geometry.
+- **Ribs**: thinner than the wall, running in the direction of the load. There is no rib action. Sketch a thin closed profile and extrude it with `symmetric: true` and `operation: 'Add'`.
+- **Draft**: for moulded parts, before fillets. Not needed for machined or printed parts.
+- **Shell**: outer corners must be rounded first if you want a uniform wall at the corners.
+- **Patterns and mirrors**: model one, repeat the feature. `mirror` copies parts only. Use the sketch `mirror` or a `type: 'feature'` pattern for features.
+- **Fillets**: inner corners for strength, outer edges for hands. Larger first. Group equal radii in one feature.
+- **Chamfers**: on edges that lead a screw or shaft in, and on the bottom edges of printed parts.
+
+### Default sizes
+| Item | Value | Source |
+| --- | --- | --- |
+| Clearance hole, medium fit (use this) | M2 2.4, M2.5 2.9, M3 3.4, M4 4.5, M5 5.5, M6 6.6, M8 9, M10 11, M12 13.5 | S5 |
+| Clearance hole, fine / coarse fit | M3 3.2/3.6, M4 4.3/4.8, M5 5.3/5.8, M6 6.4/7, M8 8.4/10 | S5 |
+| Tap drill, coarse thread | M3 2.5, M4 3.3, M5 4.2, M6 5.0, M8 6.8, M10 8.5 | S6 |
+| Socket head, diameter × height | M3 5.5×3, M4 7×4, M5 8.5×5, M6 10×6 | S7 |
+| Counterbore | Head diameter + 1, head height + 0.5 | rule of thumb |
+| Hole spacing | Centre to edge 2× diameter, never under 1.5×. Centre to centre 4× in loaded joints | S8 |
+| CNC wall and tolerance | Wall at least 0.8 metal, 1.5 plastic. Expect about ±0.1 | S4 |
+| CNC pocket and hole | Pocket depth up to 4× width, inside corner radius at least 1/3 of depth. Hole depth 4× diameter preferred, 10× is typical | S4 |
+| FDM wall | 0.4 nozzle: 0.9 for two lines, 1.35 for three, 1.8 for four. Enclosures 2 or more | S9, S10 |
+| FDM moving gap | 0.3 or more. 0.5 around parts inside an enclosure | S9, S10 |
+| FDM hole correction | + 0.25 for clearance, − 0.25 for screws that bite plastic | S10 |
+| FDM overhang | Up to 45° without support. Bridges under 5 | S11 |
+| Wall round a printed screw hole | At least 1× screw diameter | S10 |
+| Snap-fit clearance | 0.5 FDM, 0.3 SLS and SLA | S13 |
+| Heat-set insert hole | Insert outside diameter − 0.3, and 1 deeper than the insert. Follow the insert's datasheet | S14 |
+| Moulded wall | Uniform. ABS 1.14 to 3.56, PC 1.02 to 3.81, PP 0.89 to 3.81 | S15 |
+| Moulded draft and ribs | Draft 2° for most faces, 0.5° at the very least. Ribs 0.5× wall thick, up to 3× wall high | S15 |
+| Outer edge break; hand-held corner | 0.5 to 1; radius 3 to 5 | rule of thumb |
+
+If a supplier, a datasheet or the user gives a different number, use theirs.
+
+## 8. Checking
+**Does it meet the need?** Go back to the interface list and check each line: hole size, spacing, head room, tool access, envelope, fit with the mating part.
+
+**Does the arithmetic match?** Work out the volume after each main feature and compare it with `G.quantity((await G.massProperties(part)).volume)`. A picture can't show a hole that stopped 1 mm short.
+
+**Does it survive change?** The flex test finds what `'defined'` can't:
+```js
+const volume = async (part) => G.quantity((await G.massProperties(part)).volume);
+const before = await volume('Part 1');
+let up, flexed, errors, back;
+try {
+  up = await G.setVariable({ name: 'width', value: 60 });            // was 40
+  if (up.ok) {                                                       // else read up.reason: nothing to measure
+    flexed = await volume('Part 1');
+    errors = G.features().filter((x) => x.error).map((x) => x.name);
+  }
+} finally {
+  back = await G.setVariable({ name: 'width', value: 40 });          // restore, even when a check fails
+}
+const after = await volume('Part 1');
+// up.ok and back.ok, errors empty, flexed equals your arithmetic for 60, after equals before
+```
+If `back.ok` is false, the model is still at the test size: set it back before you do anything else.
+
+Change each main variable up and down, for example by 10% and then 50%. Volume can't see everything: a block that has slipped off centre has the same volume. For a symmetric part, look at the Top view too and compare both edge distances.
+
+**Is the tree clean?** Names say what things are. No failed, duplicate or unused features. The count is near the plan.
+
+### Self-check list
+- [ ] I can say what the part does in one sentence, and I listed every assumed size.
+- [ ] The origin is at the symmetry centre or the locating face, and the base feature explains most of the shape.
+- [ ] Every sketch reads `'defined'`, and none uses Fix.
+- [ ] Centred things are centred by a constraint, not by half-size numbers.
+- [ ] Equal things share one dimension, and every dimension is a number that someone would put on a drawing.
+- [ ] Through holes use Through all, with a scope.
+- [ ] Edge distance, wall and clearance match the table for the process.
+- [ ] Fillets and chamfers are last, grouped by size, and no sketch depends on them.
+- [ ] Volumes match my arithmetic. The flex test passed, and the variables are restored.
+- [ ] A simple part is at or under 30 features, and each feature is named.
+
+## 9. Worked example 1: L-bracket with mounting holes
+**Request:** "A bracket to hold a small sensor to a wall. M5 screws." **Reasoning.** Two faces do the work: the back seats on the wall and the bottom carries the sensor. Two M5 screws each way stop it turning. The M5 clearance hole is 5.5 (S5) and the head is Ø8.5 (S7). Edge distance is at least 2 × 5 = 10, and spacing 4 × 5 = 20 (S8), so the width is 10 + 20 + 10 = 40. Each leg is 50 long, so a hole 36 from the corner has 14 to the free end and room for the head. Assume 6 mm aluminium and 50 N at the tip. The lever is 44, so stress is 6 × 50 × 44 / (40 × 36) = 9.2 MPa and the tip moves about 0.03 mm. That is a rough check, and plenty. In a printed plastic with E near 2 GPa (assumed), it moves about 1 mm.
+
+**Origin and base:** outer corner of the L at the origin, where both seating faces meet. One L on Front, extruded symmetric, so the Front plane is the symmetry plane. **Variables:** `thk` 6, `base_len` 50, `wall_len` 50, `width` 40, `hole_d` 5.5.
+
+**Base sketch:** six lines, so 12 freedoms.
+
+| Rule | Why | Removes |
+| --- | --- | --- |
+| Corner Coincident with Origin | Both seating faces are the datum | 2 |
+| Three Horizontal, three Vertical | Legs are square to each other | 6 |
+| Equal on the two end faces | One thickness for both legs | 1 |
+| Dimensions `base_len`, `wall_len`, `thk` | The sizes that a person would change | 3 |
+
+```js
+await G.newSketch('Front');                           // f and px as in section 5
+await G.draw('Line', [[0,0],[50,0],[50,6],[6,6],[6,50],[0,50],[0,0]].map(px));
+await G.constrain('Coincident', [px([0, 0]), 'Origin']);
+for (const p of [[15, 0], [35, 6], [2, 50]]) await G.constrain('Horizontal', [px(p)]);
+for (const p of [[50, 2], [6, 20], [0, 35]]) await G.constrain('Vertical', [px(p)]);
+await G.constrain('Equal', [px([50, 2]), px([2, 50])]);
+await G.dimension({ kind: 'horizontal', from: [0, 0], to: [50, 0], value: '#base_len' });
+await G.dimension({ kind: 'vertical', from: [0, 0], to: [0, 50], value: '#wall_len' });
+await G.dimension({ kind: 'vertical', from: [50, 0], to: [50, 6], value: '#thk' });
+await G.sketchFillet({ at: [[6, 6]], radius: 6 });    // the loaded root
+const base = await G.closeSketch();
+await G.extrude({ sketch: base.made[0], depth: '#width', symmetric: true, operation: 'New' });
+```
+The root radius is sketched for two reasons: it carries load, and later its 3D edge is hidden behind other edges in every view that `fillet` can use.
+
+**Holes:** each pair is one circle and its mirror, so the pair can't drift off centre.
+
+```js
+await G.newSketch('Top');
+await G.shapes([{ circle: { diameter: '#hole_d', center: [36, -10] } }, { mirror: { of: [0], about: 'v' } }]);
+const h1 = await G.closeSketch();
+await G.extrude({ sketch: h1.made[0], operation: 'Remove', end: 'Through all', scope: 'Part 1' });
+```
+Do the same on Right with `center: [-10, 36]` and `about: 'u'`. The 36 is measured from the seating corner on purpose: longer legs won't move the holes. Through all from the origin plane must cut only the intended leg, so check the volume. If the circle is refused as too small, draw Ø10 markers and use `hole()`, and note that its size won't follow `hole_d`.
+
+**Finish:** round the outer corners by 6 with two fillets, because each takes one view: view `'Right'` at `[[-20, 3], [20, 3]]` and view `'Top'` at `[[3, -20], [3, 20]]`. Another edge lies behind each of these. The nearest should be picked, but that isn't verified live, so check the volume.
+
+**Tree, 13 features:** 5 variables, base sketch, extrude, base-hole sketch, cut, wall-hole sketch, cut, 2 fillets.
+
+**Checks** (computed, not run live): body 22,869.03 mm³, holes remove 570.20, corners remove 185.42, final **22,113.41**. Set `thk` to 8 and expect **28,741.54**. Both thicknesses must change and the back must stay on the wall plane. Change `width` to 60: the holes stay 20 apart and centred.
+
+## 10. Worked example 2: printed enclosure with lid
+**Request:** "A box for a 60 × 40 × 20 electronics module, with a lid." **Reasoning.** Assume FDM. Wall 2 (S10). The module needs 0.5 around it (S10), so the inside is 41 wide. The lid needs four M3 screws. Bosses beside the module's ends keep the box narrow, and that makes the inside 78 long. Pilot hole 3 − 0.25 = 2.75 (S10), and at least 3 of plastic round it (S10), so the boss is Ø9. Lid holes: 3.4 + 0.25 = 3.65, so use 3.6. Base height is 2 floor + 20 module + 0.5 clearance + 2 lid lip + 0.5 spare = 25.
+
+**Origin and base:** centre of the footprint, bottom on Top. Extrude solid, shell from the top. **Variables:** `inner_l` 78, `inner_w` 41, `wall` 2, `base_h` 25, `outer_l` `'#inner_l + 2 * #wall'`, `outer_w` `'#inner_w + 2 * #wall'`, `boss_dx` `'#inner_l - 8'`, `boss_dy` `'#inner_w - 8'`, `lip_l` `'#boss_dx - 10'`, `lip_w` `'#inner_w - 0.6'`. So the outside is 82 × 45, and the bosses are 70 × 33 apart. Each boss overlaps the walls by 0.5 instead of just touching them, and clears the module by 0.5.
+
+**Outline sketch:** `rectangle({ width: '#outer_l', height: '#outer_w', center: [0, 0] })`, then `sketchFillet` with radius 5 on the four corners. Four freedoms: two go to symmetry, two to sizes. The radius is in the sketch because the shell must follow it, which gives an inside radius of 3 and an even wall.
+
+**Extrude and shell:**
+
+```js
+await G.extrude({ sketch: 'Base outline', depth: '#base_h', operation: 'New' });   // renamed from 'Sketch 1'
+G.viewFor('Top');
+await G.shell({ faceAt: [0, 0], thickness: '#wall' });  // a screen point on the top face, px from the centre
+```
+**Boss sketch on Top:** four circles have 12 freedoms.
+
+| Rule | Why | Removes |
+| --- | --- | --- |
+| Equal, three times | One boss size | 3 |
+| Symmetric, three times (left-right pair, then each front-back pair) | Bosses stay centred | 6 |
+| One Ø9 | Boss size | 1 |
+| Spacing `'#boss_dx'` and `'#boss_dy'` | This is what the lid must match | 2 |
+
+Draw each circle with the older form, `circle({ at: px([-35, -16.5]), radiusPx: 4.5 * f.pxPerMm })`, which leaves the size free. Then `constrain('Equal', …)` on the edges, `constrain('Symmetric', …)` on the centres, and three dimensions. Extrude with `operation: 'Add'`, depth `'#base_h'`, scope the base. The quick way is two circles and `{ mirror: { of: [0, 1], about: 'u' } }`, but their positions are then numbers that won't follow `inner_l`.
+
+**Rim plane:** `offsetPlane({ name: 'Rim', from: 'Top', offset: '#base_h' })`, then `newSketch('Rim')`. The code accepts a variable here, but that hasn't been run live, so check that the returned `at` is 25.
+
+**Pilot holes and lid:**
+
+- Marker sketch on Rim with the same rules as the bosses, then `hole({ diameter: 2.75, end: 'Blind', depth: 12, … })`. If the volume doesn't drop, the hole went upward: use `opposite: true`.
+- Lid outline on Rim, same recipe as the base. Extrude 2.5, `operation: 'New'`.
+- Lip: `rectangle({ width: '#lip_l', height: '#lip_w', center: [0, 0] })`, 60 × 40.4. That is 0.3 a side (S9) and passes between the bosses. Extrude 2 with `flip: true`, `operation: 'Add'`, and scope the lid only.
+- Lid holes: marker sketch, `hole` Ø3.6 Through all, scope the lid.
+- Chamfer the bottom outside edge by 0.6 for the print bed (view `'Front'` at `[[20, 0]]`), and the lid's top edge.
+
+**Tree, 26 features:** 10 variables, base sketch, extrude, shell, boss sketch, bosses, plane, pilot sketch, pilots, lid sketch, lid, lip sketch, lip, lid-hole sketch, lid holes, 2 chamfers. That is two parts, still under 30.
+
+**Checks** (computed, before chamfers): block 91,713.50, after shell 18,337.19, with bosses 23,891.83, pilots remove 285.10. Lid with lip and holes 13,917.56. Set `inner_l` to 88 and expect base with bosses 25,711.83 and lid 15,850.56. The bosses must stay in the corners and the lip must stay centred. The holes should follow, because they sit on the marker sketches. No ports, vents or module mounts are modelled: ask where they go.
+
+## 11. Worked example 3: turned flanged bushing
+**Request:** "A bushing for a 12 mm shaft that bolts to a plate." **Reasoning.** It is round, so revolve one half section. The bore is nominally 12. A running fit needs a tolerance, so ask for the shaft's size and fit, and report 12.00 as nominal. Hub Ø30 gives a 9 mm wall. Four M5 screws on a Ø44 circle: the hole radius is 22, so an Ø8.5 head starts at 17.75 and clears the hub at 15. Flange Ø64 leaves 10 to the edge, which is 2 × 5 (S8). Flange 8 thick, total height 30.
+
+**Origin and base:** axis on Z, seating face of the flange on Top. Half section on Front. **Variables:** `bore_d` 12, `hub_d` 30, `flange_d` 64, `flange_t` 8, `total_h` 30, `pcd` 44, `hole_d` 5.5.
+
+**Section sketch:** points `[6,0] [32,0] [32,8] [15,8] [15,30] [6,30]` and an axis line `[0,0]` to `[0,30]`: 16 freedoms.
+
+| Rule | Why | Removes |
+| --- | --- | --- |
+| Three Horizontal, three Vertical | Faces square to the axis | 6 |
+| Bottom edge Coincident with Top | This is the seating face | 1 |
+| Axis start Coincident with Origin, axis Vertical | The axis is the main datum | 3 |
+| Axis top Horizontal with `[6,30]` | The line's length means nothing, so no dimension | 1 |
+| Three radii, flange thickness, height | The real sizes | 5 |
+
+Type radii as diameters, because shafts and bores are bought and measured by diameter:
+```js
+await G.dimension({ kind: 'horizontal', from: [0, 0], to: [6, 0], value: '#bore_d / 2' });
+await G.dimension({ kind: 'horizontal', from: [0, 0], to: [32, 0], value: '#flange_d / 2' });
+await G.dimension({ kind: 'horizontal', from: [0, 30], to: [15, 30], value: '#hub_d / 2' });
+await G.dimension({ kind: 'vertical', from: [32, 0], to: [32, 8], value: '#flange_t' });
+await G.dimension({ kind: 'vertical', from: [0, 0], to: [6, 30], value: '#total_h' });
+await G.sketchFillet({ at: [[15, 8]], radius: 2 });     // the loaded inner corner
+const s = await G.closeSketch();
+await G.revolve({ sketch: s.made[0], axisAt: px([0, 20]), operation: 'New' });
+```
+**Bolt holes:** one hole, then a pattern. On Top, draw a circle at `[22, 0]` with its centre Coincident with `'Front'`, diameter `'#hole_d'`, and a horizontal dimension of `'#pcd / 2'` from the Origin. Remove, Through all, then rename the cut "Bolt hole" and pattern it:
+```js
+await G.circularPattern({ of: 'Bolt hole', type: 'feature', count: 4,
+  axis: { view: 'Top', at: [22.627, -22.627] } });      // a point on the flange's rim, clear of the holes
+```
+**Finish:** one 1 mm chamfer on three edges from Top: hub `[10.607, -10.607]`, bore `[4.243, -4.243]`, flange `[22.627, -22.627]`. All are at 45°, clear of the planes and the holes.
+
+**Tree, 13 features:** 7 variables, section sketch, revolve, hole sketch, cut, pattern, chamfer.
+
+**Checks** (computed): revolve 37,977.20, holes remove 760.27, chamfers remove 165.46, final **37,051.48**. Set `flange_d` to 70 and expect **42,093.74**. The bolt circle must stay at 44, because it matches the plate and not the flange.
+
+## 12. Common mistakes
+| Mistake | What goes wrong | Do this |
+| --- | --- | --- |
+| Dimensioning everything until it turns black | One change breaks symmetry and matching sizes, and centred shapes slide | Constraints first, then few dimensions |
+| Starting to draw at once | Wrong base feature, long tree | Write the plan and the count first |
+| Building from joined boxes, or one sketch and cut for every hole | Tree of 100 or more, with seams | One profile and one extrude. One sketch per hole depth, or a pattern |
+| Same number treated as the same purpose | Changing the screw hole also changes a vent. Ghost Draft adds Equal to circles of equal diameter in one `shapes` call | Separate sketches, or separate variables |
+| Fillets early or in the base sketch | Later features lose their edges | Fillets last |
+| Using Fix, or accepting an underdefined sketch | Hidden freedom, surprises later | Find the free point |
+| Trusting a screenshot or one `ok` | Holes that miss or stop short | Check the volume after each main feature |
+| Retrying a failed step again and again | Leftover features and wrong references | Read the reason, check the tree, change the plan |
+
+## Sources for the numbers
+The clearance holes come from an Indian standard that is identical to ISO 273:1979.
+
+- **Modelling method:** S1 [Onshape, Mastering 3D Modeling](https://www.onshape.com/cdn-files/5ebb93c661cf3bc483239fe9f3208eeb771ba130.pdf); S2 [MIT 2.972, solid modelling](https://web.mit.edu/2.972/www/solid_modeling.html); S3 [Resilient Modeling review](https://blogs.sw.siemens.com/solidedge/review-of-resilient-modeling/).
+- **Machining, holes and loads:** S4 [Hubs, CNC design](https://www.hubs.com/knowledge-base/how-design-parts-cnc-machining/); S5 [ISO 273 values, from the identical IS 1821](https://law.resource.org/pub/in/bis/S01/is.1821.1987.pdf); S6 [Tap drill sizes](https://en.wikipedia.org/wiki/List_of_drill_and_tap_sizes); S7 [MISUMI, socket head sizes](https://us.misumi-ec.com/blog/metric-socket-head-cap-screws-dimensions/); S8 [NASA Fastener Design Manual](https://ntrs.nasa.gov/api/citations/19900009424/downloads/19900009424.pdf); S12 [Cantilever formulas](https://www.engineeringtoolbox.com/cantilever-beams-d_1848.html).
+- **Printing:** S9 [Prusa, modelling for printing](https://help.prusa3d.com/article/modeling-with-3d-printing-in-mind_164135); S10 [Hubs, printed enclosures](https://www.hubs.com/knowledge-base/enclosure-design-3d-printing-step-step-guide/); S11 [Hubs, FDM design](https://www.hubs.com/knowledge-base/how-design-parts-fdm-3d-printing/); S13 [Hubs, snap-fits](https://www.hubs.com/knowledge-base/how-design-snap-fit-joints-3d-printing/); S14 [UW-Madison, heat-set inserts](https://medesignlab.me.wisc.edu/?p=162), [CNC Kitchen](https://www.cnckitchen.com/blog/tipps-amp-tricks-fr-gewindeeinstze-im-3d-druck-3awey).
+- **Moulding:** S15 [Protolabs, moulding](https://www.protolabs.com/services/injection-molding/plastic-injection-molding/design-guidelines/), [Hubs, moulding](https://www.hubs.com/guides/injection-molding/).

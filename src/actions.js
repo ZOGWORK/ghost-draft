@@ -1071,6 +1071,12 @@ function createActions(doc, win, SEL, reader) {
   // The default plane through the Origin across one of the sketch's axes: u = 0 or v = 0.
   const zeroPlane = (frame, which) => SEL.planes[[2, 1, 0][frame.axes[which]]];
 
+  /** Hold two points (px) in mirror image about the plane u = 0 (which 0) or v = 0 (which 1). */
+  async function centreAbout(frame, points, which) {
+    const about = zeroPlane(frame, which);
+    return Object.assign(await constrain('Symmetric', [...points, about]), { about });
+  }
+
   /**
    * Where a model point shows on screen in a named view: the view is measured in a throwaway sketch on
    * its default plane (cancelled, so nothing is left behind) and keeps that camera afterwards. `at` is
@@ -1385,8 +1391,11 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * A rectangle centred at center: [u, v] mm in the sketch plane's axes, fully defined by its width and
-   * height plus one horizontal and one vertical dimension from the Origin. It is drawn where it belongs
-   * at the measured view scale, so typing the sizes barely moves it, and its corner is read back.
+   * height and by its place. Centred on an axis (u or v is 0) it is held there by Symmetric about that
+   * plane, as a person would do it: with a distance to one edge instead, a later change of width moves only
+   * the other edge and the shape is no longer centred, though the sketch still reads defined. Off an axis,
+   * its nearer edge is dimensioned from the plane. It is drawn where it belongs at the measured view scale,
+   * so typing the sizes barely moves it, and two opposite corners are read back.
    */
   async function placedRectangle({ width, height, center, typed = {} }, measured) {
     if (!finiteMm(width, height, ...[].concat(center)) || center.length !== 2 || !(width > 0 && height > 0)) {
@@ -1413,8 +1422,10 @@ function createActions(doc, win, SEL, reader) {
     const below = Math.max(a[1], b[1], frame.origin[1]) + 45;
     const right = Math.max(a[0], b[0], frame.origin[0]) + 45;
     const placed = [
-      await placeFrom(frame, across, [(frame.origin[0] + across[0]) / 2, below], eu, 0, landedAt(frame, lo, 0)),
-      await placeFrom(frame, upDown, [right, (frame.origin[1] + upDown[1]) / 2], ev, 1, landedAt(frame, lo, 1)),
+      cu === 0 ? await centreAbout(frame, [a, toPx(frame, [hi[0], lo[1]])], 0)
+        : await placeFrom(frame, across, [(frame.origin[0] + across[0]) / 2, below], eu, 0, landedAt(frame, lo, 0)),
+      cv === 0 ? await centreAbout(frame, [a, toPx(frame, [lo[0], hi[1]])], 1)
+        : await placeFrom(frame, upDown, [right, (frame.origin[1] + upDown[1]) / 2], ev, 1, landedAt(frame, lo, 1)),
     ];
     const corner = await checkPoint(frame, lo);
     // The opposite corner too: a width or height whose typed value did not land leaves the first

@@ -8,6 +8,14 @@ description: Model parts in Onshape through the user's signed-in browser tab, wi
 Ghost Draft drives Onshape's own page: it presses the toolbar, the feature list and the viewport, types
 values into Onshape's fields, and reads the feature list back. It makes no network requests.
 
+## Design it before you draw it
+
+If you have to decide any part of the shape yourself, read [designing-parts.md](designing-parts.md) first.
+It covers planning a part, choosing the base feature, constraining a sketch the way a person does, default
+sizes and clearances, and checking the result, with three worked examples. In short: plan the part and its
+feature list, draw the shape, constrain it, then type only the sizes a person would want to change. This
+file says what each action does.
+
 ## Rules
 
 1. **No API.** Never call the Onshape REST API or Onshape's internal `/api/...` endpoints, not even with
@@ -38,7 +46,7 @@ For blocks, cylinders and tubes, see [checked plans](../docs/plans.md). Preview 
 const G = window.GhostDraft;
 const before = G.parts();
 
-// 1. Plate 30 x 20 centred on the Origin, placed by dimensions, so the sketch is fully defined
+// 1. Plate 30 x 20 held centred on the Origin by symmetry: two dimensions, and the sketch is fully defined
 await G.newSketch('Top');
 const r = await G.rectangle({ width: 30, height: 20, center: [0, 0] });
 // r.ok, r.state === 'defined', r.corner.read === [-15, -10] (read back from Onshape)
@@ -322,8 +330,9 @@ const body = await G.profile({ points: [
 
 `center: [u, v]` is in mm along the sketch plane's world axes: Top (X, Y), Front (X, Z), Right (Y, Z).
 Ghost Draft first measures the view (`sketchFrame`), then draws the shape where it belongs. Typing
-the sizes therefore barely moves it. It places the shape with a dimension from each default plane,
-or a Coincident constraint when the offset is 0. Each placement is read back from Onshape before
+the sizes therefore barely moves it. A rectangle centred on an axis (u or v is 0) is held by Symmetric
+about that plane, so it stays centred when its size changes. Otherwise the shape is placed with a dimension
+from each default plane, or a Coincident constraint when the offset is 0. Each placement is read back from Onshape before
 the next one starts. Draw away from existing part edges: a corner that lands on a part's vertex can
 snap to it. Verified live on Top, Front and Right (docs/verification.md, 0.18.0).
 
@@ -343,7 +352,7 @@ part count changed the way the operation should.
 | `offsetPlane({ name, from, offset, flip })` | A named plane `offset` mm from a default plane along its normal (Top +Z, Front −Y, Right +X); `flip: true` goes the other way. Read back from a throwaway sketch: `at` is its world coordinate, and ok needs it to match. |
 | `sketchOnFace({ view, at })` | A sketch on the part face seen at `[u, v]` mm from the named view `'Top'`, `'Front'` or `'Right'`, the way a user presses a face. The view is calibrated in a cancelled sketch first; a press that does not land on a face, or a face not parallel to the view, is refused. Returns `offset`: the face's height along the view's normal. Place shapes on it with `center: [u, v]` as on the default plane. |
 | `cancelSketch(count)` | Cancel a throwaway sketch and wait until the feature count is back to `count`. |
-| `rectangle({ width, height, center: [u, v] })` | Rectangle centred at `[u, v]` mm, fully defined by its sizes and two dimensions from the default planes. Its corner is read back from Onshape. |
+| `rectangle({ width, height, center: [u, v] })` | Rectangle centred at `[u, v]` mm, fully defined by its two sizes and its place: Symmetric about a plane it is centred on (it stays centred at any size), else a dimension from the plane to the nearer edge. Two opposite corners are read back from Onshape. |
 | `circle({ diameter, center: [u, v] })` | Circle centred at `[u, v]` mm, placed and checked the same way. |
 | `rectangle({ width, height, at, size, anchor })` | Older form: corner rectangle at screen px. `anchor: 'origin'` pins the bottom-left corner to the Origin. |
 | `circle({ diameter, at, radiusPx, anchor })` | Older form: centre-point circle at screen px; leave `diameter` out to size it with a constraint. |
@@ -471,9 +480,11 @@ Ghost Draft. These checks do not cover sketch canvas dimension boxes. Unverified
 Onshape marks an underdefined sketch with an overlay on its row; Ghost Draft reads it as
 `state: 'underdefined'`. To finish fully defined:
 
-- give every size a typed dimension;
 - tie the geometry to the Origin (`anchor: 'origin'`, or `constrain('Coincident', [[x, y], 'Origin'])`);
-- add the constraints the design needs (`constrain('Horizontal', [[x, y]])`, `constrain('Equal', [a, b])`, …);
+- say how the shape behaves with constraints: `constrain('Horizontal', [[x, y]])`, `constrain('Equal', [a, b])`,
+  `constrain('Symmetric', [a, b, 'Right'])` to centre two points about a plane, …;
+- then type only the sizes that are left, the ones a person would put on a drawing (see
+  [designing-parts.md](designing-parts.md), section 4);
 - check `await G.sketchState()` is `'defined'` before `closeSketch()`.
 
 ## Known limits (see docs/verification.md)
