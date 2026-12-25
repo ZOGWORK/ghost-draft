@@ -109,7 +109,7 @@ A drawn rectangle has 4 left: width, height and two for position. A person spend
 | Hole in the middle of a side | Midpoint, or Horizontal/Vertical to a centre point | Half the length typed |
 | Row of equal holes | `pattern` in `shapes` (one spacing, one count) | A dimension for every gap |
 | Bolt circle | Construction pitch circle with a Ø, one hole, `circularPattern` | X and Y of every hole |
-| Four corner holes | One Ø, Equal, Symmetric, two spacings | Eight position dimensions |
+| Four corner holes | `cornerCircles` in `shapes`: one Ø, Equal, and two spacings on a construction rectangle | Eight position dimensions |
 | Hole that must clear an edge | Dimension from that edge | From an unrelated plane |
 | Hole that must match another part | Spacing between the holes, matching that part | From the part's edge |
 | Overall length, width, thickness | Dimension, usually a variable | Fix |
@@ -143,6 +143,7 @@ Best first: the feature that does the work (hole to hole, or hole to the face th
 | `profile({points})` | Outlines whose corner is at the origin | Uses distances from the planes, no variables, no Equal |
 | `cornerRadius` on a rectangle | Rounded plates: width, height and one radius for all four corners, each a number or a variable | Corners that a person would round last, as edges, belong in a `fillet`. |
 | `mirror`, `pattern` in `shapes` | Matching holes. A mirrored circle is Equal to its original and Symmetric about the plane | Can't take a mirror, a pattern or construction shapes. Other shapes are mirrored about a helper line that adds two dimensions |
+| `cornerCircles` in `shapes` | Four matching holes or bosses at the corners of a rectangle: two spacings and one Ø, centred with the rectangle | `width` and `height` are the spacings between centres, not the plate. Can't be mirrored or patterned |
 | `slot`, `polygon` | Slots and hexagons. A slot whose ends mirror each other about a plane is held centred on it. `width` and `diameter` take a number, a variable or an expression, and so do a polygon's `center` and a slot's `from` and `to` | Elsewhere they are placed by plane distances |
 
 If plane distances are the sizes you want, or nothing will ever change, use the quick action. Otherwise draw the shape and constrain it yourself with the recipe below.
@@ -312,17 +313,13 @@ await G.extrude({ sketch: 'Base outline', depth: '#base_h', operation: 'New' });
 G.viewFor('Top');
 await G.shell({ faceAt: [0, 0], thickness: '#wall' });  // a screen point on the top face, px from the centre
 ```
-**Boss sketch on Top:** draw the two bosses on the left, tied to the spacing, and mirror them to the right.
+**Boss sketch on Top:** four circles on the corners of a construction rectangle that has the two spacings.
 
 ```js
 await G.newSketch('Top');
-await G.shapes([
-  { circle: { diameter: 9, center: ['-#boss_dx / 2', '-#boss_dy / 2'] } },
-  { circle: { diameter: 9, center: ['-#boss_dx / 2', '#boss_dy / 2'] } },   // Equal to the first
-  { mirror: { of: [0, 1], about: 'u' } },                                    // Equal, and Symmetric about the middle
-]);
+await G.shapes([{ cornerCircles: { width: '#boss_dx', height: '#boss_dy', diameter: 9, center: [0, 0] } }]);
 ```
-One Ø9 sizes all four, and the positions follow `inner_l` and `inner_w`, so the bosses stay in the corners when the box grows. Extrude with `operation: 'Add'`, depth `'#base_h'`, scope the base.
+One Ø9 sizes all four, and the spacings follow `inner_l` and `inner_w`, so the bosses stay in the corners when the box grows. Extrude with `operation: 'Add'`, depth `'#base_h'`, scope the base.
 
 **Rim plane:** `offsetPlane({ name: 'Rim', from: 'Top', offset: '#base_h' })`, then `newSketch('Rim')`. The code accepts a variable here, but that hasn't been run live, so check that the returned `at` is 25.
 

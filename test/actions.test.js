@@ -1590,6 +1590,60 @@ describe('zoomTo (0.45.0)', () => {
   });
 });
 
+describe('corner circles (0.54.0)', () => {
+  const item = (o) => [{ cornerCircles: { width: 38, height: 24, diameter: 5.5, center: [0, 0], ...o } }];
+
+  it('refuses sizes that cannot be four circles on a rectangle', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+    for (const o of [{ width: 5.5 }, { height: 5 }, { diameter: 0 }, { diameter: undefined }, { center: undefined }, { center: [0] }]) {
+      expect((await gd.shapes(item(o))).reason).toMatch(/Shape 0: cornerCircles needs/);
+    }
+    expect((await gd.shapes(item({ diameter: '#nope' }))).reason).toMatch(/Shape 0: diameter: .*#nope/);
+    await expect(gd.shapes(item())).rejects.toThrow(/No 3D viewport/);
+  });
+
+  it('counts as drawn geometry, and is not mirrored or patterned itself', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+    const mirror = { mirror: { of: [0], about: 'u' } };
+    expect((await gd.shapes([...item({ center: [40, 0] }), mirror])).reason).toMatch(/Shape 1: mirror of construction shapes is not supported/);
+    // The copy of the circle at [-19, 12] lands on the corner circle at [19, 12].
+    const on = [...item(), { circle: { diameter: 3, center: [-19, 12] } }, { mirror: { of: [1], about: 'u' } }];
+    expect((await gd.shapes(on)).reason).toMatch(/Shape 2: the copy of shape 1 would land on geometry already drawn/);
+  });
+
+  it('presses each circle clear of the rectangle, and the first one clear of its own label', () => {
+    const { gd } = setup();
+    const px = [[130, -82], [130, 82], [-130, 82], [-130, -82]];
+    const rims = gd.cornerRims(px, 20);
+    rims.forEach((p, i) => expect(Math.hypot(p[0] - px[i][0], p[1] - px[i][1])).toBeCloseTo(20, 9));
+    // Below its corner and out to the right: the label is up and to the right.
+    expect(rims[0][0]).toBeGreaterThan(130);
+    expect(rims[0][1]).toBeGreaterThan(-82);
+    for (const i of [1, 2, 3]) expect(Math.abs(rims[i][0]) > 130 && Math.abs(rims[i][1]) > 82).toBe(true);
+  });
+
+  it('draws as construction with the toggle on, and always turns it off', async () => {
+    const { gd } = setup();
+    const io = (over = {}) => {
+      const s = { on: false, toggles: 0 };
+      return Object.assign(s, {
+        io: { clear: () => true, release: async () => true, on: () => s.on, toggle: async () => { s.toggles += 1; s.on = !s.on; }, settle: async (f) => f(), ...over },
+      });
+    };
+    const fine = io();
+    expect(await gd.asConstruction(fine.io, async () => fine.on)).toEqual({ result: true });
+    expect(fine.on).toBe(false);
+    const thrown = io();
+    await expect(gd.asConstruction(thrown.io, async () => { throw new Error('stop'); })).rejects.toThrow('stop');
+    expect(thrown.on).toBe(false);
+    // Something stays selected: the toggle would switch that, so it is not pressed and nothing is drawn.
+    const busy = io({ clear: () => false, release: async () => false });
+    let drew = false;
+    expect((await gd.asConstruction(busy.io, async () => { drew = true; })).problem).toMatch(/did not turn on/);
+    expect([drew, busy.toggles]).toEqual([false, 0]);
+  });
+});
+
 describe('small rounded corners (0.53.0)', () => {
   it('bends a line so little that the fillet fits its legs', () => {
     const { gd } = setup();
