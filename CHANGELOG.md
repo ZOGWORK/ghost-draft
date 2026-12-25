@@ -2,6 +2,25 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.48.0
+
+- Rounded rectangles are made the way a person makes them: a rectangle, held centred where it is centred, and
+  one Sketch fillet on its four corners. That leaves three dimensions, width, height and one radius, instead of a
+  distance for every end of every line and arc, and each of the three can be a variable. `rectangle` takes
+  `cornerRadius` too.
+- `sketchFillet` rounds all its corners in one go, with one radius for the group (Onshape ties the others to the
+  first by Equal), and `radius` can be a variable. It checks that no straight edge still reaches a corner.
+- A `slot` whose ends mirror each other about a plane is held Symmetric about it, so it stays centred when it is
+  resized. `width` can be a variable. Zoomed in, the view goes out for the width label, which was off the screen.
+- A `polygon`'s size is its circle's diameter (across flats) where that can be picked, not half of it, and
+  `diameter` can be a variable.
+- The view cube's corner of the canvas counts as off screen. A press there turns the view: a shape that reached
+  it after `zoomTo` lost the zoom and was not drawn. `zoomTo` keeps clear of it.
+- With parts in view, a slot no longer takes the area of a part under it for its own, and a corner of a part no
+  longer passes for a calibration line that was not undone.
+- `cancelSketch` returns false when the sketch is still in the tree. `showAgain` works after Ghost Draft has been
+  injected again.
+
 ## 0.47.0
 
 - `showOnly('Part 5')` hides the other parts that show, so an edge or face can be picked in a crowded tab, and

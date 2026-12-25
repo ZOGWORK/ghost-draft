@@ -141,9 +141,9 @@ Best first: the feature that does the work (hole to hole, or hole to the face th
 | `rectangle({width, height, center})` | Centred shapes: with `u` or `v` at 0 it is held by Symmetric about that plane and stays centred at any size | Off an axis, its nearer edge is placed by a plane distance. `width` and `height` take a number or one variable name |
 | `circle({diameter, center: [0, 0]})` | Bores and discs on the origin | Away from the origin it is placed by two plane distances |
 | `profile({points})` | Outlines whose corner is at the origin | Uses distances from the planes, no variables, no Equal |
-| `cornerRadius` on a rectangle | Quick fixed plates | Many distances, no width or radius dimension, no variable |
+| `cornerRadius` on a rectangle | Rounded plates: width, height and one radius for all four corners, each a number or a variable | Corners that a person would round last, as edges, belong in a `fillet` |
 | `mirror`, `pattern` in `shapes` | Matching holes. A mirrored circle is Equal to its original and Symmetric about the plane | Can't take a mirror, a pattern or construction shapes. Other shapes are mirrored about a helper line that adds two dimensions |
-| `slot`, `polygon` | Slots and hexagons | Placed by plane distances, width is a number only |
+| `slot`, `polygon` | Slots and hexagons. A slot whose ends mirror each other about a plane is held centred on it. `width` and `diameter` take a number or one variable name | Elsewhere they are placed by plane distances |
 
 If plane distances are the sizes you want, or nothing will ever change, use the quick action. Otherwise draw the shape and constrain it yourself with the recipe below.
 
@@ -296,7 +296,7 @@ Do the same on Right with `center: [-10, 36]` and `about: 'u'`. The 36 is measur
 
 **Origin and base:** centre of the footprint, bottom on Top. Extrude solid, shell from the top. **Variables:** `inner_l` 78, `inner_w` 41, `wall` 2, `base_h` 25, `outer_l` `'#inner_l + 2 * #wall'`, `outer_w` `'#inner_w + 2 * #wall'`, `boss_dx` `'#inner_l - 8'`, `boss_dy` `'#inner_w - 8'`, `lip_l` `'#boss_dx - 10'`, `lip_w` `'#inner_w - 0.6'`. So the outside is 82 × 45, and the bosses are 70 × 33 apart. Each boss overlaps the walls by 0.5 instead of just touching them, and clears the module by 0.5.
 
-**Outline sketch:** `rectangle({ width: '#outer_l', height: '#outer_w', center: [0, 0] })`, then `sketchFillet` with radius 5 on the four corners. Four freedoms: two go to symmetry, two to sizes. The radius is in the sketch because the shell must follow it, which gives an inside radius of 3 and an even wall.
+**Outline sketch:** `rectangle({ width: '#outer_l', height: '#outer_w', center: [0, 0], cornerRadius: 5 })`. Four freedoms: two go to symmetry, two to sizes. The radius is in the sketch because the shell must follow it, which gives an inside radius of 3 and an even wall.
 
 **Extrude and shell:**
 

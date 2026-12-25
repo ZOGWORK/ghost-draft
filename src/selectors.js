@@ -123,6 +123,8 @@ var GD_SELECTORS = {
   lengthReadout: /^Length:\s*(-?[\d.]+)\s*mm/,
   // A press inside a closed sketch region reads its area ("Area:538.859mm2", read live 2026-12-24)
   regionReadout: /^Area:/,
+  // The width in mm Onshape gives a slot before its own is typed, whatever the pointer does (read live, 5 times)
+  slotWidth: 20,
   // Sketch Offset's preview, read live 2026-12-24: drawn 5 mm out on the pointer's side, its distance label
   // half way out and a flip arrow beyond it; a press on the preview curve opens the distance box.
   offsetPreview: { distance: 5 },

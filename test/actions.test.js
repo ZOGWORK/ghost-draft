@@ -1169,8 +1169,9 @@ describe('sizes from variables (0.36.0)', () => {
     expect((await gd.circle({ diameter: '#gd_n', center: [0, 0] })).reason).toMatch(/No length variable #gd_n/);
     const r = await gd.shapes([{ circle: { diameter: 5, center: [0, 0] } }, { rectangle: { width: '#gd_x', height: 4, center: [9, 9] } }]);
     expect(r.reason).toMatch(/^Shape 1: No length variable #gd_x/);
-    const round = await gd.shapes([{ rectangle: { width: '#gd_w', height: 8, center: [0, 0], cornerRadius: 1 } }]);
-    expect(round.reason).toMatch(/not supported with cornerRadius/);
+    // Variables with rounded corners are taken since 0.48.0: only the missing canvas of this page stops it.
+    await expect(gd.shapes([{ rectangle: { width: '#gd_w', height: 8, center: [0, 0], cornerRadius: 1 } }])).rejects.toThrow(/No 3D viewport/);
+    expect((await gd.shapes([{ rectangle: { width: 9, height: 8, center: [0, 0], cornerRadius: '#nope' } }])).reason).toMatch(/No length variable #nope/);
   });
 
   it('recognises a plain variable reference only', () => {
@@ -1427,6 +1428,12 @@ describe('zoomTo (0.45.0)', () => {
       expect(Math.max(-y0, y1)).toBeLessThan(399 / 2);
       expect((x1 - x0) / (y1 - y0)).toBeCloseTo(797 / 399, 6);
     }
+    // A wide box would reach the view cube in the upper right corner: a press there turns the view.
+    const [[x0], [x1]] = gd.zoomWindow(frame, [-40, -15], [40, 15]).corners;
+    const k = 797 / (x1 - x0);
+    expect(k).toBeGreaterThan(2);
+    const right = (30 + 40 * 2.38 - (x0 + x1) / 2) * k;
+    expect(right).toBeLessThan(797 / 2 - 165);
     expect(gd.zoomWindow(frame, [-150, -70], [150, 80])).toEqual({});
     expect(gd.zoomWindow({ ...frame, size: [300, 180] }, [0, 0], [5, 5]).problem).toMatch(/too small to work in/);
   });
@@ -1454,7 +1461,7 @@ describe('polygon (0.41.0)', () => {
     expect((await open.polygon({ center: [0, 0], sides: 6.5, diameter: 10 })).reason).toMatch(/sides must be/);
     expect((await open.polygon({ center: [0, 0], sides: 100, diameter: 10 })).reason).toMatch(/sides must be/);
     expect((await open.polygon({ center: [0, 0], sides: 6, diameter: 0 })).reason).toMatch(/diameter must be a positive/);
-    expect((await open.polygon({ center: [0, 0], sides: 6, diameter: '#d' })).reason).toMatch(/diameter must be a positive/);
+    expect((await open.polygon({ center: [0, 0], sides: 6, diameter: '#d' })).reason).toMatch(/No length variable #d/);
   });
 });
 
@@ -1467,7 +1474,7 @@ describe('slot (0.40.0)', () => {
     expect((await open.slot({ from: [0], to: [20, 0], width: 8 })).reason).toMatch(/from and to need/);
     expect((await open.slot({ from: [5, 5], to: [5, 5], width: 8 })).reason).toMatch(/must differ/);
     expect((await open.slot({ from: [0, 0], to: [20, 0], width: 0 })).reason).toMatch(/width must be a positive/);
-    expect((await open.slot({ from: [0, 0], to: [20, 0], width: '#w' })).reason).toMatch(/width must be a positive/);
+    expect((await open.slot({ from: [0, 0], to: [20, 0], width: '#w' })).reason).toMatch(/No length variable #w/);
   });
 
   it('tries each of a list of angles for a radius, in order', () => {
