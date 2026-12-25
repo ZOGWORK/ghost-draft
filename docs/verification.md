@@ -16,6 +16,25 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Rectangles centred by symmetry (0.44.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane.
+
+- By hand first: a rectangle drawn from [−32, −17] to [28, 23], then Symmetric on its bottom corners and
+  `Right`, and on its left corners and `Front`. It moved to be centred on the Origin.
+- `#gd_w = 60 mm`; `rectangle({ width: '#gd_w', height: 40, center: [0, 0] })` (`Sketch 49`): `ok: true`,
+  `defined`, two dimensions and two Symmetric constraints, corners read [−30, −20] and [30, 20]. Extruded
+  3 mm: Part 50 7200 mm³.
+- `setVariable({ name: 'gd_w', value: 80 })`: Part 50 9600 mm³. In the reopened sketch one corner read
+  [−40, −20] and the opposite corner 89.443 mm from it (√(80² + 40²)), so [40, 20]: still centred.
+- `shapes([{ rectangle: { width: 50, height: 30, center: [0, 20] } }, { circle: { diameter: 16, center: [0, 20] } }])`:
+  `ok: true`, `defined` (symmetric across, dimensioned up). Cancelled.
+- Off both axes as before: `rectangle({ width: 40, height: 30, center: [35, −20] })` placed by 15 and 5 mm,
+  corners read [15, −35] and [55, −5]. Cancelled.
+
+`skill/designing-parts.md`: its three worked examples are computed, not run live; the guide says so.
+Feature tree after: `… Thicken 7, #gd_w = 80 mm, Sketch 49, Extrude 51`; parts `Part 1 … Part 50`. Nothing was deleted.
+
 ## Loft, sweep and thicken with Add, Remove, Intersect (0.43.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505). Each row works

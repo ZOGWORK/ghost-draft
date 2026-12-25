@@ -24,6 +24,15 @@ it('the bundle loads in a page, exposes window.GhostDraft and makes no network c
   }
 });
 
+it.each(['SKILL.md', 'designing-parts.md'])('every action skill/%s calls exists in the bundle', (file) => {
+  const guide = readFileSync('skill/' + file, 'utf8');
+  const dom = new JSDOM(readFileSync('test/fixtures/part-studio.html', 'utf8'), { runScripts: 'outside-only' });
+  dom.window.eval(code);
+  const called = [...new Set([...guide.matchAll(/\b(?:G|GhostDraft)\.([a-zA-Z]+)\(/g)].map((m) => m[1]))];
+  expect(called.length).toBeGreaterThan(10);
+  expect(called.filter((name) => typeof dom.window.GhostDraft[name] !== 'function')).toEqual([]);
+});
+
 const plan = { items: [
   { name: 'Axle', kind: 'cylinder', plane: 'Top', at: [-120, 60], diameter: 10, depth: 10 },
 ] };
