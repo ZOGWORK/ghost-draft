@@ -5170,7 +5170,7 @@ function createActions(doc, win, SEL, reader) {
       const towards = Array.from({ length: Math.min(sides, 4) }, (_, k) => -90 + (180 + 360 * k) / sides);
       size = await dimensionBetween({ kind: 'diameter', center, size: a, angle: towards, value: typed.diameter || diameter });
     }
-    if (!size || !size.ok) size = await dimensionBetween({ kind: 'vertical', from: center, to: corner, value: typed.diameter ? typed.diameter + ' / 2' : a });
+    if (!size || (!size.ok && !size.left)) size = await dimensionBetween({ kind: 'vertical', from: center, to: corner, value: typed.diameter ? typed.diameter + ' / 2' : a });
     if (!size.ok) return left({ placed, horizontal, size, reason: 'The polygon\'s size was not set: ' + size.reason });
     const centre = await checkPoint(frame, center);
     const cornerRead = await checkPoint(frame, corner);
@@ -5428,7 +5428,8 @@ function createActions(doc, win, SEL, reader) {
       await sleep(900);
       return Object.assign(base, { ok: false, measured, state, reason: 'The dimension over-defined the sketch (' + state + '): undone' });
     }
-    return Object.assign(base, { ok: closed, measured, state, reason: closed ? undefined : 'The value box stayed open' });
+    // left: the one failure that leaves its dimension in the sketch, so a caller must not add another for the same size.
+    return Object.assign(base, { ok: closed, measured, state, left: closed ? undefined : true, reason: closed ? undefined : 'The value box stayed open; the dimension is in the sketch' });
   }
 
   // Constraint icons on a small shape cover its corners and catch the presses meant for them (seen live
