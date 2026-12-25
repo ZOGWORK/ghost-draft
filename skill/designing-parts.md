@@ -142,7 +142,7 @@ Best first: the feature that does the work (hole to hole, or hole to the face th
 | `circle({diameter, center: [0, 0]})` | Bores and discs on the origin | Away from the origin it is placed by two plane distances |
 | `profile({points})` | Outlines whose corner is at the origin | Uses distances from the planes, no variables, no Equal |
 | `cornerRadius` on a rectangle | Quick fixed plates | Many distances, no width or radius dimension, no variable |
-| `mirror`, `pattern` in `shapes` | Matching holes. Real links to the original | Can't take a mirror, a pattern or construction shapes |
+| `mirror`, `pattern` in `shapes` | Matching holes. A mirrored circle is Equal to its original and Symmetric about the plane | Can't take a mirror, a pattern or construction shapes. Other shapes are mirrored about a helper line that adds two dimensions |
 | `slot`, `polygon` | Slots and hexagons | Placed by plane distances, width is a number only |
 
 If plane distances are the sizes you want, or nothing will ever change, use the quick action. Otherwise draw the shape and constrain it yourself with the recipe below.
@@ -164,7 +164,8 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 ### Tips that save failed picks
 - Press lines about 30% along. The middle can sit on a plane's line, and the wrong thing gets picked.
 - `constrain` returning `ok` doesn't prove the pick landed. Check the state, then the flex test.
-- Circles under 24 px across are refused, and there is no zoom action. For small screw holes, sketch a larger marker circle at each centre and use `hole()`, which only needs the centres.
+- Circles under 24 px across are refused. Zoom in first: `await G.zoomTo({ from: [0, -20], to: [50, 20] })` right after `newSketch`, with two corners of the area you will draw in. The Origin always stays in view.
+- `draw` presses where you tell it and doesn't hide the other parts, so it can snap to them. In a tab with other parts, call `await G.hideParts()` first.
 - `fillet` and `chamfer` take edges from one view per feature. Edges seen end-on or hidden can't be picked.
 - `hole` sizes, `fillet` radius and sketch positions take numbers only. When a size must follow a variable, use a sketched circle with `diameter: '#hole_d'` and a `Remove` extrude instead of `hole`.
 - An expression works in `extrude` depth and `dimension` value. A `width`, `height` or `diameter` in a shape takes one variable name only, so make a variable for the expression.
@@ -287,17 +288,18 @@ The root radius is sketched for two reasons: it carries load, and later its 3D e
 
 ```js
 await G.newSketch('Top');
+await G.zoomTo({ from: [0, -20], to: [50, 20] });
 await G.shapes([{ circle: { diameter: '#hole_d', center: [36, -10] } }, { mirror: { of: [0], about: 'v' } }]);
 const h1 = await G.closeSketch();
 await G.extrude({ sketch: h1.made[0], operation: 'Remove', end: 'Through all', scope: 'Part 1' });
 ```
-Do the same on Right with `center: [-10, 36]` and `about: 'u'`. The 36 is measured from the seating corner on purpose: longer legs won't move the holes. Through all from the origin plane must cut only the intended leg, so check the volume. If the circle is refused as too small, draw Ø10 markers and use `hole()`, and note that its size won't follow `hole_d`.
+Do the same on Right with `center: [-10, 36]` and `about: 'u'`. The 36 is measured from the seating corner on purpose: longer legs won't move the holes. Through all from the origin plane must cut only the intended leg, so check the volume. Zoom in on the leg before you draw the holes: on a small screen a Ø5.5 circle is otherwise refused as too small.
 
 **Finish:** round the outer corners by 6 with two fillets, because each takes one view: view `'Right'` at `[[-20, 3], [20, 3]]` and view `'Top'` at `[[3, -20], [3, 20]]`. Another edge lies behind each of these. The nearest should be picked, but that isn't verified live, so check the volume.
 
 **Tree, 13 features:** 5 variables, base sketch, extrude, base-hole sketch, cut, wall-hole sketch, cut, 2 fillets.
 
-**Checks** (computed, not run live): body 22,869.03 mm³, holes remove 570.20, corners remove 185.42, final **22,113.41**. Set `thk` to 8 and expect **28,741.54**. Both thicknesses must change and the back must stay on the wall plane. Change `width` to 60: the holes stay 20 apart and centred.
+**Checks:** body 22,869.03 mm³, holes remove 570.20, corners remove 185.42, final **22,113.41**. Set `thk` to 8 and expect **28,741.54**. Run live up to the corners: 22,298.83 with the holes, 28,988.76 with `thk` 8, 33,733.34 with `width` 60, all as computed. The two corner fillets are not run live yet. Both thicknesses must change and the back must stay on the wall plane. Change `width` to 60: the holes stay 20 apart and centred.
 
 ## 10. Worked example 2: printed enclosure with lid
 **Request:** "A box for a 60 × 40 × 20 electronics module, with a lid." **Reasoning.** Assume FDM. Wall 2 (S10). The module needs 0.5 around it (S10), so the inside is 41 wide. The lid needs four M3 screws. Bosses beside the module's ends keep the box narrow, and that makes the inside 78 long. Pilot hole 3 − 0.25 = 2.75 (S10), and at least 3 of plastic round it (S10), so the boss is Ø9. Lid holes: 3.4 + 0.25 = 3.65, so use 3.6. Base height is 2 floor + 20 module + 0.5 clearance + 2 lid lip + 0.5 spare = 25.

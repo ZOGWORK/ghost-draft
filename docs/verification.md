@@ -16,6 +16,32 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## The design guide's L-bracket, zoomTo and mirrored circles (0.45.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), among 50 other
+parts. Example 1 of `skill/designing-parts.md`, followed as written:
+
+| Step | Result | Volume of Part 51 |
+| --- | --- | --- |
+| Five variables; on Front, `draw('Line', …)`, one Coincident, three Horizontal, three Vertical, one Equal, three dimensions typed as `#base_len`, `#wall_len`, `#thk`, `sketchFillet` 6 (`Sketch 50`) | every call `ok: true`; `defined` after the third dimension | |
+| `extrude({ …, depth: '#width', symmetric: true })` | `ok: true` | 22869.02664 mm³ = (300 + 264 + (1 − π/4)·36)·40 |
+| Base holes on Top, first try | refused: Ø5.5 at 2.38 px/mm is 13 px | |
+| `zoomTo({ from: [0, −20], to: [50, 20] })`, then the holes with `mirror` about v (still by a line) | 2.38 → 6.14 px/mm; `ok: true`, 171 s in all | 22583.92711 after the cut: 285.0995 = 2·π·2.75²·6 less |
+| Wall holes on Right, `mirror` about u by a line | `ok: false` after 6 minutes: "Mirror line not placed on the axis"; cancelled | |
+| The same with the circles tied by Equal and Symmetric | `ok: true`, 79 s | 22298.82758 after the cut |
+| `#thk` 6 → 8 → 6 | no errors | 28988.76122, as computed, then 22298.82758 |
+| `#width` 40 → 60 → 40 | no errors | 33733.3409, as computed, then 22298.82758 |
+
+Corner fillets: the first one picked an edge of another part standing in front of the bracket in the Right
+view, and ended in error. It was taken back with Undo (features 149 → 148, both parts unchanged). They need a
+tab without other parts and are not run live.
+
+Zoom, read by hand first: scrolling the wheel zooms (down is in), but Onshape ignores a synthetic wheel event.
+`Shift+Z` zooms about the middle of the canvas. `W` then a drag zooms to the dragged window, and both the key
+and the drag work when synthetic.
+
+Not run live: mirroring several circles in one call.
+
 ## Rectangles centred by symmetry (0.44.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane.

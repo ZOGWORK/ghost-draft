@@ -1236,6 +1236,36 @@ describe('dimensions between entities (0.37.0)', () => {
   });
 });
 
+describe('zoomTo (0.45.0)', () => {
+  it('refuses without an open sketch or two corners', async () => {
+    expect((await setup().gd.zoomTo({ from: [0, 0], to: [9, 9] })).reason).toMatch(/Open a sketch first/);
+    const open = setup('<div class="feature-dialog">Sketch 9 Sketch plane Top plane</div>').gd;
+    expect((await open.zoomTo({ from: [0, 0] })).reason).toMatch(/two opposite corners/);
+    expect((await open.zoomTo({ from: [0], to: [9, 9] })).reason).toMatch(/two opposite corners/);
+  });
+
+  it('frames the area and the Origin, with room for labels, and stays on the canvas', () => {
+    const { gd } = setup();
+    // Read live: the crowded Top view, 2.38 px per mm, the Origin 30 px right of and 38 px below the centre.
+    const frame = { ok: true, origin: [30, 37.5], sx: 2.38, sy: -2.38, pxPerMm: 2.38, size: [797, 399] };
+    const px = ([u, v]) => [30 + u * 2.38, 37.5 - v * 2.38];
+    for (const [from, to] of [[[0, -20], [50, 20]], [[30, 8], [40, 12]], [[-150, -60], [-140, -50]]]) {
+      const [[x0, y0], [x1, y1]] = gd.zoomWindow(frame, from, to).corners;
+      for (const [x, y] of [from, to, [0, 0]].map(px)) {
+        expect(x).toBeGreaterThan(x0);
+        expect(x).toBeLessThan(x1);
+        expect(y).toBeGreaterThan(y0);
+        expect(y).toBeLessThan(y1);
+      }
+      expect(Math.max(-x0, x1)).toBeLessThan(797 / 2);
+      expect(Math.max(-y0, y1)).toBeLessThan(399 / 2);
+      expect((x1 - x0) / (y1 - y0)).toBeCloseTo(797 / 399, 6);
+    }
+    expect(gd.zoomWindow(frame, [-150, -70], [150, 80])).toEqual({});
+    expect(gd.zoomWindow({ ...frame, size: [300, 180] }, [0, 0], [5, 5]).problem).toMatch(/too small to work in/);
+  });
+});
+
 describe('sketch fillet (0.42.0)', () => {
   it('refuses a fillet it cannot do before touching the page', async () => {
     const { gd } = setup();

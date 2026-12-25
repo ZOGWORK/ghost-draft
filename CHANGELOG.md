@@ -2,6 +2,19 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.45.0
+
+- `zoomTo({ from, to })` zooms the open sketch in on an area given in mm, with the Origin kept in view. A part
+  in a tab with others shows at a few px per mm, and an M5 screw hole was refused as "Too small on screen to
+  pick: zoom in" with no way to do it.
+- Circles mirrored in `shapes` are tied the way a person does it: Equal to the original, and Symmetric about
+  the plane. There is no helper line any more, and none of the two dimensions that only said how long it was.
+  Beside a part's edge lying on that plane the old way took minutes, and could fail. Other shapes are still
+  mirrored about a line.
+- `shapes` passes on the reason of the shape that failed.
+- The design guide's L-bracket is run live up to its corner fillets, volumes as computed; the guide now says
+  to zoom in first and to hide other parts before `draw`.
+
 ## 0.44.0
 
 - A rectangle centred on an axis is held there by Symmetric about that plane, not by a distance to one edge.
