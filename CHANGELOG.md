@@ -11,6 +11,8 @@ All notable changes. Versions follow [semver](https://semver.org/).
   worked out from others is refused, since setting it would lose its expression.
 - `massProperties` also returns `centre`, the centre of mass `[x, y, z]` in mm, when the part has a material
   (Onshape shows none without).
+- On a busy computer, `massProperties` waits up to 3 s for the part to show as selected, and a typed value gets
+  2 s longer to show in its field. Both had a fixed, short wait and gave up although nothing was wrong.
 - The design guide uses `flexTest` in place of its hand-written snippet.
 
 ## 0.45.0

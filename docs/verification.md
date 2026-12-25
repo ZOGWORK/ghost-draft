@@ -32,6 +32,11 @@ coordinate` rows stay blank for a part without a material. Aluminum 6061 was ass
 Every run that changed a variable put it back (`restored: true`), and volume and centre read as before. The
 bracket's volumes and centres agree with a separate calculation to three decimals. About 13 s a run.
 
+With the full test suite running on the same computer: a run stopped before the change ("Requested part is not the
+sole selected row"), and another stopped at the change ("Field \"Value\" did not retain 30 mm") and put the variable
+back. After the longer waits, under the same load: `width` 40 → 30 gave 16581.57092 mm³ and 40 → 60 gave
+33733.3409, both centred and `ok: true`.
+
 A variable that does not exist: `ok: false`, "No row named …", nothing changed, after 48 s (the whole feature and
 parts lists, 148 features in a small window, are searched twice).
 

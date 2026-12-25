@@ -3056,7 +3056,16 @@ function createActions(doc, win, SEL, reader) {
     const input = dialogParam(label).querySelector(SEL.numberField);
     if (!input) throw new Error('Field "' + label + '" has no number box');
     await setField(input, withUnits(value), { enter: false });
-    // Onshape's read-back of the committed value, e.g. "Radius: 2 mm"
+    // Onshape's read-back of the committed value, e.g. "Radius: 2 mm". A busy computer shows it later than the
+    // 600 ms setField allows (seen live 2026-12-26, with other work running), so it is waited for.
+    await waitFor(() => {
+      try {
+        checkNumber(label, value);
+        return true;
+      } catch {
+        return false;
+      }
+    }, 2000);
     return checkNumber(label, value);
   }
 
@@ -5384,7 +5393,8 @@ function createActions(doc, win, SEL, reader) {
       const row = selected[0];
       return isPartRow(row) && reader.text(row.querySelector(SEL.listItemName)) === part;
     };
-    if (!selectedTarget()) return blocked('Requested part is not the sole selected row');
+    // A busy computer shows the selection later than that (seen live 2026-12-26, with other work running).
+    if (!(await waitFor(selectedTarget, 3000))) return blocked('Requested part is not the sole selected row');
     press(byTooltip(SEL.massPropertiesTooltip));
     if (!(await waitFor(() => panels().length, 5000))) {
       return { ok: false, part, reason: 'Mass properties panel did not open' };
@@ -5510,10 +5520,12 @@ function createActions(doc, win, SEL, reader) {
     const test = Object.assign((text) => text.indexOf(prefix) === 0, { label: '"' + prefix + ' …"' });
     const opened = await editFeature(test);
     if (!opened.ok) return opened;
+    // Only looked at: a throw here is caught by guarded(), which cancels the dialog.
     const input = dialogParam(SEL.labels.variableValue).querySelector(SEL.numberField);
-    const from = input ? input.value.trim() : '';
+    if (!input) throw new Error('The dialog of #' + name + ' has no value box');
+    const from = input.value.trim();
     await cancelDialog();
-    await waitFor(() => !openDialog(), 3000);
+    if (!(await waitFor(() => !openDialog(), 3000))) throw new Error('The dialog of #' + name + ' did not close; nothing was changed');
     let literal = null;
     try {
       literal = scalar(from);
