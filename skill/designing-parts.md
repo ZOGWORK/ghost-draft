@@ -109,7 +109,7 @@ A drawn rectangle has 4 left: width, height and two for position. A person spend
 | Two holes about a centre line | Symmetric, plus one spacing dimension between them | Each from an edge |
 | Hole in the middle of a side | Midpoint, or Horizontal/Vertical to a centre point | Half the length typed |
 | Row of equal holes | `pattern` in `shapes` (one spacing, one count) | A dimension for every gap |
-| Bolt circle | Construction pitch circle with a Ø, one hole, `circularPattern` | X and Y of every hole |
+| Bolt circle | `boltCircle` in `shapes`: a pitch circle with a Ø, one hole Ø, Equal. After the part is made: one hole, then `circularPattern` | X and Y of every hole |
 | Four corner holes | `cornerCircles` in `shapes`: one Ø, Equal, and two spacings on a construction rectangle | Eight position dimensions |
 | Hole that must clear an edge | Dimension from that edge | From an unrelated plane |
 | Hole that must match another part | Spacing between the holes, matching that part | From the part's edge |
@@ -145,6 +145,7 @@ Best first: the feature that does the work (hole to hole, or hole to the face th
 | `cornerRadius` on a rectangle | Rounded plates: width, height and one radius for all four corners, each a number or a variable | Corners that a person would round last, as edges, belong in a `fillet`. |
 | `mirror`, `pattern` in `shapes` | Matching holes. A mirrored circle is Equal to its original and Symmetric about the plane | Can't take a mirror, a pattern or construction shapes. Other shapes are mirrored about a helper line that adds two dimensions |
 | `cornerCircles` in `shapes` | Four matching holes or bosses at the corners of a rectangle: two spacings and one Ø, centred with the rectangle | `width` and `height` are the spacings between centres, not the plate. Can't be mirrored or patterned |
+| `boltCircle` in `shapes` | Three or more equal holes round a centre: a pitch Ø and a hole Ø, in the same sketch as the flange's outline and bore | Give the pitch circle its own variable: it matches the other part, not the flange. Two holes: a circle and its `mirror` |
 | `slot`, `polygon` | Slots and hexagons. A slot whose ends mirror each other about a plane is held centred on it. `width` and `diameter` take a number, a variable or an expression, and so do a polygon's `center` and a slot's `from` and `to` | Elsewhere they are placed by plane distances |
 
 If plane distances are the sizes you want, or nothing will ever change, use the quick action. Otherwise draw the shape and constrain it yourself with the recipe below.
@@ -355,14 +356,14 @@ await G.sketchFillet({ at: [[15, 8]], radius: 2 });     // the loaded inner corn
 const s = await G.closeSketch();
 await G.revolve({ sketch: s.made[0], axisAt: px([0, 20]), operation: 'New' });  // px from section 5, measured before closing
 ```
-**Bolt holes:** one hole, then a pattern. On Top, draw a circle at `[22, 0]` with its centre Coincident with `'Front'`, diameter `'#hole_d'`, and a horizontal dimension of `'#pcd / 2'` from the Origin. Remove, Through all, then rename the cut "Bolt hole" and pattern it:
+**Bolt holes:** one sketch on Top, `shapes([{ boltCircle: { count: 4, pitchDiameter: '#pcd', diameter: '#hole_d', center: [0, 0] } }])`, then Remove, Through all. Where the count itself will change, use one hole and a pattern instead. On Top, draw a circle at `[22, 0]` with its centre Coincident with `'Front'`, diameter `'#hole_d'`, and a horizontal dimension of `'#pcd / 2'` from the Origin. Remove, Through all, then rename the cut "Bolt hole" and pattern it:
 ```js
 await G.circularPattern({ of: 'Bolt hole', type: 'feature', count: 4,
   axis: { view: 'Top', at: [22.627, -22.627] } });      // a point on the flange's rim, clear of the holes
 ```
 **Finish:** one 1 mm chamfer on three edges from Top: hub `[10.607, -10.607]`, bore `[4.243, -4.243]`, flange `[22.627, -22.627]`. All are at 45°, clear of the planes and the holes.
 
-**Tree, 13 features:** 7 variables, section sketch, revolve, hole sketch, cut, pattern, chamfer.
+**Tree, 12 features:** 7 variables, section sketch, revolve, hole sketch, cut, chamfer (13 with the pattern).
 
 **Checks** (computed): revolve 37,977.20, holes remove 760.27, chamfers remove 165.46, final **37,051.48**. Set `flange_d` to 70 and expect **42,093.74**. The bolt circle must stay at 44, because it matches the plate and not the flange.
 

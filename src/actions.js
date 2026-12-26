@@ -221,8 +221,8 @@ function createActions(doc, win, SEL, reader) {
     const shown = typeof name === 'function' ? (name.label || 'matching the test') : '"' + name + '"';
     const all = Array.from(doc.querySelectorAll(SEL.listItem));
     const matches = all.filter((el) => test(reader.text(el.querySelector(SEL.listItemName))));
-    if (matches.length > 1) throw new AmbiguousRow('Multiple rendered rows named ' + shown);
-    const row = matches[0];
+    if (matches.length > 1 && !name.last) throw new AmbiguousRow('Multiple rendered rows named ' + shown);
+    const row = matches[matches.length - 1];
     if (!row) throw new Error('No row named ' + shown + ' in the feature or part list (long lists: filter first)');
     return row.querySelector(SEL.listItemLabel) || row;
   }
@@ -321,10 +321,13 @@ function createActions(doc, win, SEL, reader) {
   /**
    * rowLabel for a row that may be scrolled out of the page: the list is virtualized, so only rows near
    * the visible part exist. Steps through the list until the row appears: a part's in the parts list first, and a
-   * feature's from the end, where the ones being worked with are (Onshape's own planes and variables from the top).
+   * feature's from the end, where the ones being worked with are (Onshape's own planes from the top). A test function
+   * with last: true (see variableRow) finds the last row it fits, so a row that happens to be in the page is not enough.
    */
   async function revealRow(name) {
+    const last = !!name.last;
     try {
+      if (last && listScroller()) throw new Error('No row ' + name.label + ' in the feature list');
       return rowLabel(name);
     } catch (missing) {
       if (missing instanceof AmbiguousRow) throw missing;
@@ -333,7 +336,7 @@ function createActions(doc, win, SEL, reader) {
       const boxes = [features, partsScroller()].filter(Boolean);
       if (!boxes.length) throw missing;
       if (SEL.bodyNamePattern.test(name)) boxes.reverse();
-      const fromEnd = typeof name === 'string' && name !== SEL.origin && !SEL.planes.includes(name);
+      const fromEnd = last || typeof name === 'string' && name !== SEL.origin && !SEL.planes.includes(name);
       // A second, slower pass: a busy page can render the rows at a scroll position later than 300 ms
       // (seen live twice: "Top" and a just-renamed plane were missed by one pass).
       for (const wait of [300, 900]) {
@@ -1965,13 +1968,21 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
+   * Finds the row of #name for revealRow. Onshape lets a later variable give the same name a new value, and what is made
+   * next uses that one: the last row counts (seen live 2026-12-25: "#gd_w = 12 mm", and further down "#gd_w = 80 mm").
+   */
+  function variableRow(name) {
+    const prefix = '#' + name + ' =';
+    return Object.assign((text) => text.indexOf(prefix) === 0, { label: '"' + prefix + ' …"', last: true });
+  }
+
+  /**
    * The value of #name as { kind, amount } (a length in mm), read from its row in the feature list ("#w = 12 mm"; an
    * expression shows worked out), or null when there is no such row. The list is virtualized, so the row is revealed,
    * not only looked for among the rows in the page.
    */
   async function variableScalar(name) {
-    const prefix = '#' + name + ' =';
-    const test = Object.assign((text) => text.indexOf(prefix) === 0, { label: '"' + prefix + ' …"' });
+    const test = variableRow(name);
     let text;
     try {
       const row = await revealRow(test);
@@ -2545,12 +2556,12 @@ function createActions(doc, win, SEL, reader) {
     return r.problem ? { ok: false, reason: r.problem } : iconsHidden(() => drawProfile(r.options));
   };
 
-  const SHAPE_KINDS = ['rectangle', 'circle', 'cornerCircles', 'profile', 'mirror', 'pattern'];
+  const SHAPE_KINDS = ['rectangle', 'circle', 'cornerCircles', 'boltCircle', 'profile', 'mirror', 'pattern'];
 
   // Whether a shapes() item is drawn as construction geometry.
   const constructionOf = (item) => {
     const [kind] = Object.keys(item);
-    return kind === 'cornerCircles' || !!(item[kind] && item[kind].construction === true);
+    return kind === 'cornerCircles' || kind === 'boltCircle' || !!(item[kind] && item[kind].construction === true);
   };
 
   /**
@@ -2564,8 +2575,8 @@ function createActions(doc, win, SEL, reader) {
       const [cu, cv] = o.center;
       return { picks: [[cu, cv - o.diameter / 2]], points: [o.center], circles: [{ center: o.center, diameter: o.diameter }], segments: [] };
     }
-    if (kind === 'cornerCircles') {
-      const points = cornersOf(o);
+    if (kind === 'cornerCircles' || kind === 'boltCircle') {
+      const points = kind === 'boltCircle' ? boltHoles(o) : cornersOf(o);
       return { picks: points.map(([u, v]) => [u, v - o.diameter / 2]), points, circles: points.map((center) => ({ center, diameter: o.diameter })), segments: [] };
     }
     const plan = planProfile(kind === 'profile' ? o : o.cornerRadius !== undefined ? roundedRectangle(o)
@@ -2581,6 +2592,47 @@ function createActions(doc, win, SEL, reader) {
   // A rectangle's corners, the upper right one first, then clockwise as seen with v up.
   const cornersOf = ({ width, height, center: [cu, cv] }) =>
     [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => [cu + (a * width) / 2, cv + (b * height) / 2]);
+
+  // The angles of a bolt circle's holes, in degrees from +u towards +v, 0 to 360, and their centres.
+  const boltAngles = ({ count, angle = 0 }) => Array.from({ length: count }, (_, k) => (((angle + (360 * k) / count) % 360) + 360) % 360);
+  const boltHoles = (o) => boltAngles(o).map((a) => [Math.cos, Math.sin].map((f, i) => {
+    const at = (f((a * Math.PI) / 180) * o.pitchDiameter) / 2;
+    return o.center[i] + (Math.abs(at) < 1e-9 ? 0 : at);
+  }));
+
+  /**
+   * How a person keeps a bolt circle from turning: a hole level with the centre or upright from it ({ holes: [k],
+   * axis }), else two holes level with or upright from each other ({ holes: [i, j], axis }). axis is the coordinate
+   * that is the same: 1 for level (Horizontal), 0 for upright (Vertical). null when the angle allows neither.
+   */
+  function boltHold(o) {
+    const angles = boltAngles(o);
+    const multiple = (a, of) => Math.abs(a / of - Math.round(a / of)) * of < 1e-6;
+    for (const [off, axis] of [[0, 1], [90, 0]]) {
+      const k = angles.findIndex((a) => multiple(a - off, 180));
+      if (k >= 0) return { holes: [k], axis };
+    }
+    for (const [off, axis] of [[180, 1], [0, 0]]) {
+      for (let i = 0; i < angles.length; i++) {
+        const j = angles.findIndex((b, n) => n > i && multiple(angles[i] + b - off, 360));
+        if (j > 0) return { holes: [i, j], axis };
+      }
+    }
+    return null;
+  }
+
+  function boltProblem(o) {
+    const at = Array.isArray(o.center) && o.center.length === 2 && finiteMm(...o.center);
+    if (!at || !finiteMm(o.pitchDiameter, o.diameter) || !(o.diameter > 0) || !(o.pitchDiameter > 0)) {
+      return 'boltCircle needs center: [u, v], pitchDiameter and diameter (of a hole) > 0, in mm';
+    }
+    if (!(Number.isInteger(o.count) && o.count >= 3 && o.count <= 36)) return 'boltCircle count must be a whole number from 3 to 36 (two holes: a circle and its mirror)';
+    if (o.angle !== undefined && !Number.isFinite(o.angle)) return 'boltCircle angle must be a number of degrees';
+    const apart = o.pitchDiameter * Math.sin(Math.PI / o.count);
+    if (apart <= o.diameter) return 'the holes of the boltCircle would touch: their centres are ' + apart.toFixed(3) + ' mm apart';
+    if (!boltHold(o)) return 'boltCircle angle must put a hole level with or upright from the centre, or two holes level with each other, so that a constraint can hold it';
+    return null;
+  }
 
   function rectangleProfile({ width, height, center: [cu, cv] }) {
     const x0 = cu - width / 2;
@@ -2622,6 +2674,21 @@ function createActions(doc, win, SEL, reader) {
     };
     return earlier.some((e) => g.points.some((p) => e.points.some((q) => near(p, q))) ||
       g.lines.some((l) => linesOf(e).some((m) => along(l, m))));
+  }
+
+  /** How far (mm) a point is from the nearest curve of earlier geometry (see drawnBefore); Infinity when there is none. */
+  function clearance([u, v], drawn) {
+    const rim = (c, r) => Math.abs(Math.hypot(u - c[0], v - c[1]) - r);
+    const side = ([a, b]) => {
+      const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+      const t = Math.min(1, Math.max(0, ((u - a[0]) * dx + (v - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(u - a[0] - t * dx, v - a[1] - t * dy);
+    };
+    return Math.min(Infinity, ...drawn.flatMap((g) => [
+      ...(g.circles || []).map((c) => rim(c.center, c.diameter / 2)),
+      ...(g.segments || []).map((sg) => (sg.kind === 'line' ? side([sg.from, sg.to]) : rim(sg.center, sg.radius))),
+      ...(g.lines || []).map(side),
+    ]));
   }
 
   // A shape's geometry (shapeGeometry) moved by d mm along the plane's u or v axis.
@@ -3414,7 +3481,6 @@ function createActions(doc, win, SEL, reader) {
    * Onshape's snapping on, which holds it there; a sketch that is not fully defined after that shows that it did not.
    */
   async function placedCornerCircles({ width, height, center, diameter, typed = {} }, frame) {
-    const vp = viewport();
     const r = (diameter / 2) * frame.pxPerMm;
     if (r < 12) return { ok: false, reason: 'Too small on screen to pick: zoom in (zoomTo)' };
     // The upper right one on screen first: circleDiameter puts its label up and to the right, off the rectangle.
@@ -3430,7 +3496,17 @@ function createActions(doc, win, SEL, reader) {
     const construction = !!picked && io.on() === true;
     const released = !picked || (await io.release(picked));
     if (!construction || !released) return Object.assign({}, box, { ok: false, reason: 'The rectangle under the circles does not read as construction' });
-    const rims = cornerRims(px, r);
+    return equalCircles(frame, { centers: corners, px, rims: cornerRims(px, r), diameter, text: typed.diameter }, box);
+  }
+
+  /**
+   * Equal circles on points of construction geometry already drawn (box, its result): the first has the diameter, the
+   * others are Equal to it. Each centre is pressed onto its point with Onshape's snapping on, which holds it there.
+   * rims: where each circle is drawn to and pressed. Returns box with the circles and labels added.
+   */
+  async function equalCircles(frame, { centers: corners, px, rims, diameter, text }, box) {
+    const vp = viewport();
+    const r = (diameter / 2) * frame.pxPerMm;
     const circles = [];
     let labels = box.labels;
     for (const [i, [x, y]] of px.entries()) {
@@ -3445,7 +3521,7 @@ function createActions(doc, win, SEL, reader) {
       });
       key('Escape');
       await sleep(300);
-      const tied = i ? await constrain('Equal', [rims[i], rims[0]]) : await circleDiameter(vp, x, y, r, typed.diameter || diameter);
+      const tied = i ? await constrain('Equal', [rims[i], rims[0]]) : await circleDiameter(vp, x, y, r, text || diameter);
       if (!i) labels = labels.concat(labelsOf(frame, [['diameter', tied, diameter]]));
       const read = tied && tied.ok ? await diameterAt(vp, ...rims[i]) : null;
       const state = await sketchState();
@@ -3453,11 +3529,126 @@ function createActions(doc, win, SEL, reader) {
       circles.push({ ok, center: corners[i], [i ? 'equal' : 'dimension']: !!(tied && tied.ok), diameter: read, state });
       if (!ok) {
         const reason = !(tied && tied.ok) ? (i ? 'Equal did not take' : 'The diameter was not set')
-          : read === null || Math.abs(read - diameter) > 1e-3 ? 'The circle does not read its diameter' : 'The sketch reads ' + state + ', so the centre may not be held on the corner';
+          : read === null || Math.abs(read - diameter) > 1e-3 ? 'The circle does not read its diameter' : 'The sketch reads ' + state + ', so the centre may not be held on its point';
         return Object.assign({}, box, { ok: false, circles, state, reason: reason + ' at ' + JSON.stringify(corners[i]) });
       }
     }
-    return Object.assign({}, box, { ok: true, labels, circles, state: circles[3].state });
+    return Object.assign({}, box, { ok: true, labels, circles, state: circles[circles.length - 1].state });
+  }
+
+  /**
+   * Where to press the holes (radius r px) of a bolt circle with its centre at c: 45 degrees to a side of outward, where
+   * neither the pitch circle nor the polygon runs, nor a line of the centre's own dimensions, which goes straight out
+   * through a hole level with the centre or upright from it. The first hole has its diameter's label up and to the right,
+   * so the side further from there is taken. All in px, y down.
+   */
+  function boltRims(c, px, r) {
+    return px.map(([x, y]) => {
+      const out = Math.atan2(y - c[1], x - c[0]);
+      const fromLabel = (a) => Math.abs(Math.atan2(Math.sin(a + Math.PI / 4), Math.cos(a + Math.PI / 4)));
+      const a = [out - Math.PI / 4, out + Math.PI / 4].sort((p, q) => fromLabel(q) - fromLabel(p))[0];
+      return [x + r * Math.cos(a), y + r * Math.sin(a)];
+    });
+  }
+
+  /**
+   * A bolt circle the way a person draws one: count equal holes evenly round a construction pitch circle. Onshape's
+   * Circumscribed polygon gives that circle with a regular polygon in it, whose corners are the hole centres, so the
+   * spacing takes no angle and no dimension. The centre is placed like any circle's, one constraint keeps it from
+   * turning (see boltHold), and there are two sizes: the pitch circle's and one hole's. angle: where the first hole is,
+   * in degrees from +u towards +v. drawn: the geometry already in the sketch, which the pitch circle's label keeps off (a
+   * press for a label on another curve picks that curve instead).
+   */
+  async function placedBoltCircle(options, frame, drawn = []) {
+    const { count, pitchDiameter, diameter, center, typed = {} } = options;
+    const vp = viewport();
+    const r = (diameter / 2) * frame.pxPerMm;
+    if (r < 12) return { ok: false, reason: 'Too small on screen to pick: zoom in (zoomTo)' };
+    const R = pitchDiameter / 2;
+    const c = toPx(frame, center);
+    const reach = R * frame.pxPerMm + r;
+    if (!onCanvas(frame, [[c[0] - reach, c[1] - reach], [c[0] + reach, c[1] + reach], frame.origin])) return { ok: false, reason: 'Shape or Origin off screen: zoom out' };
+    const holes = boltHoles(options);
+    const hold = boltHold(options);
+    const io = constructionPicks(frame);
+    const angles = boltAngles(options);
+    const { result: ring, problem } = await asConstruction(io, async () => {
+      const m = toPx(frame, holes[0]);
+      await activate(SEL.sketchTools.outerPolygon);
+      await sleep(300);
+      await unsnapped(async () => {
+        await pressCanvas(vp, c[0], c[1]);
+        for (let i = 1; i <= 5; i++) move(vp, vp.cx + c[0] + ((m[0] - c[0]) * i) / 5, vp.cy + c[1] + ((m[1] - c[1]) * i) / 5);
+        await pressCanvas(vp, m[0], m[1]);
+      });
+      await sleep(300);
+      for (const d of String(count)) key(d);
+      await sleep(300);
+      key('Enter');
+      await sleep(500);
+      key('Escape');
+      await sleep(300);
+      const held = hold.holes.map((k) => toPx(frame, holes[k]));
+      const keep = () => held.length === 1 && center[hold.axis] === 0
+        ? constrain('Coincident', [held[0], zeroPlane(frame, hold.axis)])
+        : constrain(hold.axis ? 'Horizontal' : 'Vertical', held.length === 1 ? [c, held[0]] : held);
+      // Before the centre's dimensions where it has any: their lines run from it through a hole level with it or upright
+      // from it, and take the press (seen live 2026-12-25). A hole held on a plane needs the centre there first.
+      const early = center.some((x) => x !== 0) && !(held.length === 1 && center[hold.axis] === 0);
+      let turn = early ? await keep() : null;
+      const placed = [];
+      if (center[0] === 0 && center[1] === 0) placed.push(await constrain('Coincident', [c, SEL.origin]));
+      else {
+        const above = Math.min(c[1] - reach, frame.origin[1]) - 45;
+        const beside = Math.max(c[0] + reach, frame.origin[0]) + 45;
+        placed.push(await placeFrom(frame, c, [(c[0] + frame.origin[0]) / 2, above], center[0], 0, landedAt(frame, center, 0), typed.center && typed.center[0]));
+        placed.push(await placeFrom(frame, c, [beside, (c[1] + frame.origin[1]) / 2], center[1], 1, landedAt(frame, center, 1), typed.center && typed.center[1]));
+      }
+      if (!placed.every((d) => d && d.ok)) return { ok: false, placed, reason: 'The centre of the bolt circle was not placed' };
+      if (!turn) turn = await keep();
+      if (!turn.ok) return { ok: false, placed, turn, reason: 'The bolt circle was not kept from turning' };
+      measuredView = { sketch: openSketchName(), frame };
+      // On the pitch circle between two holes, where it is furthest from the polygon. With many holes even that is too
+      // close to a side, and the distance from the centre to a hole is typed instead.
+      let size = null;
+      if (R * (1 - Math.cos(Math.PI / count)) * frame.pxPerMm >= 7) {
+        const spots = angles.slice(0, 4).map((a) => a + 180 / count).flatMap((a) => [35, 55, 75, 100].map((off) => {
+          const d = R + off / frame.pxPerMm;
+          const place = [center[0] + d * Math.cos((a * Math.PI) / 180), center[1] + d * Math.sin((a * Math.PI) / 180)];
+          return { a, place, gap: onCanvas(frame, [toPx(frame, place)]) ? Math.min(clearance(place, drawn) * frame.pxPerMm, 15) : -1 };
+        })).sort((p, q) => q.gap - p.gap);
+        const turns = Array.from(new Set(spots.map((s) => s.a)));
+        size = await dimensionBetween({ kind: 'diameter', center, size: R, angle: turns, place: spots[0].place, value: typed.pitchDiameter || pitchDiameter });
+      }
+      if (!size || (!size.ok && !size.left)) {
+        const to = holes[hold.holes[0]];
+        const kind = hold.holes.length === 2 ? 'aligned' : hold.axis ? 'horizontal' : 'vertical';
+        size = await dimensionBetween({ kind, from: center, to, value: typed.pitchDiameter ? '(' + typed.pitchDiameter + ') / 2' : R });
+      }
+      if (!size.ok) return { ok: false, placed, turn, size, reason: 'The pitch diameter was not set: ' + size.reason };
+      const read = [];
+      for (const p of [center, ...holes]) read.push(await checkPoint(frame, p));
+      const state = await sketchState();
+      // The label's own line can cover one corner (seen live). The others and the centre leave it no other place.
+      const found = read[0].ok && read.filter((p) => !p.ok).length <= (read.every((p) => p.ok || !p.read) ? 1 : 0);
+      const ok = found && state === 'defined';
+      return {
+        ok, placed, turn, size, read, state,
+        labels: labelsOf(frame, [[size.kind === 'diameter' ? 'pitchDiameter' : 'half the pitchDiameter', size, size.expected], ['u', placed[0]], ['v', placed[1]]]),
+        reason: ok ? undefined : found ? 'The pitch circle is in place but the sketch reads ' + state : 'The pitch circle or a hole centre is not where it should be',
+      };
+    });
+    if (!ring || !ring.ok || problem) return Object.assign({}, ring, { ok: false, reason: problem || ring.reason });
+    const [a, b] = holes;
+    const side = { kind: 'line', expected: Math.hypot(b[0] - a[0], b[1] - a[1]), at: [0.5, 0.35, 0.65].map((f) => [0, 1].map((i) => a[i] + f * (b[i] - a[i]))) };
+    const picked = await io.select(side);
+    const construction = !!picked && io.on() === true;
+    const released = !picked || (await io.release(picked));
+    if (!construction || !released) return Object.assign({}, ring, { ok: false, reason: 'The polygon under the holes does not read as construction' });
+    // The upper right hole on screen first, with its diameter's label off the pitch circle.
+    const centers = holes.slice().sort((p, q) => upperRight(toPx(frame, q)) - upperRight(toPx(frame, p)));
+    const px = centers.map((p) => toPx(frame, p));
+    return equalCircles(frame, { centers, px, rims: boltRims(c, px, r), diameter, text: typed.diameter }, ring);
   }
 
   /**
@@ -3489,6 +3680,7 @@ function createActions(doc, win, SEL, reader) {
    * its holes, a row of slots. The view is measured once for all of them. Each item is one of
    *   { rectangle: { width, height, center, cornerRadius } }, { circle: { diameter, center } },
    *   { cornerCircles: { width, height, center, diameter } } (see placedCornerCircles),
+   *   { boltCircle: { count, pitchDiameter, diameter, center, angle } } (see placedBoltCircle),
    *   { profile: { points, close } }, { mirror: { of: [indexes], about: 'u' | 'v' } },
    *   { pattern: { of: [indexes], count, spacing, along: 'u' | 'v' } }
    * construction: true on a rectangle, circle or profile draws it as construction geometry (see
@@ -3509,7 +3701,7 @@ function createActions(doc, win, SEL, reader) {
     for (const [i, item] of list.entries()) {
       const kinds = item && typeof item === 'object' ? Object.keys(item) : [];
       if (kinds.length !== 1 || !SHAPE_KINDS.includes(kinds[0]) || !item[kinds[0]] || typeof item[kinds[0]] !== 'object') {
-        return { ok: false, reason: 'Shape ' + i + ' must be one of { rectangle }, { circle }, { cornerCircles }, { profile }, { mirror }, { pattern }' };
+        return { ok: false, reason: 'Shape ' + i + ' must be one of { rectangle }, { circle }, { cornerCircles }, { boltCircle }, { profile }, { mirror }, { pattern }' };
       }
       if (kinds[0] === 'pattern') {
         const { of, count, spacing, along } = item.pattern;
@@ -3592,6 +3784,7 @@ function createActions(doc, win, SEL, reader) {
       if (kinds[0] === 'cornerCircles' && !(at && finiteMm(o.width, o.height, o.diameter, ...at) && o.diameter > 0 && Math.min(o.width, o.height) > o.diameter)) {
         return { ok: false, reason: 'Shape ' + i + ': cornerCircles needs center: [u, v], diameter > 0, and width and height (the spacings) more than the diameter, in mm' };
       }
+      if (kinds[0] === 'boltCircle' && boltProblem(o)) return { ok: false, reason: 'Shape ' + i + ': ' + boltProblem(o) };
       if (kinds[0] === 'rectangle' && o.cornerRadius !== undefined && !roundedOk(o)) {
         return { ok: false, reason: 'Shape ' + i + ': cornerRadius must be positive and under half of width and height' };
       }
@@ -3610,6 +3803,7 @@ function createActions(doc, win, SEL, reader) {
       }
       if (kind === 'profile') r = await drawProfile(options, frame);
       if (kind === 'cornerCircles') r = await placedCornerCircles(options, frame);
+      if (kind === 'boltCircle') r = await placedBoltCircle(options, frame, drawnBefore(list, list.indexOf(item)));
       if (kind === 'mirror') r = await mirrorShapes(frame, [].concat(options.of).map((k) => list[k]), options.about);
       if (kind === 'pattern') {
         const avoid = drawnBefore(list, list.indexOf(item)).flatMap((g) => g.points);
@@ -3660,7 +3854,7 @@ function createActions(doc, win, SEL, reader) {
       const item = list[i];
       const kind = item && typeof item === 'object' ? Object.keys(item)[0] : null;
       const keys = kind === 'rectangle' ? ['width', 'height', 'cornerRadius', 'center'] : kind === 'circle' ? ['diameter', 'center']
-        : kind === 'cornerCircles' ? ['width', 'height', 'diameter', 'center'] : [];
+        : kind === 'cornerCircles' ? ['width', 'height', 'diameter', 'center'] : kind === 'boltCircle' ? ['pitchDiameter', 'diameter', 'center'] : [];
       if (!(keys.length || kind === 'profile') || !item[kind] || typeof item[kind] !== 'object') {
         resolved.push(item);
         continue;
@@ -4960,7 +5154,7 @@ function createActions(doc, win, SEL, reader) {
     const problem = variableProblem({ name, value, type });
     if (problem) return { ok: false, reason: problem };
     const prefix = '#' + name + ' =';
-    const test = Object.assign((text) => text.indexOf(prefix) === 0, { label: '"' + prefix + ' …"' });
+    const test = variableRow(name);
     await scrollListToEnd();
     const errorsBefore = reader.snapshot().features.filter((f) => /\[.*error/.test(f)).length;
     const opened = await editFeature(test);
@@ -6495,7 +6689,9 @@ function createActions(doc, win, SEL, reader) {
     if (!frame.ok) return frame;
     const plan = dimensionPlan(options, Math.max(8, 35 / frame.pxPerMm));
     const places = [...(isUV(options.place) ? [options.place] : []), plan.place, ...(plan.others || [])];
-    const tries = (plan.tries || [plan.picks].flatMap((picks) => places.map((place) => ({ picks, place }))))
+    // A diameter's or radius's place goes with its first pick; the other angles follow.
+    const asked = plan.tries && isUV(options.place) ? [{ picks: plan.picks, place: options.place }, ...plan.tries] : plan.tries;
+    const tries = (asked || [plan.picks].flatMap((picks) => places.map((place) => ({ picks, place }))))
       .filter((t) => onCanvas(frame, [...t.picks, t.place].map((p) => toPx(frame, p))));
     if (!tries.length) return { ok: false, reason: 'The picks or the label are off screen: zoom out' };
     await hidePartsForSketch();
@@ -7071,7 +7267,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, sumText, placingEdge, slotTwin, seenBox, bentLine, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, sumText, placingEdge, slotTwin, seenBox, bentLine, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),
