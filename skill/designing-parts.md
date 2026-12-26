@@ -113,7 +113,7 @@ A drawn rectangle has 4 left: width, height and two for position. A person spend
 | Bolt circle | `boltCircle` in `shapes`: a pitch circle with a Ø, one hole Ø, Equal. After the part is made: one hole, then `circularPattern` | X and Y of every hole |
 | Four corner holes | `cornerCircles` in `shapes`: one Ø, Equal, and two spacings on a construction rectangle | Eight position dimensions |
 | Hole that must clear an edge | Dimension from that edge: `center: [{ of: 0, edge: 'right', by: 8 }, …]` in `shapes` | From an unrelated plane |
-| Pocket or window in a plate | The gap to the nearest edges: `{ of: 0, edge: 'top', by: 6 }` in its `center` | The distance from a plane to its centre |
+| Pocket or window in a plate | The gap to the nearest edges: `{ of: 0, edge: 'top', by: 6 }` in its `center`, or the plate's own `center` for one in the middle | The distance from a plane to its centre |
 | Hole that must match another part | Spacing between the holes, matching that part: one hole placed, the next `{ of: 1, by: 20 }` from it | Every hole from the part's edge |
 | Overall length, width, thickness | Dimension, usually a variable | Fix |
 | Slope or bend | Angle dimension: `{ to: [null, 20], angle: 60 }` in `profile`, with `null` for what follows from it | Two offsets that happen to make it |
@@ -146,7 +146,7 @@ Best first: the feature that does the work (hole to hole, or hole to the face th
 | `profile({points})` | Outlines with a corner on the origin, where distances from the planes are the sizes, and outlines centred on a plane, which are held Symmetric with whole widths. Points take variables and expressions | Equal only for rounded corners: give other equal sizes the same variable. Elsewhere it is placed by plane distances |
 | `cornerRadius` on a rectangle | Rounded plates: width, height and one radius for all four corners, each a number or a variable | Corners that a person would round last, as edges, belong in a `fillet`. |
 | `mirror`, `pattern` in `shapes` | Matching holes. A mirrored circle is Equal to its original and Symmetric about the plane | Can't take a mirror, a pattern or construction shapes. Other shapes are mirrored about a helper line that adds two dimensions |
-| `cornerCircles` in `shapes` | Four matching holes or bosses at the corners of a rectangle: two spacings and one Ø, centred with the rectangle | `width` and `height` are the spacings between centres, not the plate. Can't be mirrored or patterned |
+| `cornerCircles` in `shapes` | Four matching holes or bosses at the corners of a rectangle: two spacings and one Ø, centred with the rectangle | `width` and `height` are the spacings between centres, not the plate. Draw them after the plate, with the same `center`: off the Origin they are then measured from its edges and move with it. Can't be mirrored or patterned |
 | `boltCircle` in `shapes` | Three or more equal holes round a centre: a pitch Ø and a hole Ø, in the same sketch as the flange's outline and bore | Draw it after the outline, with the same `center`: it is then Concentric to it and moves with it. Give the pitch circle its own variable: it matches the other part, not the flange. Two holes: a circle and its `mirror` |
 | `slot`, `polygon` | Slots and hexagons. A slot whose ends mirror each other about a plane is held centred on it. `width` and `diameter` take a number, a variable or an expression, and so do a polygon's `center` and a slot's `from` and `to` | Elsewhere they are placed by plane distances |
 

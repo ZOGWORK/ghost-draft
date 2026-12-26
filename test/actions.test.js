@@ -2945,10 +2945,35 @@ describe('circles lined up with earlier ones (0.60.0)', () => {
     expect(gd.circleTies([12, 10], undefined, [w])).toEqual({ u: undefined, v: w });
   });
 
-  it('refuses align on anything but a circle', async () => {
+  it('places holes and pockets from the edges of the plate they are centred in (0.75.0)', () => {
+    const { gd } = setup();
+    const plate = { rectangle: { width: 80, height: 50, center: [50, 30] } };
+    const holes = { width: 60, height: 30, center: [50, 30] };
+    const gaps = (o, list = [plate], least = 1) => gd.centredIn(o, list, least).map((r) => r && [r.name, r.mm, r.text, r.at]);
+    expect(gaps(holes)).toEqual([['u from the left edge of shape 0', 10, undefined, 50], ['v from the bottom edge of shape 0', 10, undefined, 30]]);
+    // Symmetric about the plane is better, and what was given stays.
+    expect(gaps({ ...holes, center: [0, 30] }, [{ rectangle: { width: 80, height: 50, center: [0, 30] } }])[0]).toBeUndefined();
+    const given = { name: 'u from the right edge of shape 0', mm: 9, at: 50 };
+    expect(gd.centredIn({ ...holes, related: [given] }, [plate], 1)[0]).toBe(given);
+    // Level with the plate's middle, not in its middle across.
+    expect(gaps({ width: 20, height: 30, center: [40, 30] })).toEqual([undefined, ['v from the bottom edge of shape 0', 10, undefined, 30]]);
+    // Not inside it, or too close to its edge.
+    expect(gaps({ width: 90, height: 30, center: [50, 30] })).toEqual([undefined, undefined]);
+    expect(gaps(holes, [plate], 12)).toEqual([undefined, undefined]);
+    expect(gaps(holes, [{ circle: { diameter: 100, center: [50, 30] } }])).toEqual([undefined, undefined]);
+    // Sizes by variables: the gap follows both. A centre that only agrees today is not the same centre.
+    const w = { rectangle: { ...plate.rectangle, typed: { width: '#w', center: ['#w / 2 + 10 mm', undefined] } } };
+    const own = { ...holes, typed: { width: '#w - 20 mm', center: ['#w / 2 + 10 mm', undefined] } };
+    expect(gaps(own, [w])[0]).toEqual(['u from the left edge of shape 0', 10, '(#w - (#w - 20 mm)) / 2', 50]);
+    expect(gaps({ ...own, typed: { center: own.typed.center } }, [w])[0][2]).toBe('(#w - 60 mm) / 2');
+    expect(gaps(holes, [w])[0]).toBeUndefined();
+  });
+
+  it('refuses align on a profile, and what is not true or false', async () => {
     const { gd } = setup('<div class="feature-dialog">Sketch 9 Sketch plane Top plane</div>');
     const why = async (shape) => (await gd.shapes([shape])).reason;
-    expect(await why({ rectangle: { width: 5, height: 5, center: [0, 0], align: false } })).toMatch(/align is for a circle/);
+    expect(await why({ profile: { points: [[0, 0], [5, 0], [0, 5]], align: false } })).toMatch(/align is for a circle/);
+    expect(await why({ rectangle: { width: 5, height: 5, center: [0, 0], align: 1 } })).toMatch(/align is for a circle/);
     expect(await why({ circle: { diameter: 5, center: [0, 0], align: 'no' } })).toMatch(/align is for a circle/);
   });
 });
@@ -3123,7 +3148,7 @@ describe('bolt circle (0.63.0)', () => {
     const why = async (center, o) => (await open.shapes([plate, { boltCircle: bolt({ center, ...o }) }])).reason;
     expect(await why([{ of: 3, edge: 'right', by: 25 }, 0])).toMatch(/^Shape 1: center: of must be the index/);
     expect(await why([{ of: 0, edge: 'top', by: 25 }, 0])).toMatch(/u needs edge: 'left' or 'right'/);
-    expect(await why([0, 0], { align: 'no' })).toMatch(/align is for a circle or a boltCircle/);
+    expect(await why([0, 0], { align: 'no' })).toMatch(/align is for a circle, boltCircle/);
   });
 
   it('refuses what cannot be drawn, before anything is', async () => {

@@ -16,6 +16,20 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Corner holes and windows tied to their plate (0.75.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), on Top, default planes hidden. Volumes in
+mm³ after a 4 mm extrude (Sketch 83, Extrude 80, Part 72). `#gd_w` is 80 mm.
+
+| Check | Result |
+| --- | --- |
+| `rectangle` `#gd_w` × 50, `cornerCircles` `#gd_w - 20 mm` × 30 with Ø 6, and a 30 × 16 `rectangle`, all on `['#gd_w / 2 + 5 mm', 30]` | `defined`, 130 s; 10 and 10 from the plate's left and lower edge for the holes, 25 and 17 for the window; 13627.61066, computed 13627.611. With 0.74.0 the holes were 15 and 15 from the planes, 143 s |
+| the plate's 5 mm from the plane changed to 12 with `editDimension` | the same volume: holes and window moved with it |
+| `#gd_w` 100 | 17627.61066, computed 17627.611; on screen the holes are as far from the left edge as from the right, and the window is in the middle. Back at 80: 13627.61066 |
+| 70 × 40 plate on [42, 27], `cornerCircles` 20 × 22 with Ø 6, `center: [{ of: 0, edge: 'right', by: 8 }, { of: 0, edge: 'top', by: 8 }]` | `defined`, 99 s; cancelled |
+
+Not run live: `align: false` on a rectangle or `cornerCircles`, a rounded plate or a rounded window, and planes other than Top.
+
 ## The measured view kept between actions (0.74.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), all sketches cancelled.

@@ -2,6 +2,14 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.75.0
+
+- Corner holes, pockets and windows in `shapes` belong to the plate they are in. `cornerCircles` or a `rectangle` with the same `center`
+  as an earlier rectangle around it is dimensioned from that one's left and lower edge, where it got distances of its own from the
+  planes. Move the plate and they go along. Where a size is a variable, the gap is worked out from both sizes, so they stay in the
+  middle. A coordinate at 0 is still held Symmetric about the plane; `align: false` gives the distances from the planes back.
+- The `center` of `cornerCircles` takes `{ of: 0, edge: 'right', by: 8 }`: 8 mm from that edge to the nearer holes' centres.
+
 ## 0.74.0
 
 - `rectangle`, `circle`, `profile` and `shapes` draw with the view that is measured already, after `zoomTo`, after `sketchOnFace` or
