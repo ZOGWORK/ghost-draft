@@ -228,6 +228,8 @@ var GD_SELECTORS = {
   // Onshape's banner once the session has lapsed (seen 2026-12-21, build 1.225.1001599): the page stops
   // taking edits until "Click here to reconnect", and may then send the tab to the sign-in page.
   sessionTimedOutPattern: /Your Onshape session has timed out/,
+  // Where Onshape goes when the session ends, without the banner above and in the middle of an action (seen live 2026-12-26)
+  signInPath: /^\/signin\b/,
 
   // Toolbar tools by tooltip name
   tools: {

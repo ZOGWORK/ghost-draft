@@ -16,6 +16,32 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## A third design by a fresh model, and revolve in mm (0.90.0)
+
+Live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows, 315 features and 86 parts before it. A new Opus 5.6 agent had only
+`skill/SKILL.md` and `skill/designing-parts.md`, and wrote the plan and the script for a vented motor cover: Ø60 × 3 plate, Ø16 hub 10 high,
+Ø6 bore, eight 4 mm slots as a pattern round the Origin with `#vc_slot_n` as its count, four M3 holes on a Ø50 bolt circle. Volumes in mm³.
+
+| Step | Result |
+| --- | --- |
+| eight variables, plate | 8482.30016, computed 8482.300 |
+| hub | 9889.73367, computed 9889.734 |
+| openings: bore, slot, pattern, bolt circle in one sketch | `defined`, 204 s, and the cut leaves 8620.44701, computed 8620.447 |
+| edge break, material, ten flex tests | not run: Onshape signed out during the edge break |
+
+The script did not run through in one go. What stopped it:
+
+- `#m3Clear` is not in that Part Studio. The mistake was in the task given to the agent, not in its script. The hole got a variable of its own,
+  `vc_screw_d`. The unknown name was reported after 44 s, now read through the filter box.
+- "Could not read the calibration line" once, zoomed out from the slot. It did not come up again in two further runs, so the new way through it
+  (the length of the line itself) is only tested on a made-up page.
+- The label of the slot's distance covered a corner of one copy. All copies were read twice, about 80 s each time, and a pattern that was right was
+  undone. With one copy read in full and a point of each other, the same sketch passed at the first try.
+- The page was reloaded to stop that run. Onshape kept the half drawn sketch as a feature, and the parts hidden for it stayed hidden.
+
+Not run live: `revolve` with `axis` (New and Remove), `setVariable` and `flexTest` on a Number without `type`, a refused `variable` name, the sign-out
+message in a real sign-out, and the revolve example of the design guide.
+
 ## Patterns round a point in a sketch (0.89.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows, 315 features and 86 parts, each in a new sketch on Top that
