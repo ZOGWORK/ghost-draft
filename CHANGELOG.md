@@ -2,6 +2,12 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.79.0
+
+- Surfaces are hidden while sketching, as parts are. They stayed in view, and their edges could take a press meant for the sketch.
+  `closeSketch`, `cancelSketch` and `restoreParts` show them again. A surface you hid yourself stays hidden, and the Surfaces group is
+  closed again if it was closed before.
+
 ## 0.78.0
 
 - `zoomTo` also zooms out. A sketch opens on a view that fits the model, and a sketch larger than that could not be drawn: the area

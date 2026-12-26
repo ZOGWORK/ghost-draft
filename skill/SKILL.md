@@ -376,7 +376,7 @@ part count changed the way the operation should.
 | `constrain(name, picks, { mm })` | `name` from `SEL.constraints` (Coincident, Concentric, Parallel, Tangent, Horizontal, Vertical, Perpendicular, Equal, Midpoint, Normal, Pierce, Symmetric, Fix, Curvature). `picks`: points on the geometry, or row names such as `'Origin'`. With `{ mm: true }` the points are `[u, v]` in the plane's mm, each is checked to be on something first, and `took` lists what it selected; without it they are viewport px `[dx, dy]`. Returns `{ ok, state }`; an unsolvable result is undone. `draw(tool, points, { mm: true })` takes mm the same way. |
 | `sketchState()` | `'defined'`, `'underdefined'` or `'error: …'` for the open sketch. |
 | `closeSketch()` | Confirms the sketch; `made[0]` is its name. Shows the parts again if they were hidden for it (`partsShown`). |
-| `hideParts()`, `restoreParts()` | Hide every part in the open sketch (false, hiding nothing, when two parts have the same name and only one of them shows); show the parts Ghost Draft hid again. |
+| `hideParts()`, `restoreParts()` | Hide every part and surface in the open sketch (false when two parts, or two surfaces, have the same name and only one of them shows: those are left as they are); show what Ghost Draft hid again. |
 | `extrude({ sketch, depth, operation, scope, flip, end, upTo, symmetric, regions })` | `operation`: New, Add, Remove, Intersect. `scope`: part(s) a Remove/Add/Intersect acts on. Flips by itself when Onshape says the cut misses. `end`: `'Blind'` (default, needs `depth`), `'Through all'`, `'Up to next'`, `'Up to part'` (`upTo: 'Part 3'`) or `'Up to face'` (`upTo: { view: 'Top', at: [u, v] }`, the face as `sketchOnFace` takes it). `symmetric: true` for Blind (depth is the total) or Through all. `regions: { view, at: [[u, v], ...] }` extrudes only the sketch regions under those points (one point inside each region, in the view's plane mm; the sketch must be shown). |
 | `revolve({ sketch, axisAt, axisLabel, operation })` | Pick a line at a viewport offset. Optional `axisLabel` requires the exact observed selection text. For a separate solid use `operation: 'New'` to require exactly one additional part. New checks unverified live. |
 | `fillet({ edges, radius })` | `radius` in mm, or text with a variable (`'#r'`, `'#thk / 6'`) that it then follows. `edges: { view: 'Top' \| 'Front' \| 'Right', at: [[u, v], ...] }`: a point on each edge in that view's plane mm; all edges go into one feature and each pick must read "Edge of …". For edges that no single view shows, give a list with each view once: `edges: [{ view: 'Top', at: [...] }, { view: 'Right', at: [...] }]`. The view is turned between picks and checked on the view cube. Where two edges overlap in the view, the one nearest the camera is picked. The older `edgesAt` (viewport px) is unchecked. |
@@ -448,12 +448,12 @@ and re-read `parts()`: Onshape renumbers parts when one is consumed.
 
 ## Parts hidden while sketching
 
-The first rectangle, circle or profile in a sketch hides every part (the eye on the "Parts (n)" heading),
-so a press meant for the sketch cannot take a part's edge that lies under it. `closeSketch()` shows them
-again; a cancelled sketch gets them back from Onshape. To pick a part's edge in the sketch (Use, a
-dimension to it), call `await G.restoreParts()` first. `await G.hideParts()` hides them by hand. Parts the
-user hid stay hidden afterwards. It hides nothing, and returns false, when two parts have the same name and
-only one of them shows: nobody could tell later which one to show again.
+The first rectangle, circle or profile in a sketch hides every part (the eye on the "Parts (n)" heading)
+and every surface, so a press meant for the sketch cannot take an edge that lies under it. `closeSketch()`
+and `cancelSketch()` show them again. To pick a part's edge in the sketch (Use, a dimension to it), call
+`await G.restoreParts()` first. `await G.hideParts()` hides them by hand. Parts and surfaces the user hid
+stay hidden afterwards. It returns false, and leaves the parts (or the surfaces) as they are, when two of
+them have the same name and only one of those shows: nobody could tell later which one to show again.
 
 ## Avoid interrupting an open sketch
 

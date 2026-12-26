@@ -399,6 +399,8 @@ var GD_SELECTORS = {
     // back by themselves when the sketch is cancelled, not when it is closed.
     hideAllParts: 'Hide all parts',
     showAllParts: 'Show all parts',
+    // The same eye on the "Surfaces (n)" heading (read live 2026-12-26).
+    hideAllSurfaces: 'Hide all surfaces',
   },
   partsHeadingEye: '.os-parts-heading-item .ns-visibility-icon',
   // Each part row has its own eye, titled "Hide Part 50" or "Show Part 50"; it selects nothing (read live 2026-12-25)

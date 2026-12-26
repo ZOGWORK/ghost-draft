@@ -2084,9 +2084,10 @@ function createActions(doc, win, SEL, reader) {
     return result;
   }
 
-  // The sketch Ghost Draft hid the parts in, and which: { sketch, names }, names null for all of them. A cancelled
-  // sketch brings them back by itself, a closed one leaves them hidden (both seen live 2026-12-22), so closeSketch
-  // shows them again. Kept on the page like HIDDEN_KEY: forgotten, they could not be told from parts the user hid.
+  // The sketch Ghost Draft hid the parts in, and which: { sketch, names, surfaces, opened }, names null for all of them,
+  // opened when the Surfaces group had to be opened to read its rows. A cancelled sketch brings them back by itself, a
+  // closed one leaves them hidden (both seen live 2026-12-22), so closeSketch shows them again. Kept on the page like
+  // HIDDEN_KEY: forgotten, they could not be told from parts the user hid.
   const SKETCH_KEY = '__ghostDraftSketchParts';
   const sketchParts = () => win[SKETCH_KEY] || null;
   let partsTriedIn = null;
@@ -2125,6 +2126,11 @@ function createActions(doc, win, SEL, reader) {
     return rows;
   }
 
+  // The surface rows in the page, by their icon: in a long group the heading can be scrolled out.
+  const hasSurfaceIcon = (row) => Array.from(row.querySelectorAll('use')).some((u) => (u.getAttribute('href') || u.getAttribute('xlink:href')) === SEL.surfaceIcon);
+  const surfaceRowsInPage = () => Array.from(doc.querySelectorAll(SEL.listItem))
+    .filter((el) => !el.classList.contains(SEL.notSelectableClass) && !el.classList.contains(SEL.userFeatureClass) && hasSurfaceIcon(el));
+
   /** Run visit() with every stretch of the virtualized parts list in the page, from the top, and end at the top. */
   async function walkParts(visit) {
     const box = partsScroller();
@@ -2137,13 +2143,34 @@ function createActions(doc, win, SEL, reader) {
     }
   }
 
+  /** The same for the open Surfaces group, which is below the parts: from its heading on, and the list stays there. */
+  async function walkSurfaces(visit) {
+    if (!(await groupInPage(SEL.surfacesGroup))) {
+      await walkParts(visit);
+      return;
+    }
+    const box = partsScroller();
+    await visit();
+    while (box && (await stepList(box, { wait: 250 }))) await visit();
+  }
+
+  // What partVisibility and setPartsShown work on: the rows of one kind, and the way past all of them.
+  const PARTS = { rows: partRowsInPage, walk: walkParts };
+  const SURFACES = { rows: surfaceRowsInPage, walk: walkSurfaces };
+
   const isHidden = (row) => row.classList.contains(SEL.hiddenRowClass);
 
-  /** Every part as name -> hidden. Two parts of one name, one hidden and one not: the name reads null. */
-  async function partVisibility() {
+  /**
+   * Every part as name -> hidden, or every surface with SURFACES. Two of one name, one hidden and one not: the name
+   * reads null. surfacesShow on the result: the Surfaces heading was passed, and its eye says that some show.
+   */
+  async function partVisibility(kind = PARTS) {
     const seen = new Map();
-    await walkParts(() => {
-      for (const r of partRowsInPage()) {
+    await kind.walk(() => {
+      const heading = groupHeading(SEL.surfacesGroup);
+      const eye = heading && heading.querySelector(SEL.rowEye);
+      if (eye && eye.getAttribute('data-bs-original-title') === SEL.menu.hideAllSurfaces) seen.surfacesShow = true;
+      for (const r of kind.rows()) {
         const n = reader.text(r);
         seen.set(n, seen.has(n) && seen.get(n) !== isHidden(r) ? null : isHidden(r));
       }
@@ -2152,18 +2179,19 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
-   * Hide or show the named parts with each row's own eye, which selects nothing, in one walk through the list (a
-   * second one for a press that was lost). Returns { done, left }: names no longer in the list are in neither.
+   * Hide or show the named parts (or surfaces, with SURFACES) with each row's own eye, which selects nothing, in one
+   * walk through the list (a second one for a press that was lost). Returns { done, left }: names no longer in the list
+   * are in neither.
    */
-  async function setPartsShown(names, show) {
+  async function setPartsShown(names, show, kind = PARTS) {
     const wanted = new Set(names);
-    const rows = () => partRowsInPage().filter((r) => wanted.has(reader.text(r)));
+    const rows = () => kind.rows().filter((r) => wanted.has(reader.text(r)));
     const wrong = () => rows().filter((r) => isHidden(r) === show);
     const seen = new Set();
     let left = new Set();
     for (let i = 0; i < 2 && (!i || left.size); i++) {
       left = new Set();
-      await walkParts(async () => {
+      await kind.walk(async () => {
         for (const row of wrong()) {
           const eye = row.querySelector(SEL.rowEye);
           if (eye) press(eye);
@@ -2216,7 +2244,31 @@ function createActions(doc, win, SEL, reader) {
     if (partsTriedIn === name) return !!before && before.sketch === name;
     partsTriedIn = name;
     const parts = await partVisibility();
-    if (!parts.size) return true;
+    const done = !parts.size || (await hideForSketch(name, parts, before));
+    return (!parts.surfacesShow || (await hideSurfaces(name))) && done;
+  }
+
+  /**
+   * The surfaces that show, hidden for the open sketch as the parts are: a surface's edge under a press is taken like a
+   * part's. (They stayed in view until 0.79.0; seen live 2026-12-26 across a sketch on Right.) Those the user hid are
+   * not touched, so the rows have to be read, in an open group.
+   */
+  async function hideSurfaces(name) {
+    // Read with its heading in the page: a group the user has open stays open afterwards.
+    await groupInPage(SEL.surfacesGroup);
+    const open = groupOpen(SEL.surfacesGroup);
+    if (!(await revealGroup(SEL.surfacesGroup))) return false;
+    const states = Array.from(await partVisibility(SURFACES));
+    const showing = states.some(([, hidden]) => hidden === null) ? [] : states.filter(([, hidden]) => !hidden).map(([n]) => n);
+    const record = Object.assign({ sketch: name, names: [] }, sketchParts());
+    // Recorded before the presses, for the same reason as the parts.
+    win[SKETCH_KEY] = Object.assign(record, { surfaces: Array.from(new Set([...(record.surfaces || []), ...showing])), opened: record.opened || !open });
+    const done = !!showing.length && !(await setPartsShown(showing, false, SURFACES)).left.length;
+    await scrollPartsToTop();
+    return done;
+  }
+
+  async function hideForSketch(name, parts, before) {
     const states = Array.from(parts);
     // Which of two parts with one name the user hid cannot be told afterwards.
     if (states.some(([, hidden]) => hidden === null)) return false;
@@ -2224,7 +2276,7 @@ function createActions(doc, win, SEL, reader) {
     // Recorded before the press: a hide that takes longer than the wait still has to be undone by closeSketch. What an
     // earlier sketch left hidden (one the user closed by hand) is still to be shown again too.
     const all = before ? before.names === null : showing.length === parts.size;
-    win[SKETCH_KEY] = { sketch: name, names: all ? null : Array.from(new Set([...(before ? before.names : []), ...showing])) };
+    win[SKETCH_KEY] = Object.assign({}, before, { sketch: name, names: all ? null : Array.from(new Set([...(before ? before.names : []), ...showing])) });
     if (!showing.length) return true;
     // The heading's eye hides what still shows in one press, whatever was hidden before. One by one took 13 s for 35 parts
     // (read live 2026-12-25), so that is only for when the press does not take.
@@ -2279,11 +2331,17 @@ function createActions(doc, win, SEL, reader) {
 
   /** Show the parts this session hid for a sketch again, once the sketch is closed or cancelled. */
   async function restoreParts() {
-    const { names } = sketchParts() || {};
+    const { names, surfaces, opened } = sketchParts() || {};
     if (names === undefined) return null;
     let ok;
-    if (names) ok = !(await setPartsShown(names, true)).left.length;
+    if (names) ok = !names.length || !(await setPartsShown(names, true)).left.length;
     else ok = !Array.from((await partVisibility()).values()).some((hidden) => hidden !== false) || (await setAllParts(true));
+    // A group gone from the list since has nothing to show.
+    if (surfaces && (await revealGroup(SEL.surfacesGroup))) {
+      if (surfaces.length) ok = !(await setPartsShown(surfaces, true, SURFACES)).left.length && ok;
+      if (opened && ok) await closeGroup(SEL.surfacesGroup);
+      await scrollPartsToTop();
+    }
     if (ok) win[SKETCH_KEY] = null;
     return ok;
   }
@@ -5773,30 +5831,37 @@ function createActions(doc, win, SEL, reader) {
 
   /** The heading row of a group below the parts ("Surfaces (1)"), or null when it is not rendered. */
   function groupHeading(name) {
-    return Array.from(doc.querySelectorAll(SEL.listItem)).find((el) => {
-      if (!el.classList.contains(SEL.notSelectableClass)) return false;
+    return Array.from(doc.querySelectorAll('.' + SEL.notSelectableClass)).find((el) => {
       const m = SEL.groupHeadingPattern.exec(reader.text(el.querySelector(SEL.listItemName)));
       return !!m && m[1] === name;
     }) || null;
   }
 
+  /** Whether the group whose heading is in the page is open. */
+  function groupOpen(name) {
+    const icon = groupHeading(name) && groupHeading(name).querySelector(SEL.groupExpander + ' svg');
+    return !!icon && icon.classList.contains(SEL.expandedIconClass);
+  }
+
+  async function groupInPage(name) {
+    const box = groupHeading(name) ? null : partsScroller();
+    if (box) await scrollBox(box, box.scrollHeight, 400);
+    return groupHeading(name);
+  }
+
   /** Open a group of the parts list so its rows can be picked. Only the list's view changes. */
   async function revealGroup(name) {
-    if (!groupHeading(name)) {
-      const box = partsScroller();
-      if (box) {
-        await scrollBox(box, box.scrollHeight, 400);
-      }
-    }
-    const open = () => {
-      const icon = groupHeading(name) && groupHeading(name).querySelector(SEL.groupExpander + ' svg');
-      return !!icon && icon.classList.contains(SEL.expandedIconClass);
-    };
-    const h = groupHeading(name);
+    const h = await groupInPage(name);
     if (!h) return false;
-    if (open()) return true;
+    if (groupOpen(name)) return true;
     press(h.querySelector(SEL.groupExpander) || h);
-    return !!(await waitFor(() => open() || null, 2000));
+    return !!(await waitFor(() => groupOpen(name) || null, 2000));
+  }
+
+  /** Close a group that revealGroup opened. */
+  async function closeGroup(name) {
+    const h = await groupInPage(name);
+    if (h && groupOpen(name)) press(h.querySelector(SEL.groupExpander) || h);
   }
 
   /** Part and surface counts, read with the end of the list in view. */
@@ -7837,7 +7902,7 @@ function createActions(doc, win, SEL, reader) {
    */
   function isPartRow(row) {
     if (!row || row.classList.contains(SEL.notSelectableClass) || row.classList.contains(SEL.userFeatureClass)) return false;
-    if (Array.from(row.querySelectorAll('use')).some((u) => (u.getAttribute('href') || u.getAttribute('xlink:href')) === SEL.surfaceIcon)) return false;
+    if (hasSurfaceIcon(row)) return false;
     // The nearest heading above the row must be the Parts heading, if one is in the page.
     // Rows are siblings, so this needs no scan of the whole list.
     for (let el = row.previousElementSibling; el; el = el.previousElementSibling) {

@@ -3588,6 +3588,72 @@ describe('parts hidden while sketching (0.35.0)', () => {
     expect(presses).toHaveLength(1);
   });
 
+  /** The studio with a "Surfaces (n)" group under the parts. Its rows are only in the page while it is open. */
+  function withSurfaces({ hidden = [], open = false, ...rest } = {}) {
+    const page = studio(rest);
+    const { doc, partRows, presses } = page;
+    const names = ['Surface 1', 'Surface 2'];
+    partRows().at(-1).insertAdjacentHTML('afterend', '<div class="os-list-item ns-list-item-not-selectable"><div class="node-expander"><svg></svg></div>' +
+      '<span class="os-list-item-name">Surfaces (2)</span><span class="ns-visibility-icon"></span></div>');
+    const heading = Array.from(doc.querySelectorAll('.' + SEL.notSelectableClass)).find((x) => /Surfaces/.test(x.textContent));
+    const icon = heading.querySelector('svg');
+    const away = new Set(hidden);
+    const titled = () => heading.querySelector(SEL.rowEye).setAttribute('data-bs-original-title', away.size === names.length ? 'Show all surfaces' : SEL.menu.hideAllSurfaces);
+    const rows = () => names.map((n) => Array.from(doc.querySelectorAll('.os-list-item')).find((x) => x.textContent === n)).filter(Boolean);
+    const show = () => {
+      rows().forEach((x) => x.remove());
+      if (!icon.classList.contains('expanded')) return;
+      heading.insertAdjacentHTML('afterend', names.map((n) => row(n, away.has(n)).replace('icon-part', 'icon-surface')).join(''));
+      for (const x of rows()) {
+        x.querySelector(SEL.rowEye).addEventListener('click', () => {
+          presses.push(x.textContent);
+          if (!away.delete(x.textContent)) away.add(x.textContent);
+          x.classList.toggle(SEL.hiddenRowClass);
+          titled();
+        });
+      }
+    };
+    heading.querySelector('.node-expander').addEventListener('click', () => {
+      icon.classList.toggle('expanded');
+      show();
+    });
+    if (open) icon.classList.add('expanded');
+    show();
+    titled();
+    return { ...page, away, isOpen: () => icon.classList.contains('expanded') };
+  }
+
+  it('hides the surfaces too, and closes their group again (0.79.0)', async () => {
+    const { doc, gd, away, presses, hiddenRows, isOpen } = withSurfaces();
+    expect(await gd.hideParts()).toBe(true);
+    expect(hiddenRows()).toBe(3);
+    expect(Array.from(away)).toEqual(['Surface 1', 'Surface 2']);
+    expect(await gd.hideParts()).toBe(true);
+    expect(presses).toEqual([SEL.menu.hideAllParts, 'Surface 1', 'Surface 2']);
+    doc.querySelector('.feature-dialog').remove();
+    expect(await gd.restoreParts()).toBe(true);
+    expect([hiddenRows(), away.size, isOpen()]).toEqual([0, 0, false]);
+    expect(await gd.restoreParts()).toBe(null);
+  });
+
+  it('leaves a surface the user hid, and a group the user opened, as they are (0.79.0)', async () => {
+    const { doc, gd, away, presses, isOpen } = withSurfaces({ hidden: ['Surface 1'], open: true });
+    expect(await gd.hideParts()).toBe(true);
+    expect(away.size).toBe(2);
+    doc.querySelector('.feature-dialog').remove();
+    expect(await gd.restoreParts()).toBe(true);
+    expect(Array.from(away)).toEqual(['Surface 1']);
+    expect(isOpen()).toBe(true);
+    expect(presses.filter((p) => /^Surface/.test(p))).toEqual(['Surface 2', 'Surface 2']);
+  });
+
+  it('does not open the group when every surface is hidden already (0.79.0)', async () => {
+    const { gd, presses, isOpen } = withSurfaces({ hidden: ['Surface 1', 'Surface 2'] });
+    expect(await gd.hideParts()).toBe(true);
+    expect(isOpen()).toBe(false);
+    expect(presses).toEqual([SEL.menu.hideAllParts]);
+  });
+
   it('only hides parts inside an open sketch', async () => {
     const { gd, presses } = studio({ sketch: false });
     expect(await gd.hideParts()).toBe(false);

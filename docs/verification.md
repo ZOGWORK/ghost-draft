@@ -16,6 +16,24 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Surfaces hidden while sketching (0.79.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), 229 features, 76 parts (30 hidden by hand)
+and 2 surfaces. What shows was read from the eyes in the list.
+
+| Check | Result |
+| --- | --- |
+| both surfaces shown, their group open: `newSketch('Right')`, `hideParts()` | true; both hidden |
+| `cancelSketch()` | both shown, the group still open, 9.7 s |
+| Surface 1 hidden by hand, the group closed: `newSketch('Right')`, `hideParts()` | true in 10.3 s; both hidden, only Surface 2 noted as hidden by Ghost Draft |
+| `cancelSketch()` | Surface 2 shown, the group closed again, 8.3 s |
+| the same start, in Sketch 87 opened with `editFeature`: `hideParts()`, then `closeSketch()` with nothing changed | hidden in 13.0 s; closed as `defined` in 23.3 s, with `partsShown: true`, Surface 2 shown and the group closed again |
+| after both, the group opened by hand | Surface 1 still hidden |
+
+The first version walked the parts list from the top for each step and took 19.5 s to hide everything.
+
+Not run live: a Surfaces group longer than the list's window, two surfaces of one name, and a Part Studio with surfaces and no parts.
+
 ## Sketches larger than the model, and `shapes` on Front and Right (0.78.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), 229 features and 76 parts, default planes
@@ -32,7 +50,7 @@ hidden, all sketches cancelled. px/mm as `zoomTo` returned them.
 | the same with a hexagon, a 40 × 8 slot 12 from the lower edge, and the 4 holes on Ø 50 | plate, hole, hexagon and slot as asked; the bolt circle was refused, "The circle does not read its diameter": its lower holes lie across the slot, which was a mistake in the test |
 | Top, [-205, -125] to [205, 125]: 400 × 240 plate on the Origin, `cornerCircles` 360 × 200 with Ø 20 | zoomed out from 2.93 to 1.67 px/mm in 25 s; `defined`, 115 s |
 
-Seen, not changed: surfaces stay visible in a sketch, where parts are hidden.
+Seen, not changed: surfaces stay visible in a sketch, where parts are hidden (changed in 0.79.0).
 
 Not run live: a zoom out in an empty Part Studio, and a slot in a sketch as large as the plate above (its width label needs the view
 further out still).
