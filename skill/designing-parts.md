@@ -142,7 +142,7 @@ Best first: the feature that does the work (hole to hole, or hole to the face th
 ### What the quick actions do for you
 | Action | Good for | Watch out for |
 | --- | --- | --- |
-| `rectangle({width, height, center})` | Centred shapes: with `u` or `v` at 0 it is held by Symmetric about that plane and stays centred at any size | Off an axis, its nearer edge is placed by a plane distance that keeps the centre where you put it. `width`, `height` and `center` take numbers, variables or expressions |
+| `rectangle({width, height, center})` | Centred shapes: with `u` or `v` at 0 it is held by Symmetric about that plane and stays centred at any size | Off an axis, its nearer edge is placed by a plane distance that keeps the centre where you put it. To hold an edge in place while a width `#w` changes, give the centre as `'#w / 2 + 5 mm'`: that edge is dimensioned 5 mm from the plane and the shape grows away from it. `width`, `height` and `center` take numbers, variables or expressions |
 | `circle({diameter, center: [0, 0]})` | Bores and discs on the origin | Away from the origin it is placed by two plane distances. In `shapes`, it lines up with earlier circles instead |
 | `profile({points})` | Outlines with a corner on the origin, where distances from the planes are the sizes, and outlines centred on a plane, which are held Symmetric with whole widths. Points take variables and expressions | Equal only for rounded corners: give other equal sizes the same variable. Elsewhere it is placed by plane distances |
 | `cornerRadius` on a rectangle | Rounded plates: width, height and one radius for all four corners, each a number or a variable | Corners that a person would round last, as edges, belong in a `fillet`. |

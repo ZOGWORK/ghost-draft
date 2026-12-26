@@ -1352,9 +1352,9 @@ describe('rectangles and slots placed by variables (0.52.0)', () => {
     const { placingEdge } = page();
     expect(await placingEdge({ mm: 30 }, { mm: 20 })).toEqual({ at: 20, text: undefined });
     expect(await placingEdge({ mm: 30 }, { mm: 20, text: '#w' })).toEqual({ at: 20, text: '30 mm - #w / 2' });
-    expect(await placingEdge({ mm: -30 }, { mm: 20, text: '#w' })).toEqual({ at: -20, text: '-30 mm + #w / 2' });
+    expect(await placingEdge({ mm: -30 }, { mm: 20, text: '#w' })).toEqual({ at: -20, text: '#w / 2 - 30 mm' });
     expect(await placingEdge({ mm: 40, text: '#l' }, { mm: 5 })).toEqual({ at: 37.5, text: '#l - 2.5 mm' });
-    expect(await placingEdge({ mm: 32, text: '#l - 8 mm' }, { mm: 24, text: '#w + 4 mm' })).toEqual({ at: 20, text: '#l - 8 mm - (#w + 4 mm) / 2' });
+    expect(await placingEdge({ mm: 32, text: '#l - 8 mm' }, { mm: 24, text: '#w + 4 mm' })).toEqual({ at: 20, text: '#l - #w / 2 - 10 mm' });
   });
 
   it('ties an edge to the plane only when it belongs there at every size', async () => {
@@ -1371,15 +1371,32 @@ describe('rectangles and slots placed by variables (0.52.0)', () => {
     const { sumText, lengthOf } = page();
     const read = () => ({ kind: 'length', amount: 40 });
     for (const [a, b, sign, text, mm] of [
-      [{ mm: 20, text: '#l / 2' }, { mm: -20, text: '-#l / 2' }, -1, '#l / 2 - (-#l / 2)', 40],
-      [{ mm: 20, text: '#l / 2' }, { mm: -5 }, -1, '#l / 2 - (-5 mm)', 25],
-      [{ mm: 12.5 }, { mm: -20, text: '#l - 60 mm' }, 1, '12.5 mm + (#l - 60 mm)', -7.5],
-      [{ mm: 0 }, { mm: 40, text: '#l' }, -1, '0 mm - #l', -40],
-      [{ mm: 100 }, { mm: 10 }, -1, '100 mm - 10 mm', 90],
+      [{ mm: 20, text: '#l / 2' }, { mm: -20, text: '-#l / 2' }, -1, '#l', 40],
+      [{ mm: 20, text: '#l / 2' }, { mm: -5 }, -1, '#l / 2 + 5 mm', 25],
+      [{ mm: 12.5 }, { mm: -20, text: '#l - 60 mm' }, 1, '#l - 47.5 mm', -7.5],
+      [{ mm: 0 }, { mm: 40, text: '#l' }, -1, '-#l', -40],
+      [{ mm: 100 }, { mm: 10 }, -1, '90 mm', 90],
     ]) {
       expect(sumText(a, b, sign)).toBe(text);
       expect(lengthOf(text, read).mm).toBeCloseTo(mm, 9);
     }
+  });
+
+  it('types what a person would: the same value in fewer words (0.80.0)', () => {
+    const { plainText, lengthOf } = page();
+    const values = { w: 20, l: 40, t: 3.7 };
+    const read = (name) => ({ kind: 'length', amount: values[name] });
+    for (const [text, plain] of [
+      ['#w / 2 + 5 mm - #w / 2', '5 mm'], ['2 * (#w / 2 - 8 mm)', '#w - 16 mm'], ['(#w - (#w - 2 * #t)) / 2', '#t'],
+      ['(#w - #l) / 2 - (#w / 2 - #l)', '#l / 2'], ['#w / 2 - #w / 2', '0 mm'], ['-(3 mm - #w)', '#w - 3 mm'],
+      ['#w + #w / 2', '1.5 * #w'], ['(#w / 3) + 1 mm + 1 mm', '#w / 3 + 2 mm'], ['-(#w + 2 mm) - 1 mm', '-#w - 3 mm'],
+    ]) {
+      expect(plainText(text)).toBe(plain);
+      expect(lengthOf(plain, read).mm).toBeCloseTo(lengthOf(text, read).mm, 9);
+    }
+    // No shorter, more than a sum, another unit, or a number variable in a product: as it is.
+    for (const text of ['#w', '#l - 8 mm', '5 mm + #w / 2', '2 mm + #w * #l / #l + 3 mm', '#w * #l / (10 mm) + 0 mm', '(#w - 1 in) - (#w - 2 in)', '#t + 2 * 5 mm * #w', '#w +'])
+      expect(plainText(text)).toBe(text);
   });
 
   it('takes expressions for a rectangle\'s centre and a slot\'s ends, and says which one is wrong', async () => {
@@ -1404,9 +1421,13 @@ describe('rectangles and slots placed by variables (0.52.0)', () => {
     const T = [[-20, 0], [20, 0], [20, 10], [5, 10], [5, 30], [-5, 30], [-5, 10], [-20, 10]];
     expect((await ties(T)).pairs).toEqual([[{ i: 1, j: 0, value: 40 }, { i: 3, j: 6, value: 10 }], []]);
     const u = ['-#l / 2', '#l / 2', '#l / 2', '#gap - 5 mm', '#gap - 5 mm', '5 mm - #gap', '5 mm - #gap', '-#l / 2'];
-    expect((await ties(T, u.map((t) => [t]))).pairs[0]).toEqual([{ i: 1, j: 0, value: '#l' }, { i: 3, j: 6, value: '2 * (#gap - 5 mm)' }]);
+    expect((await ties(T, u.map((t) => [t]))).pairs[0]).toEqual([{ i: 1, j: 0, value: '#l' }, { i: 3, j: 6, value: '2 * #gap - 10 mm' }]);
     // Mirrored only while #l is 40: no Symmetric, so the left side stays where it was put.
     expect((await ties([[-20, 0], [20, 0], [20, 10], [-20, 10]], [undefined, ['#l / 2'], ['#l / 2']])).pairs[0]).toEqual([]);
+    // Only the negative side given as text: the whole width is still positive, in mm and where a unit keeps it as given.
+    const left = async (text) => (await ties([[-5, 0], [5, 0], [5, 10], [-5, 10]], [[text], undefined, undefined, [text]])).pairs[0][0].value;
+    expect(await left('#gap - #gap - 5 mm')).toBe('10 mm');
+    expect(await left('#gap - 0.5 cm - #gap')).toBe('-2 * (#gap - 0.5 cm - #gap)');
     // Upright only while #gap is 10.
     const thin = [undefined, undefined, undefined, ['#gap'], [undefined, '#w'], [undefined, '#w']];
     expect((await ties(L, thin)).problem).toMatch(/Points 3 and 4 have the same u only at the variables' values now/);
@@ -1431,7 +1452,7 @@ describe('rectangles and slots placed by variables (0.52.0)', () => {
     const typed = (u, v) => [undefined, [u], ['#l + 10 mm', v], ['#l + 10 mm'], undefined];
     expect((await joins(plate, typed('#l + 10 mm - #gap', '5 mm + #gap')))[0]).toMatchObject({ broken: false, radius: { text: '#gap' } });
     expect((await joins(plate, typed('#l', '15 mm')))[0]).toMatchObject({ broken: false, radius: { text: undefined } });
-    expect((await joins(plate, typed('#l + 10 mm - #gap / 2 - 5 mm', '10 mm + #gap / 2')))[0].radius.text).toMatch(/^#l \+ 10 mm - /);
+    expect((await joins(plate, typed('#l + 10 mm - #gap / 2 - 5 mm', '10 mm + #gap / 2')))[0].radius.text).toBe('#gap / 2 + 5 mm');
     // Always 10 mm, so typed as a number, and Equal to another corner of 10 mm.
     expect((await joins(plate, typed('#l')))[0]).toMatchObject({ broken: false, radius: { mm: 10, text: undefined } });
     // The corner is round only while #gap is 10.
@@ -1639,7 +1660,7 @@ describe('rectangles and slots placed by variables (0.52.0)', () => {
   it('writes a whole width from half of one', () => {
     const { doubledText, lengthOf } = page();
     const read = () => ({ kind: 'length', amount: 40 });
-    for (const [half, whole, mm] of [['#l / 2', '#l', 40], ['#l/2', '#l', 40], ['#l', '2 * (#l)', 80], ['#l / 2 - 3 mm', '2 * (#l / 2 - 3 mm)', 34], ['#l * 3 / 2', '2 * (#l * 3 / 2)', 120]]) {
+    for (const [half, whole, mm] of [['#l / 2', '#l', 40], ['#l/2', '#l', 40], ['#l', '2 * #l', 80], ['#l / 2 - 3 mm', '#l - 6 mm', 34], ['#l * 3 / 2', '3 * #l', 120]]) {
       expect(doubledText(half)).toBe(whole);
       expect(lengthOf(whole, read).mm).toBeCloseTo(mm, 9);
     }
@@ -3011,8 +3032,8 @@ describe('circles lined up with earlier ones (0.60.0)', () => {
     // Sizes by variables: the gap follows both. A centre that only agrees today is not the same centre.
     const w = { rectangle: { ...plate.rectangle, typed: { width: '#w', center: ['#w / 2 + 10 mm', undefined] } } };
     const own = { ...holes, typed: { width: '#w - 20 mm', center: ['#w / 2 + 10 mm', undefined] } };
-    expect(gaps(own, [w])[0]).toEqual(['u from the left edge of shape 0', 10, '(#w - (#w - 20 mm)) / 2', 50]);
-    expect(gaps({ ...own, typed: { center: own.typed.center } }, [w])[0][2]).toBe('(#w - 60 mm) / 2');
+    expect(gaps(own, [w])[0]).toEqual(['u from the left edge of shape 0', 10, '10 mm', 50]);
+    expect(gaps({ ...own, typed: { center: own.typed.center } }, [w])[0][2]).toBe('#w / 2 - 30 mm');
     expect(gaps(holes, [w])[0]).toBeUndefined();
   });
 
@@ -3023,7 +3044,7 @@ describe('circles lined up with earlier ones (0.60.0)', () => {
     expect(gd.slotEnds({ ...slot, along: 'v' })).toMatchObject({ from: [40, 5], to: [40, 35] });
     const typed = { length: '#l', center: ['#c', '#h / 2'] };
     expect(gd.slotEnds({ ...slot, typed })).toMatchObject({ span: '#l', typed: { from: ['#c - #l / 2', '#h / 2'], to: ['#c + #l / 2', '#h / 2'] } });
-    expect(gd.slotEnds({ ...slot, center: [0, 20], typed: { length: '#l - 2 mm' } }).typed.from[0]).toBe('-(#l - 2 mm) / 2');
+    expect(gd.slotEnds({ ...slot, center: [0, 20], typed: { length: '#l - 2 mm' } }).typed.from[0]).toBe('1 mm - #l / 2');
     // The outline closes smoothly round both ends.
     const plan = gd.planProfile(gd.slotOutline(gd.slotEnds(slot)));
     expect(plan.ok).toBe(true);

@@ -1862,8 +1862,8 @@ function createActions(doc, win, SEL, reader) {
       const r = earlier[of].rectangle;
       const outer = [r.width, r.height][i];
       const [a, b] = [r.typed || {}, typed].map((t) => t[names[i]]);
-      const text = !(a || b) ? undefined : own[i] === 0 ? lengthText(outer, a, true) + ' / 2'
-        : '(' + lengthText(outer, a) + ' - ' + lengthText(own[i], b, true) + ') / 2';
+      const text = !(a || b) ? undefined : plainText(own[i] === 0 ? lengthText(outer, a, true) + ' / 2'
+        : '(' + lengthText(outer, a) + ' - ' + lengthText(own[i], b, true) + ') / 2');
       out[i] = relatedTo({ of, edge: i ? 'bottom' : 'left' }, i, earlier, (outer - own[i]) / 2, text, own);
     }
     return out;
@@ -1941,7 +1941,7 @@ function createActions(doc, win, SEL, reader) {
     const ref = shape.ref || relatedPick(from, center);
     const place = relatedLabel(from, which, ref, own ? own[0] : center, (shape.diameter || 0) / 2, Object.assign({ pxPerMm: frame.pxPerMm }, around));
     const mm = Math.abs(from.mm);
-    const value = from.text ? (from.mm < 0 ? '-(' + from.text + ')' : from.text) : mm;
+    const value = from.text ? (from.mm < 0 ? plainText('-(' + from.text + ')') : from.text) : mm;
     const d = await dimensionBetween(own ? { kind: 'parallel', lines: [edgeLine(from.target.rectangle, from.edge), own], value, place }
       : { kind: which ? 'vertical' : 'horizontal', from: ref, to: center, value, place }, frame);
     key('Escape');
@@ -2497,8 +2497,36 @@ function createActions(doc, win, SEL, reader) {
     return operand && !/^#\w+$/.test(out) && (text || mm < 0) ? '(' + out + ')' : out;
   }
 
+  /**
+   * An expression put together here as a person would type it: '#w / 2 + 5 mm - #w / 2' is '5 mm', '2 * (#w / 2 - 8 mm)'
+   * is '#w - 16 mm'. How much of each variable is in it is found by working it out with that one at 1 and the rest at 0.
+   * Left as it is when it is more than a sum of those (a variable times another, or below a division), when a unit other
+   * than mm is in it, and when the sum would not be shorter. Exported for tests.
+   */
+  function plainText(text) {
+    if (/[\d.]\s*(?:cm|m|in|ft)\b/.test(text)) return text;
+    const names = Array.from(new Set(Array.from(text.matchAll(/#(\w+)/g), (m) => m[1])));
+    const at = (value) => {
+      const r = lengthOf(text, (name) => ({ kind: 'length', amount: value(names.indexOf(name)) }));
+      return r.problem ? NaN : r.mm;
+    };
+    const tidy = (n) => Math.round(n * 1e9) / 1e9;
+    const rest = tidy(at(() => 0));
+    const parts = names.map((_, i) => tidy(at((k) => (k === i ? 1 : 0)) - rest));
+    const probe = (i) => 3.7 + 1.9 * i;
+    if (!(Math.abs(parts.reduce((s, n, i) => s + n * probe(i), rest) - at(probe)) < 1e-6)) return text;
+    const terms = parts.map((n, i) => {
+      const [much, name] = [Math.abs(n), '#' + names[i]];
+      const share = Math.round(1 / much);
+      return { n, text: much === 1 ? name : share > 1 && Math.abs(much - 1 / share) < 1e-9 ? name + ' / ' + share : much + ' * ' + name };
+    }).concat({ n: rest, text: lengthText(Math.abs(rest)) }).filter((t) => t.n);
+    const [first, ...others] = [...terms.filter((t) => t.n > 0), ...terms.filter((t) => t.n < 0)];
+    const out = !first ? '0 mm' : (first.n < 0 ? '-' : '') + first.text + others.map((t) => (t.n < 0 ? ' - ' : ' + ') + t.text).join('');
+    return out.length < text.length ? out : text;
+  }
+
   /** a - b (or a + b with sign 1) as text, each given as { mm, text }. */
-  const sumText = (a, b, sign = -1) => lengthText(a.mm, a.text) + (sign < 0 ? ' - ' : ' + ') + lengthText(b.mm, b.text, true);
+  const sumText = (a, b, sign = -1) => plainText(lengthText(a.mm, a.text) + (sign < 0 ? ' - ' : ' + ') + lengthText(b.mm, b.text, true));
 
   /**
    * The edge that places a shape of `size` centred at `centre` ({ mm, text }), across one axis: the one nearer the
@@ -2511,7 +2539,7 @@ function createActions(doc, win, SEL, reader) {
     const side = (sign) => ({
       at: centre.mm + (sign * size.mm) / 2,
       text: !varies ? undefined : size.text
-        ? lengthText(centre.mm, centre.text) + (sign < 0 ? ' - ' : ' + ') + lengthText(size.mm, size.text, true) + ' / 2'
+        ? plainText(lengthText(centre.mm, centre.text) + (sign < 0 ? ' - ' : ' + ') + lengthText(size.mm, size.text, true) + ' / 2')
         : sumText(centre, { mm: size.mm / 2 }, sign),
     });
     const near = Math.abs(side(-1).at) <= Math.abs(side(1).at) ? -1 : 1;
@@ -2745,7 +2773,7 @@ function createActions(doc, win, SEL, reader) {
   /** Twice a length given as text: '#w / 2' is half of a size that has a name, so that size. */
   function doubledText(text) {
     const half = /^(#\w+)\s*\/\s*2$/.exec(text);
-    return half ? half[1] : '2 * (' + text + ')';
+    return half ? half[1] : plainText('2 * (' + text + ')');
   }
 
   /**
@@ -2783,7 +2811,7 @@ function createActions(doc, win, SEL, reader) {
           const [a, b] = [at(i, w), at(j, w)];
           if ((a.text || b.text) && !(await staysZero(sumText(a, b, 1)))) continue;
           taken.add(rootOf(groups[w], i)).add(rootOf(groups[w], j));
-          pairs[w].push({ i, j, value: a.text ? doubledText(a.text) : b.text ? '-' + doubledText('(' + b.text + ')') : 2 * a.mm });
+          pairs[w].push({ i, j, value: a.text ? doubledText(a.text) : b.text ? plainText('-2 * (' + b.text + ')') : 2 * a.mm });
           break;
         }
       }
@@ -3397,7 +3425,7 @@ function createActions(doc, win, SEL, reader) {
       const own = typed.center && typed.center[i];
       if (related[i]) return undefined;
       if (i !== which || !(own || size.text)) return own;
-      return c === 0 ? (sign < 0 ? '-' : '') + (size.text || lengthText(size.mm)) : lengthText(c, own) + (sign < 0 ? ' - ' : ' + ') + (size.text || lengthText(size.mm));
+      return plainText(c === 0 ? (sign < 0 ? '-' : '') + (size.text || lengthText(size.mm)) : lengthText(c, own) + (sign < 0 ? ' - ' : ' + ') + (size.text || lengthText(size.mm)));
     });
     return { from: end(-1), to: end(1), width, span: typed.length || length, related, typed: { width: typed.width, from: text(-1), to: text(1) } };
   }
@@ -4449,7 +4477,7 @@ function createActions(doc, win, SEL, reader) {
       if (!size || (!size.ok && !size.left)) {
         const to = holes[hold.holes[0]];
         const kind = hold.holes.length === 2 ? 'aligned' : hold.axis ? 'horizontal' : 'vertical';
-        size = await dimensionBetween({ kind, from: center, to, value: typed.pitchDiameter ? '(' + typed.pitchDiameter + ') / 2' : R });
+        size = await dimensionBetween({ kind, from: center, to, value: typed.pitchDiameter ? plainText('(' + typed.pitchDiameter + ') / 2') : R });
       }
       if (!size.ok) return { ok: false, placed, turn, size, reason: 'The pitch diameter was not set: ' + size.reason };
       const read = [];
@@ -7536,7 +7564,7 @@ function createActions(doc, win, SEL, reader) {
       const free = near ? freeAngles(frame, center, reach, towards, near) : { angle: towards };
       size = await dimensionBetween({ kind: 'diameter', center, size: a, ...free, value: typed.diameter || diameter });
     }
-    if (!size || (!size.ok && !size.left)) size = await dimensionBetween({ kind: 'vertical', from: center, to: corner, value: typed.diameter ? '(' + typed.diameter + ') / 2' : a });
+    if (!size || (!size.ok && !size.left)) size = await dimensionBetween({ kind: 'vertical', from: center, to: corner, value: typed.diameter ? plainText('(' + typed.diameter + ') / 2') : a });
     if (!size.ok) return left({ placed, horizontal, size, reason: 'The polygon\'s size was not set: ' + size.reason });
     // Sized and level, only a centre that is held leaves the sketch defined.
     if (onPoint) {
@@ -8335,7 +8363,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, sumText, placingEdge, slotTwin, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, plainText, sumText, placingEdge, slotTwin, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),
