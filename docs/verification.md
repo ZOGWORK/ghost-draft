@@ -16,6 +16,26 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Slots in `shapes`, tied to their plate (0.76.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), on Top, default planes hidden. Volumes in
+mm³ after a 4 mm extrude. `#gd_w` is 80 mm, `#gd_s` 10.
+
+| Check | Result |
+| --- | --- |
+| `rectangle` `#gd_w` × 50 on `['#gd_w / 2 + 5 mm', 30]`; `slot` `#gd_w / 2` × 8 on `['#gd_w / 2 + 5 mm', { of: 0, edge: 'top', by: 10 }]`; `slot` 30 × 10 on the plate's center | 20 and 10 from the plate's left and top edge, 25 and 25 from its left and lower edge; `defined`. Sketch 84, Extrude 81, Part 73: 13004.7788, computed 13004.779. The run itself ended in a refusal, see below |
+| the plate's 5 mm from the plane changed to 12 with `editDimension` | 13004.7788 again: both slots moved with it |
+| `#gd_w` 100 | 16684.7788, computed 16684.779. Set back to 80 |
+| `rectangle` 70 × 44 on [42, 27]; `slot` 16 × 6 `along: 'v'` on `[{ of: 0, edge: 'right', by: 10 }, 27]`; `circle` Ø 6 on [20, 27] | `defined`, 124 s; 10 from the right edge, 14 from the lower edge, and the circle after the slot is where it was asked. Sketch 85, Extrude 82, Part 74: 11709.80533, computed 11709.805 |
+| 60 × 40 plate and `slot` `#gd_w / 4` × `#gd_s` both on the Origin, then `circle` Ø 6 on [22, 0] | `defined`, 151 s; the slot has only its length and width as dimensions, Symmetric holds it. The circle's first pick measured 0.006 mm to the slot's centre line, was undone and made again from the plane: 22. Cancelled |
+
+The refusal: the second slot of the first run was exact, but its far end read [30, 30], the near end's place. The near end was still
+selected when the far end was pressed. Repeated by hand with `pointAt`: with [60, 30] selected, a press on [30, 30] read [60, 30] 66 ms
+later, while the readout changes 230 to 270 ms after a press and empties 130 to 165 ms after Space (six reads). With 0.76.0 the
+selection is let go before each press.
+
+Not run live: `align: false` on a slot, a slot in a rounded plate, and planes other than Top.
+
 ## Corner holes and windows tied to their plate (0.75.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), on Top, default planes hidden. Volumes in

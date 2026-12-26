@@ -1069,13 +1069,14 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * Let go of everything selected with Space, Onshape's own key for it: the readout is empty about 0.1 s later (read live
-   * 2026-12-25), where Escape does nothing in some browsers. Returns whether it is empty.
+   * 2026-12-25), where Escape does nothing in some browsers. Returns whether it is empty. The wait is far longer than
+   * that for a busy page: given up on too early, the press that follows selects the thing again.
    */
   async function letGo() {
     // Sent to a focused field the key would be typed into it.
     if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.blur) doc.activeElement.blur();
     key(' ');
-    return !!(await waitFor(() => !readout(), 500, 30));
+    return !!(await waitFor(() => !readout(), 1500, 30));
   }
 
   /**
@@ -1113,15 +1114,29 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
+   * Press at (x, y), read what that selected once fits(text), and let go of it. The readout changes about 0.25 s after
+   * the press, so what an earlier press left selected is let go first: its text would be read as this press's (seen
+   * live 2026-12-26: a slot's far end read as its near one, and an exact slot was refused). null when it stays.
+   */
+  async function readPress(vp, x, y, fits, wait, linger) {
+    if (readout() && !(await letGo())) {
+      key('Escape');
+      if (!(await waitFor(() => !readout(), 500, 30))) return null;
+    }
+    await iconsGone(vp, x, y);
+    await pressCanvas(vp, x, y, null, false, READING);
+    const text = await readoutFor(fits, wait, linger);
+    await deselect(vp, x, y);
+    return text;
+  }
+
+  /**
    * Model coordinates [x, y, z] in mm of the sketch point under a viewport press, read from Onshape's
    * selection readout ("Point: 0.000mm 19.060mm -24.919mm"). Lets go of it afterwards, since selections in a
    * sketch accumulate. null when the press did not select exactly one point.
    */
   async function pointAt(vp, x, y, wait = 2500, linger = undefined) {
-    await iconsGone(vp, x, y);
-    await pressCanvas(vp, x, y, null, false, READING);
-    const text = await readoutFor((t) => /^Point:/.test(t), wait, linger);
-    await deselect(vp, x, y);
+    const text = await readPress(vp, x, y, (t) => /^Point:/.test(t), wait, linger);
     if (!text) return null;
     const nums = (text.match(/-?[\d.]+(?=\s*mm)/g) || []).map(Number);
     return nums.length === 3 ? nums : null;
@@ -1139,11 +1154,7 @@ function createActions(doc, win, SEL, reader) {
 
   /** The selection readout for a press at (x, y) once it matches pattern (any text when none), or null. */
   async function readoutAt(vp, x, y, pattern, wait = 2500) {
-    await iconsGone(vp, x, y);
-    await pressCanvas(vp, x, y, null, false, READING);
-    const text = await readoutFor((t) => !pattern || pattern.test(t), wait);
-    await deselect(vp, x, y);
-    return text;
+    return readPress(vp, x, y, (t) => !pattern || pattern.test(t), wait);
   }
 
   /**
@@ -1828,7 +1839,8 @@ function createActions(doc, win, SEL, reader) {
       const r = earlier[of].rectangle;
       const outer = [r.width, r.height][i];
       const [a, b] = [r.typed || {}, typed].map((t) => t[names[i]]);
-      const text = a || b ? '(' + lengthText(outer, a) + ' - ' + lengthText(own[i], b, true) + ') / 2' : undefined;
+      const text = !(a || b) ? undefined : own[i] === 0 ? lengthText(outer, a, true) + ' / 2'
+        : '(' + lengthText(outer, a) + ' - ' + lengthText(own[i], b, true) + ') / 2';
       out[i] = relatedTo({ of, edge: i ? 'bottom' : 'left' }, i, earlier, (outer - own[i]) / 2, text, own);
     }
     return out;
@@ -1871,6 +1883,23 @@ function createActions(doc, win, SEL, reader) {
     return spots.find(free) || spots[0];
   }
 
+  /**
+   * Where to press an edge beside a slot from `from` to `to` that is still `half` mm to each side: Onshape draws it 20 mm wide
+   * whatever is asked, so one 10 mm from the edge has its side lying on it. The middle of the longer free piece of the edge,
+   * or undefined (the usual spot) when neither is `least` mm long. Exported for tests.
+   */
+  function edgeBeside({ target, edge }, from, to, half, least) {
+    const [p, q] = edgeLine(target.rectangle, edge);
+    const other = 1 - EDGES[edge][0];
+    const lo = Math.min(from[other], to[other]) - half;
+    const hi = Math.max(from[other], to[other]) + half;
+    const [a] = [[p[other], lo], [hi, q[other]]].sort((x, y) => y[1] - y[0] - (x[1] - x[0]));
+    if (a[1] - a[0] < least) return undefined;
+    const out = p.slice();
+    out[other] = (Math.max(a[0], p[other]) + Math.min(a[1], q[other])) / 2;
+    return out;
+  }
+
   /** The straight part of a rectangle's edge, as two points in mm. */
   function edgeLine({ center, width, height, cornerRadius = 0 }, edge) {
     const [which, sign] = EDGES[edge];
@@ -1881,11 +1910,12 @@ function createActions(doc, win, SEL, reader) {
   /**
    * The dimension for one coordinate given from another shape (see relatedTo), proved by reading back the point that
    * `landed` looks at. shape: the circle ({ diameter }) or rectangle ({ width, height }) being placed, with its center.
+   * ref: where to press on the other shape, when the usual spot is taken.
    */
   async function placeRelated(frame, shape, which, from, around, landed) {
     const { center } = shape;
     const own = shape.diameter === undefined ? edgeLine({ ...shape, cornerRadius: 0 }, from.edge) : null;
-    const ref = relatedPick(from, center);
+    const ref = shape.ref || relatedPick(from, center);
     const place = relatedLabel(from, which, ref, own ? own[0] : center, (shape.diameter || 0) / 2, Object.assign({ pxPerMm: frame.pxPerMm }, around));
     const mm = Math.abs(from.mm);
     const value = from.text ? (from.mm < 0 ? '-(' + from.text + ')' : from.text) : mm;
@@ -3170,12 +3200,12 @@ function createActions(doc, win, SEL, reader) {
     return r.problem ? { ok: false, reason: r.problem } : iconsHidden(() => drawProfile(r.options));
   };
 
-  const SHAPE_KINDS = ['rectangle', 'circle', 'cornerCircles', 'boltCircle', 'profile', 'mirror', 'pattern'];
+  const SHAPE_KINDS = ['rectangle', 'circle', 'cornerCircles', 'boltCircle', 'slot', 'profile', 'mirror', 'pattern'];
 
-  // Whether a shapes() item is drawn as construction geometry.
+  // Whether a shapes() item is drawn as construction geometry, or on some (a slot on its centre line).
   const constructionOf = (item) => {
     const [kind] = Object.keys(item);
-    return kind === 'cornerCircles' || kind === 'boltCircle' || !!(item[kind] && item[kind].construction === true);
+    return ['cornerCircles', 'boltCircle', 'slot'].includes(kind) || !!(item[kind] && item[kind].construction === true);
   };
 
   /**
@@ -3193,7 +3223,7 @@ function createActions(doc, win, SEL, reader) {
       const points = kind === 'boltCircle' ? boltHoles(o) : cornersOf(o);
       return { picks: points.map(([u, v]) => [u, v - o.diameter / 2]), points, circles: points.map((center) => ({ center, diameter: o.diameter })), segments: [] };
     }
-    const plan = planProfile(kind === 'profile' ? o : o.cornerRadius !== undefined ? roundedRectangle(o)
+    const plan = planProfile(kind === 'slot' ? slotOutline(slotEnds(o)) : kind === 'profile' ? o : o.cornerRadius !== undefined ? roundedRectangle(o)
       : rectangleProfile(o));
     const picks = plan.segments.map((sg) => {
       if (sg.kind === 'line') return [(sg.from[0] + sg.to[0]) / 2, (sg.from[1] + sg.to[1]) / 2];
@@ -3249,6 +3279,32 @@ function createActions(doc, win, SEL, reader) {
     if (!boltHold(o)) return 'boltCircle angle must put a hole level with or upright from the centre, or two holes level with each other, so that a constraint can hold it';
     return null;
   }
+
+  /** The centres of a slot's round ends from its middle and the length between them, as slotSketch takes them. */
+  function slotEnds({ center, length, width, along = 'u', related = [], typed = {} }) {
+    const which = along === 'v' ? 1 : 0;
+    const size = { mm: length / 2, text: typed.length && lengthText(length, typed.length, true) + ' / 2' };
+    const end = (sign) => center.map((c, i) => (i === which ? c + sign * size.mm : c));
+    const text = (sign) => center.map((c, i) => {
+      const own = typed.center && typed.center[i];
+      if (related[i]) return undefined;
+      if (i !== which || !(own || size.text)) return own;
+      return c === 0 ? (sign < 0 ? '-' : '') + (size.text || lengthText(size.mm)) : lengthText(c, own) + (sign < 0 ? ' - ' : ' + ') + (size.text || lengthText(size.mm));
+    });
+    return { from: end(-1), to: end(1), width, span: typed.length || length, related, typed: { width: typed.width, from: text(-1), to: text(1) } };
+  }
+
+  /** A slot's outline round the line between its ends' centres, for planProfile. */
+  function slotOutline({ from, to, width }) {
+    const len = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    const out = [((from[1] - to[1]) / len) * (width / 2), ((to[0] - from[0]) / len) * (width / 2)];
+    const at = (p, side) => [p[0] + side * out[0], p[1] + side * out[1]];
+    return { points: [at(from, -1), at(to, -1), { to: at(to, 1), arc: 'tangent' }, at(from, 1)], close: 'tangent' };
+  }
+
+  // The box a shape is centred by, for relatedTo and centredIn: a slot's is its centre line.
+  const boxOf = (kind, o) => (kind !== 'slot' ? o : Object.assign({}, o, o.along === 'v' ? { width: 0, height: o.length } : { width: o.length, height: 0 },
+    { typed: o.typed && Object.assign({}, o.typed, { width: o.along === 'v' ? undefined : o.typed.length, height: o.along === 'v' ? o.typed.length : undefined }) }));
 
   function rectangleProfile({ width, height, center: [cu, cv] }) {
     const x0 = cu - width / 2;
@@ -4335,6 +4391,7 @@ function createActions(doc, win, SEL, reader) {
    *   { rectangle: { width, height, center, cornerRadius } }, { circle: { diameter, center } },
    *   { cornerCircles: { width, height, center, diameter } } (see placedCornerCircles),
    *   { boltCircle: { count, pitchDiameter, diameter, center, angle } } (see placedBoltCircle),
+   *   { slot: { center, length, width, along: 'u' | 'v' } }, length between the centres of its round ends (see slotSketch),
    *   { profile: { points, close } }, { mirror: { of: [indexes], about: 'u' | 'v' } },
    *   { pattern: { of: [indexes], count, spacing, along: 'u' | 'v' } }
    * construction: true on a rectangle, circle or profile draws it as construction geometry (see
@@ -4357,7 +4414,7 @@ function createActions(doc, win, SEL, reader) {
     for (const [i, item] of list.entries()) {
       const kinds = item && typeof item === 'object' ? Object.keys(item) : [];
       if (kinds.length !== 1 || !SHAPE_KINDS.includes(kinds[0]) || !item[kinds[0]] || typeof item[kinds[0]] !== 'object') {
-        return { ok: false, reason: 'Shape ' + i + ' must be one of { rectangle }, { circle }, { cornerCircles }, { boltCircle }, { profile }, { mirror }, { pattern }' };
+        return { ok: false, reason: 'Shape ' + i + ' must be one of { rectangle }, { circle }, { cornerCircles }, { boltCircle }, { slot }, { profile }, { mirror }, { pattern }' };
       }
       if (kinds[0] === 'pattern') {
         const { of, count, spacing, along } = item.pattern;
@@ -4428,7 +4485,7 @@ function createActions(doc, win, SEL, reader) {
         return { ok: false, reason: 'Shape ' + i + ': equal is for a circle, and true or false' };
       }
       if (o.align !== undefined && (kinds[0] === 'profile' || typeof o.align !== 'boolean')) {
-        return { ok: false, reason: 'Shape ' + i + ': align is for a circle, boltCircle, rectangle or cornerCircles, and true or false' };
+        return { ok: false, reason: 'Shape ' + i + ': align is for a circle, boltCircle, rectangle, cornerCircles or slot, and true or false' };
       }
       const at = Array.isArray(o.center) && o.center.length === 2 ? o.center : null;
       if (kinds[0] === 'circle' && !(at && finiteMm(o.diameter, ...at) && o.diameter > 0)) {
@@ -4440,12 +4497,15 @@ function createActions(doc, win, SEL, reader) {
       if (kinds[0] === 'cornerCircles' && !(at && finiteMm(o.width, o.height, o.diameter, ...at) && o.diameter > 0 && Math.min(o.width, o.height) > o.diameter)) {
         return { ok: false, reason: 'Shape ' + i + ': cornerCircles needs center: [u, v], diameter > 0, and width and height (the spacings) more than the diameter, in mm' };
       }
+      if (kinds[0] === 'slot' && !(at && finiteMm(o.length, o.width, ...at) && o.length > 0 && o.width > 0 && ['u', 'v', undefined].includes(o.along) && !o.construction)) {
+        return { ok: false, reason: 'Shape ' + i + ": a slot needs center: [u, v], length (between the centres of its ends) and width > 0 in mm, and along: 'u' or 'v'; it cannot be construction, and for a sloping one use slot()" };
+      }
       if (kinds[0] === 'boltCircle' && boltProblem(o)) return { ok: false, reason: 'Shape ' + i + ': ' + boltProblem(o) };
       if (kinds[0] === 'rectangle' && o.cornerRadius !== undefined && !roundedOk(o)) {
         return { ok: false, reason: 'Shape ' + i + ': cornerRadius must be positive and under half of width and height' };
       }
     }
-    const frame = await openSketchView();
+    let frame = await openSketchView();
     if (!frame.ok) return frame;
     const done = [];
     const circles = [];
@@ -4453,8 +4513,8 @@ function createActions(doc, win, SEL, reader) {
     for (const item of list) {
       const [kind] = Object.keys(item);
       let options = item[kind];
-      if (['rectangle', 'cornerCircles'].includes(kind) && options.align !== false) {
-        const related = centredIn(options, list.slice(0, list.indexOf(item)), 14 / frame.pxPerMm);
+      if (['rectangle', 'cornerCircles', 'slot'].includes(kind) && options.align !== false) {
+        const related = centredIn(boxOf(kind, options), list.slice(0, list.indexOf(item)), 14 / frame.pxPerMm);
         if (related.some(Boolean)) options = Object.assign({}, options, { related });
       }
       let r;
@@ -4463,6 +4523,13 @@ function createActions(doc, win, SEL, reader) {
       if (kind === 'rectangle') {
         const box = Object.assign({}, options, { around });
         r = options.cornerRadius !== undefined ? await placedRounded(box, frame) : await placedRectangle(box, frame);
+      }
+      if (kind === 'slot') {
+        r = await slotSketch(Object.assign(slotEnds(options), { around }));
+        // Its width label can need the view further out and back in again.
+        const next = r.ok ? await openSketchView() : frame;
+        if (next.ok) frame = next;
+        else r = Object.assign({}, r, { ok: false, sketchModified: true, reason: 'The view could not be measured after the slot: ' + next.reason });
       }
       if (kind === 'profile') r = await drawProfile(options, frame);
       if (kind === 'cornerCircles') r = await placedCornerCircles(Object.assign({}, options, { around }), frame);
@@ -4514,7 +4581,7 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * The coordinates of a shape's center given from earlier shapes (see relatedTo) as numbers, and those relations.
-   * sized: it is placed by its edges, so it needs its width and height for that.
+   * sized: it is placed by its edges, so by these sizes across and up (null: none that way).
    */
   async function resolveRelated(options, earlier, sized) {
     const out = Object.assign({}, options);
@@ -4526,7 +4593,11 @@ function createActions(doc, win, SEL, reader) {
     let own;
     if (sized) {
       own = [];
-      for (const k of ['width', 'height']) {
+      for (const k of sized) {
+        if (!k) {
+          own.push(0);
+          continue;
+        }
         const size = typeof options[k] === 'string' ? await lengthNow(options[k]) : { mm: options[k] };
         if (size.problem) return { problem: k + ': ' + size.problem };
         if (!(finiteMm(size.mm) && size.mm > 0)) return { problem: k + ' must be more than 0' };
@@ -4554,12 +4625,14 @@ function createActions(doc, win, SEL, reader) {
       const item = list[i];
       const kind = item && typeof item === 'object' ? Object.keys(item)[0] : null;
       const keys = kind === 'rectangle' ? ['width', 'height', 'cornerRadius', 'center'] : kind === 'circle' ? ['diameter', 'center']
-        : kind === 'cornerCircles' ? ['width', 'height', 'diameter', 'center'] : kind === 'boltCircle' ? ['pitchDiameter', 'diameter', 'center'] : [];
+        : kind === 'cornerCircles' ? ['width', 'height', 'diameter', 'center'] : kind === 'boltCircle' ? ['pitchDiameter', 'diameter', 'center']
+          : kind === 'slot' ? ['length', 'width', 'center'] : [];
       if (!(keys.length || kind === 'profile') || !item[kind] || typeof item[kind] !== 'object') {
         resolved.push(item);
         continue;
       }
-      const own = ['circle', 'rectangle', 'boltCircle', 'cornerCircles'].includes(kind) ? await resolveRelated(item[kind], resolved, ['rectangle', 'cornerCircles'].includes(kind)) : { options: item[kind] };
+      const own = ['circle', 'rectangle', 'boltCircle', 'cornerCircles', 'slot'].includes(kind)
+        ? await resolveRelated(item[kind], resolved, ['rectangle', 'cornerCircles'].includes(kind) ? ['width', 'height'] : kind !== 'slot' ? null : item[kind].along === 'v' ? [null, 'length'] : ['length', null]) : { options: item[kind] };
       if (own.problem) return { ok: false, reason: 'Shape ' + i + ': ' + own.problem };
       const r = kind === 'profile' ? await resolveProfile(item[kind]) : await resolveSizes(own.options, keys);
       if (r.problem) return { ok: false, reason: 'Shape ' + i + ': ' + r.problem };
@@ -6980,8 +7053,10 @@ function createActions(doc, win, SEL, reader) {
    * back exactly, the sketch is fully defined, and the slot's area where it can be read. Adds 4 dimensions
    * and a constraint (or 5 dimensions). Returns { ok, tries, placedWidth, length, placed, widthSet, area, ends, state }.
    * A failure after drawing returns sketchModified: true and leaves what was drawn (cancelSketch() to start over).
+   * For shapes: span is the length to type, a number or text; related and around place it from an earlier rectangle (see
+   * placedCircle), by the end nearer that edge.
    */
-  async function slotSketch({ from, to, width, typed = {} } = {}) {
+  async function slotSketch({ from, to, width, span, related = [], around, typed = {} } = {}) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     if (!(isUV(from) && isUV(to))) return { ok: false, reason: 'from and to need [u, v] in mm: the centres of the slot\'s ends' };
     const len = Math.hypot(to[0] - from[0], to[1] - from[1]);
@@ -7093,7 +7168,7 @@ function createActions(doc, win, SEL, reader) {
     const run = kind === 'aligned' && !varies(0) && !varies(1) ? 'aligned' : kind === 'vertical' ? 'vertical' : 'horizontal';
     const axis = run === 'vertical' ? 1 : 0;
     const length = await dimensionBetween({ kind: run, from, to,
-      value: run === 'aligned' ? len : !varies(axis) ? Math.abs(to[axis] - from[axis]) : apart(axis) });
+      value: span !== undefined ? span : run === 'aligned' ? len : !varies(axis) ? Math.abs(to[axis] - from[axis]) : apart(axis) });
     if (!length.ok) return left({ placedWidth, length, reason: 'The slot\'s length was not set: ' + length.reason });
     // The from end placed from the planes as a circle's centre is, labels clear of the slot drawn now.
     const half = (placedWidth / 2) * frame.pxPerMm;
@@ -7109,10 +7184,17 @@ function createActions(doc, win, SEL, reader) {
     const placed = [];
     // Ends in mirror image about a plane are held so (it stays centred when its length changes), which also
     // keeps the centre line square to that plane.
-    const twin = await slotTwin(from, to, typed);
-    placed.push(twin === 0 ? await centreAbout(frame, [fromPx, b], 0)
+    const mirrored = await slotTwin(from, to, typed);
+    const twin = mirrored !== null && related[mirrored] ? null : mirrored;
+    const given = (i) => {
+      const end = ['right', 'top'].includes(related[i].edge) ? to : from;
+      const drawn = around.drawn.concat(shapeGeometry({ profile: slotOutline({ from, to, width: placedWidth }) }));
+      return placeRelated(frame, { center: end, diameter: placedWidth, ref: edgeBeside(related[i], from, to, placedWidth / 2, 16 / frame.pxPerMm) },
+        i, related[i], Object.assign({}, around, { drawn }), landedAt(frame, end, i));
+    };
+    placed.push(related[0] ? await given(0) : twin === 0 ? await centreAbout(frame, [fromPx, b], 0)
       : await placeFrom(frame, fromPx, acrossAt(fromPx), from[0], 0, landedAt(frame, from, 0), textAt('from', 0)));
-    placed.push(twin === 1 ? await centreAbout(frame, [fromPx, b], 1)
+    placed.push(related[1] ? await given(1) : twin === 1 ? await centreAbout(frame, [fromPx, b], 1)
       : await placeFrom(frame, fromPx, upAt(fromPx), from[1], 1, landedAt(frame, from, 1), textAt('from', 1)));
     // Otherwise the centre line's direction: Horizontal or Vertical when it lies along an axis, else the to
     // end placed across too (a length alone leaves the line free to turn).
@@ -7160,7 +7242,8 @@ function createActions(doc, win, SEL, reader) {
     const placedEnds = [await checkPoint(frame, from), await checkPoint(frame, to)];
     const state = await sketchState();
     const ok = areaOk && placedEnds.every((e) => e.ok) && state === 'defined';
-    const labels = labelsOf(frame, [['length', length, length.expected], ['width', widthSet, width], ['u', placed[0]], ['v', placed[1]]]);
+    const labels = labelsOf(frame, [['length', length, length.expected], ['width', widthSet, width],
+      ...[0, 1].map((i) => [related[i] ? related[i].name : 'uv'[i], placed[i]])]);
     return { ok, sketchModified: !ok || undefined, labels, tries, placedWidth, length, placed, widthSet, area, ends: placedEnds, state,
       reason: ok ? undefined : !areaOk ? 'The slot\'s area reads ' + area + ' mm², not ' + wantArea.toFixed(3)
         : !placedEnds.every((e) => e.ok) ? 'The slot\'s ends are not where they should be' : 'The sketch is ' + state };
@@ -8032,7 +8115,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, sumText, placingEdge, slotTwin, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, boxOf, edgeBeside, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, sumText, placingEdge, slotTwin, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),
