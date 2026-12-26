@@ -2,6 +2,12 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.82.0
+
+- `count` and `spacing` of a `pattern` in `shapes` can be a variable or an expression (`count: '#n'`, `spacing: '#pitch'`), typed into
+  Onshape's own pattern: change the variable and the row gets longer or wider, with no new feature.
+- `pattern` in `shapes` is faster. Checking that a place is empty took 13 s each time, and four corner holes needed that up to eight times.
+
 ## 0.81.0
 
 - `mirror` in `shapes` also copies slots, polygons, corner holes and bolt circles, and needs no helper line. The default plane itself is

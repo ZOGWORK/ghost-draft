@@ -1330,6 +1330,20 @@ function createActions(doc, win, SEL, reader) {
     return { ok, expected: uv, read: got };
   }
 
+  /**
+   * Whether a sketch point is at uv, for a place expected to be empty. checkPoint tries five spots for 2.5 s each before
+   * it says no, 13 s for every empty place; a press that takes something shows it in about 0.3 s, so two short tries do.
+   */
+  async function pointThere(frame, uv) {
+    const vp = viewport();
+    const [x, y] = toPx(frame, uv);
+    for (const dy of [0, -3]) {
+      const read = await pointAt(vp, x, y + dy, 1000);
+      if (read) return frame.axes.every((axis, i) => Math.abs(read[axis] - uv[i]) <= 1e-3);
+    }
+    return false;
+  }
+
   // True once the point that should be at uv reads exactly right along one axis (0 across, 1 up).
   const landedAt = (frame, uv, which) => async () => {
     const read = (await checkPoint(frame, uv)).read;
@@ -2401,9 +2415,10 @@ function createActions(doc, win, SEL, reader) {
   /**
    * Work out an expression as Onshape would, to know where to draw: numbers with or without a unit, variables,
    * + - * / and brackets. read(name) gives a variable as { kind, amount }. Returns { mm } or { problem }. Lengths and
-   * plain numbers do not mix in a sum ("#w - 8" has to be "#w - 8 mm"). Exported for tests.
+   * plain numbers do not mix in a sum ("#w - 8" has to be "#w - 8 mm"). plain: a number without a unit is wanted, as for
+   * a count, returned as { n }. Exported for tests.
    */
-  function lengthOf(text, read) {
+  function lengthOf(text, read, plain = false) {
     const tokens = [];
     const re = /\s*(?:(\d+(?:\.\d*)?|\.\d+)\s*(mm|cm|m|in|ft)?(?![A-Za-z0-9_])|#([A-Za-z_][A-Za-z0-9_]*)|([-+*/()]))/y;
     while (re.lastIndex < text.length) {
@@ -2461,17 +2476,34 @@ function createActions(doc, win, SEL, reader) {
     try {
       const x = sum();
       if (i < tokens.length) fail('it is not complete');
-      if (x.len !== 1) fail('it is not a length');
-      return Number.isFinite(x.v) ? { mm: x.v } : { problem: 'Cannot work out "' + text.trim() + '"' };
+      if (x.len !== (plain ? 0 : 1)) fail(plain ? 'it is not a plain number' : 'it is not a length');
+      return Number.isFinite(x.v) ? { [plain ? 'n' : 'mm']: x.v } : { problem: 'Cannot work out "' + text.trim() + '"' };
     } catch (e) {
       return { problem: 'Cannot work out "' + text.trim() + '": ' + e.message };
     }
   }
 
   /** lengthOf with the variables read from the feature list. */
-  async function lengthNow(text) {
+  async function lengthNow(text, plain) {
     const values = await variablesIn(text);
-    return lengthOf(text, (name) => values.get(name));
+    return lengthOf(text, (name) => values.get(name), plain);
+  }
+
+  /** A pattern's count and spacing given as variables or expressions, as numbers with the text to type in typed. */
+  async function resolvePattern(options) {
+    const out = Object.assign({}, options);
+    delete out.typed;
+    for (const k of ['count', 'spacing']) {
+      const v = options[k];
+      if (typeof v !== 'string' || !v.includes('#')) continue;
+      const r = await lengthNow(v, k === 'count');
+      if (r.problem) return { problem: k + ': ' + r.problem };
+      const now = k === 'count' ? r.n : r.mm;
+      if (k === 'count' && !Number.isInteger(now)) return { problem: 'count: "' + v.trim() + '" works out to ' + now + ', and has to be a whole number' };
+      out[k] = now;
+      out.typed = Object.assign({}, out.typed, { [k]: v.trim() });
+    }
+    return { options: out };
   }
 
   /**
@@ -3847,7 +3879,7 @@ function createActions(doc, win, SEL, reader) {
    * last copy. A pattern that fails before it is committed is cancelled; a committed one that does not
    * read back is undone (one undo step) and tried once more with the sides pressed elsewhere.
    */
-  async function patternShapes(frame, items, { count, spacing, along }, avoid) {
+  async function patternShapes(frame, items, { count, spacing, along, typed = {} }, avoid) {
     const geo = items.map(shapeGeometry);
     const anchor = patternAnchor(geo);
     if (!anchor) return { ok: false, reason: 'A pattern needs a circle or a straight side among its shapes' };
@@ -3858,9 +3890,10 @@ function createActions(doc, win, SEL, reader) {
     const all = geo.flatMap((g) => g.points.concat(g.picks));
     const copies = Array.from({ length: count - 1 }, (_, j) => all.map(copiesAt(j + 1))).flat();
     const preview = [1, 2].flatMap((k) => all.map(shift('u', k * P.spacing)).concat(all.map(shift('v', k * P.spacing))));
+    const [times, apart] = [typed.count || count, typed.spacing || spacing];
     const steps = along === 'u'
-      ? [['uCount', P.countU, count], ['uSpacing', P.spacing, spacing]]
-      : [['uCount', P.countU, 1], ['vCount', P.countV, count], ['vSpacing', P.spacing, spacing]];
+      ? [['uCount', P.countU, times], ['uSpacing', P.spacing, apart]]
+      : [['uCount', P.countU, 1], ['vCount', P.countV, times], ['vSpacing', P.spacing, apart]];
     // Only the labels this direction types into need to be on screen.
     const shown = steps.map(([name]) => labels[name]).concat(copies.map((p) => toPx(frame, p)), all.map((p) => toPx(frame, p)));
     if (!onCanvas(frame, shown, 40)) {
@@ -3878,17 +3911,21 @@ function createActions(doc, win, SEL, reader) {
     const defaults = [shift('u', P.spacing)(anchor), shift('v', P.spacing)(anchor)];
     // Probe points that already read as a sketch point before the pattern (one lying on an earlier
     // shape's corner, seen live 2026-12-20) say nothing about stray copies, so they are left out.
-    const freeBefore = async (pts) => {
+    const freeBefore = async (pts, enough = pts.length) => {
       const out = [];
-      for (const p of pts) if (!(await checkPoint(frame, p)).ok) out.push(p);
+      for (const p of pts) {
+        if (out.length === enough) break;
+        if (!(await pointThere(frame, p))) out.push(p);
+      }
       return out;
     };
     const anyAt = async (pts) => {
-      for (const p of pts) if ((await checkPoint(frame, p)).ok) return true;
+      for (const p of pts) if (await pointThere(frame, p)) return true;
       return false;
     };
     const defaultProbes = await freeBefore(defaults);
-    const copyProbes = await freeBefore(geo.flatMap((g) => g.points).map(copiesAt(1)));
+    // One is enough: a single undo takes the pattern away whole.
+    const copyProbes = await freeBefore(geo.flatMap((g) => g.points).map(copiesAt(1)), 1);
     // For a pattern along v, a u count that did not land leaves copies along u. The first default u
     // place is no test: Onshape keeps the pattern's u handle, a sketch point, there even at count 1
     // (seen live 2026-12-20). The second default u copy is checked instead.
@@ -4403,7 +4440,8 @@ function createActions(doc, win, SEL, reader) {
    * construction: true on a rectangle, circle or profile draws it as construction geometry (see
    * makeConstruction): a layout box or a pitch circle that guides the sketch and makes no region.
    * mirror copies earlier shapes across the plane's axis u = 0 or v = 0 (see mirrorShapes); pattern
-   * repeats them count times in all, spacing mm apart along u or v (see patternShapes).
+   * repeats them count times in all, spacing mm apart along u or v (see patternShapes); both can be variables or
+   * expressions, which Onshape's own count and spacing then follow.
    * cornerRadius rounds all four corners with one radius (see placedRounded).
    * equal: false on a circle gives it its own diameter, and no later circle is made Equal to it.
    * A circle level with an earlier one, upright from it or on its centre is tied to it instead of getting the same
@@ -4652,14 +4690,14 @@ function createActions(doc, win, SEL, reader) {
       const keys = kind === 'rectangle' ? ['width', 'height', 'cornerRadius', 'center'] : kind === 'circle' ? ['diameter', 'center']
         : kind === 'cornerCircles' ? ['width', 'height', 'diameter', 'center'] : kind === 'boltCircle' ? ['pitchDiameter', 'diameter', 'center']
           : kind === 'slot' ? ['length', 'width', 'center'] : kind === 'polygon' ? ['diameter', 'center'] : [];
-      if (!(keys.length || kind === 'profile') || !item[kind] || typeof item[kind] !== 'object') {
+      if (!(keys.length || kind === 'profile' || kind === 'pattern') || !item[kind] || typeof item[kind] !== 'object') {
         resolved.push(item);
         continue;
       }
       const own = ['circle', 'rectangle', 'boltCircle', 'cornerCircles', 'slot', 'polygon'].includes(kind)
         ? await resolveRelated(item[kind], resolved, ['rectangle', 'cornerCircles'].includes(kind) ? ['width', 'height'] : kind !== 'slot' ? null : item[kind].along === 'v' ? [null, 'length'] : ['length', null]) : { options: item[kind] };
       if (own.problem) return { ok: false, reason: 'Shape ' + i + ': ' + own.problem };
-      const r = kind === 'profile' ? await resolveProfile(item[kind]) : await resolveSizes(own.options, keys);
+      const r = kind === 'profile' ? await resolveProfile(item[kind]) : kind === 'pattern' ? await resolvePattern(item[kind]) : await resolveSizes(own.options, keys);
       if (r.problem) return { ok: false, reason: 'Shape ' + i + ': ' + r.problem };
       resolved.push(Object.assign({}, item, { [kind]: r.options }));
     }
