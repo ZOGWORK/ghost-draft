@@ -217,7 +217,8 @@ await G.setVariable({ name: 'hole_d', value: 14 });                    // both s
 ```
 
 Expressions work as sketch sizes and positions too (`'#hole_d * 2'`, `'#w / 2 - 8 mm'`): Ghost Draft works
-them out to know where to draw, and types them as they are. Give extrudes an `operation`: without one Onshape reuses the last operation chosen
+them out to know where to draw, and types them as they are. A distance that follows from them is typed in its
+shortest form: a plate `#w` wide on `'#w / 2 + 5 mm'` gets 5 mm from the plane. Give extrudes an `operation`: without one Onshape reuses the last operation chosen
 in the document, and a body that grows into a neighbour with Add merges into it.
 
 Keep the tree small. A simple part should take tens of features, not hundreds: one sketch with all the

@@ -16,6 +16,21 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Dimensions from variables in a person's words (0.80.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), on Top. `#gd_w` is 80 mm. Volumes in mm³
+after a 4 mm extrude.
+
+| Check | Result |
+| --- | --- |
+| `rectangle` `#gd_w` × 50 on `['#gd_w / 2 + 5 mm', 30]`, and one of `#gd_w - 20 mm` × 20 on the same center | `defined`, 80 s. Typed: `#gd_w`, 50 mm, 5 mm and 5 mm from the planes, `#gd_w - 20 mm`, 20 mm, 10 mm and 15 mm from the plate's edges. Before, the first 5 mm was `#gd_w / 2 + 5 mm - #gd_w / 2` and the 10 mm `(#gd_w - (#gd_w - 20 mm)) / 2` |
+| Sketch 88, Extrude 85, Part 77 | 11200, computed 11200 |
+| `#gd_w` set to 100, then back to 80 | 13600, computed 13600; then 11200 again |
+| a slot on `['#gd_w / 2 + 5 mm', 30]`, `#gd_w - 20 mm` long and 10 wide, no plate | `defined`, 73 s; its left end typed as 15 mm; cancelled |
+
+Not run live: a shortened expression in `profile` (a whole width from half of one), in a polygon, in a bolt circle, and as a negative
+distance.
+
 ## Surfaces hidden while sketching (0.79.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), 229 features, 76 parts (30 hidden by hand)

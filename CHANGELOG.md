@@ -2,6 +2,12 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.80.0
+
+- Dimensions worked out from variables are typed as a person would write them. A plate `#w` wide on `#w / 2 + 5 mm` gets `5 mm` from the
+  plane, where it was `#w / 2 + 5 mm - #w / 2`, and a window of `#w - 20 mm` in its middle gets `10 mm`, where it was
+  `(#w - (#w - 20 mm)) / 2`. The value is the same at every size. An expression you give for a size is typed as you gave it.
+
 ## 0.79.0
 
 - Surfaces are hidden while sketching, as parts are. They stayed in view, and their edges could take a press meant for the sketch.
