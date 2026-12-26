@@ -1392,11 +1392,11 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * One placement dimension: from the default plane where u = 0 (which 0) or v = 0 (which 1) to an edge
-   * or point at px `at`, typed as |distance|. Rows in the feature list do not count as picks for the
-   * Dimension tool, and a press on the Origin itself can take a plane's edge-on line instead (seen live:
+   * or point at px `at`, typed as |distance|. A press on the Origin itself can take a plane's edge-on line instead (seen live:
    * an angle of 90 degrees). So the plane is pressed on its edge-on line well away from the Origin, and
    * the value Onshape measures must match the drawn distance before anything is typed. A mismatch is
-   * undone and the Origin point tried instead, for documents with hidden planes. Zero is a Coincident
+   * undone and the Origin point tried instead, for documents with hidden planes, then the plane's row in
+   * the feature list (see pickRow). Zero is a Coincident
    * constraint with the plane picked by name, which constraints accept.
    */
   /**
@@ -1420,9 +1420,23 @@ function createActions(doc, win, SEL, reader) {
     return !stray().length;
   }
 
-  // The spot (px) that last gave a placement its reference in the open sketch, for each axis. See placeFrom.
+  /**
+   * Press a row as a pick for the tool that is on, and wait until Onshape has taken it. It marks the row 0.6 s after
+   * the press and takes it into the tool about 0.1 s later (read live 2026-12-26): a label pressed before that gave a
+   * dimension to something else (18.06 mm where the plane was 10 mm away).
+   */
+  async function pickRow(name) {
+    const label = await revealRow(name);
+    const row = label.closest(SEL.listItem) || label;
+    press(label);
+    const taken = await waitFor(() => row.classList.contains(SEL.selectedClass), 2500, 50);
+    await sleep(500);
+    return !!taken;
+  }
+
+  // The spot (px) or row that last gave a placement its reference in the open sketch, for each axis. See placeFrom.
   let workedRef = { sketch: null, refs: [null, null] };
-  const sameSpot = (a, b) => Number(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1);
+  const sameSpot = (a, b) => Number(typeof a === 'string' || typeof b === 'string' ? a === b : Math.hypot(a[0] - b[0], a[1] - b[1]) < 1);
 
   // Whether each default plane is hidden, as last seen: name -> true or false. The feature list is virtualized, so this
   // is read whenever those rows are in the page, as they are when newSketch picks a plane.
@@ -1435,13 +1449,13 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * What a placement is measured from, in the order to try: the spots on the plane's line that are on the canvas, then
-   * the Origin. A hidden plane has no line to press (seen live 2026-12-25: four presses wasted for each distance). Then
-   * the Origin is all there is, so it gets a second try. Exported for tests.
+   * the Origin. A hidden plane has no line to press (seen live 2026-12-25: four presses wasted for each distance). Last its
+   * row in the feature list, which also takes a hidden plane: a line drawn through the Origin takes the press meant for
+   * it (seen live 2026-12-26). Exported for tests.
    */
   function placingTries(frame, plane, spots, hidden) {
-    const atOrigin = { ref: frame.origin, via: SEL.origin };
-    if (hidden) return [atOrigin, atOrigin];
-    return [...spots.filter((ref) => onCanvas(frame, [ref])).map((ref) => ({ ref, via: plane })), atOrigin];
+    const last = [{ ref: frame.origin, via: SEL.origin }, { ref: plane, via: plane }];
+    return [...(hidden ? [] : spots.filter((ref) => onCanvas(frame, [ref])).map((ref) => ({ ref, via: plane }))), ...last];
   }
 
   // text: what to type instead of the number, an expression for the coordinate itself (so turned round when that is
@@ -1477,8 +1491,12 @@ function createActions(doc, win, SEL, reader) {
         continue;
       }
       await activate(SEL.sketchTools.dimension);
-      await pressCanvas(vp, t.ref[0], t.ref[1]);
+      // A row goes after the point: a press on the canvas scrolls the list away from it.
+      if (typeof t.ref !== 'string') await pressCanvas(vp, t.ref[0], t.ref[1]);
       await pressCanvas(vp, at[0], at[1]);
+      if (typeof t.ref === 'string') {
+        await pickRow(t.ref);
+      }
       await pressCanvas(vp, place[0], place[1]);
       const settled = await settledBox();
       const box = settled.box;
@@ -7918,7 +7936,7 @@ function createActions(doc, win, SEL, reader) {
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(withMm(draw, false)), dimensionAt: inDialog(dimensionAt),
     trim: inDialog(trim), offset: inDialog(offset), slot: inDialog(slot), polygon: inDialog(polygon), sketchFillet: inDialog(sketchFillet), zoomTo: inDialog(zoomTo), zoomWindow, offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
-    placingTries, setAllParts, hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
+    placingTries, pickRow, setAllParts, hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };
 }
 

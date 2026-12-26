@@ -2886,9 +2886,24 @@ describe('faster in a crowded Part Studio (0.58.0)', () => {
     const frame = { origin: [10, 5], size: [800, 500] };
     const spots = [[170, 5], [-150, 5], [900, 5]];
     // The third spot is off the canvas.
-    expect(gd.placingTries(frame, 'Top', spots, false).map((t) => t.via)).toEqual(['Top', 'Top', 'Origin']);
-    expect(gd.placingTries(frame, 'Top', spots, undefined)).toHaveLength(3);
-    expect(gd.placingTries(frame, 'Top', spots, true)).toEqual([{ ref: [10, 5], via: 'Origin' }, { ref: [10, 5], via: 'Origin' }]);
+    expect(gd.placingTries(frame, 'Top', spots, false).map((t) => t.via)).toEqual(['Top', 'Top', 'Origin', 'Top']);
+    expect(gd.placingTries(frame, 'Top', spots, undefined)).toHaveLength(4);
+    expect(gd.placingTries(frame, 'Top', spots, true)).toEqual([{ ref: [10, 5], via: 'Origin' }, { ref: 'Top', via: 'Top' }]);
+  });
+
+  it('waits until Onshape has marked a pressed row before the next pick', async () => {
+    const { window, doc, gd } = setup();
+    const label = Array.from(doc.querySelectorAll('.os-list-item-name')).find((el) => el.textContent.trim() === 'Right');
+    const row = label.closest('.os-list-item');
+    row.classList.remove(SEL.selectedClass);
+    let marked = 0;
+    row.addEventListener('click', () => window.setTimeout(() => {
+      row.classList.add(SEL.selectedClass);
+      marked = Date.now();
+    }, 600), { once: true });
+    expect(await gd.pickRow('Right')).toBe(true);
+    expect(marked).toBeGreaterThan(0);
+    expect(Date.now() - marked).toBeGreaterThanOrEqual(400);
   });
 
   /** 60 parts in a list that keeps only some rows in the page: `above` and `below` the five that show. */
