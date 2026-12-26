@@ -77,7 +77,7 @@ Details in the same group shouldn't depend on each other. If hole B is measured 
 
 ## 4. Sketching: the part that is usually done badly
 ### The method
-1. **Shape first.** Draw all the lines near true size. In Onshape, the first typed dimension rescales the whole sketch, so a true-size drawing barely moves.
+1. **Shape first.** Draw all the lines near true size. In Onshape, the first typed dimension rescales the whole sketch, so a true-size drawing barely moves. Type the overall size first: the same small drawing error on a 5 mm size would shift everything far from it.
 2. **Tie it to the origin.** One Coincident or a pair of symmetry constraints.
 3. **Say what the lines are**: Horizontal, Vertical, Parallel, Perpendicular, Tangent.
 4. **Say what matches**: Equal, Concentric, Symmetric, Midpoint.
@@ -104,7 +104,8 @@ A drawn rectangle has 4 left: width, height and two for position. A person spend
 | Same-size holes, arcs, sides | Equal, with one dimension on the group | The same number typed on each |
 | Hole centred on a rounded end | Concentric | Two distances |
 | Holes in a row or a column | Horizontal or Vertical between the centres: `shapes` does this for circles with the same `v` or `u` | The same distance on each |
-| Line running into an arc | Tangent | Guessed end points |
+| Line running into an arc | Tangent at both ends of the arc: `profile` does this where the points are smooth | Guessed end points |
+| Rounded corner in an outline | Its radius, and Equal for the next corner of that size: `profile` does this | Two distances to the ends of the arc |
 | Holes in mirror image | `mirror` in `shapes`, or Symmetric | Both positions dimensioned |
 | Two holes about a centre line | Symmetric, plus one spacing dimension between them | Each from an edge |
 | Hole in the middle of a side | Midpoint, or Horizontal/Vertical to a centre point | Half the length typed |
@@ -142,7 +143,7 @@ Best first: the feature that does the work (hole to hole, or hole to the face th
 | --- | --- | --- |
 | `rectangle({width, height, center})` | Centred shapes: with `u` or `v` at 0 it is held by Symmetric about that plane and stays centred at any size | Off an axis, its nearer edge is placed by a plane distance that keeps the centre where you put it. `width`, `height` and `center` take numbers, variables or expressions |
 | `circle({diameter, center: [0, 0]})` | Bores and discs on the origin | Away from the origin it is placed by two plane distances. In `shapes`, it lines up with earlier circles instead |
-| `profile({points})` | Outlines with a corner on the origin, where distances from the planes are the sizes, and outlines centred on a plane, which are held Symmetric with whole widths. Points take variables and expressions | No Equal: give equal sizes the same variable. Elsewhere it is placed by plane distances |
+| `profile({points})` | Outlines with a corner on the origin, where distances from the planes are the sizes, and outlines centred on a plane, which are held Symmetric with whole widths. Points take variables and expressions | Equal only for rounded corners: give other equal sizes the same variable. Elsewhere it is placed by plane distances |
 | `cornerRadius` on a rectangle | Rounded plates: width, height and one radius for all four corners, each a number or a variable | Corners that a person would round last, as edges, belong in a `fillet`. |
 | `mirror`, `pattern` in `shapes` | Matching holes. A mirrored circle is Equal to its original and Symmetric about the plane | Can't take a mirror, a pattern or construction shapes. Other shapes are mirrored about a helper line that adds two dimensions |
 | `cornerCircles` in `shapes` | Four matching holes or bosses at the corners of a rectangle: two spacings and one Ø, centred with the rectangle | `width` and `height` are the spacings between centres, not the plate. Can't be mirrored or patterned |

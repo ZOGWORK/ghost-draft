@@ -2,6 +2,18 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.68.0
+
+- `profile` constrains arcs as a person does. An arc that runs smoothly into the line after it gets Tangent there too, where only
+  its dimensions held it. A corner rounded between a level and an upright line takes its radius (R10) instead of two distances to
+  the ends of the arc, and a second corner of the same radius is Equal to the first. A slot takes four dimensions instead of six.
+  Changing one radius with `editDimension` changes every corner that is Equal to it.
+- With variables, Tangent is added only where the points stay smooth at every value. Otherwise `relations` says why not.
+- The largest size of a sketch is dimensioned first, with its label outside the smaller ones. Onshape scales the whole sketch by the
+  first dimension, so a small one first could move far corners away from the next presses.
+- Fixed: `zoomTo` said `ok: true` with most of the area off screen when the view was already closer than that. It goes back to the
+  named view first now.
+
 ## 0.67.0
 
 - Sketching is faster in a tab with many features and parts. Variables are read once per sketch, all of them in one walk through

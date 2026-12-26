@@ -1396,6 +1396,73 @@ describe('rectangles and slots placed by variables (0.52.0)', () => {
     expect((await ties(L, thin)).problem).toMatch(/Points 3 and 4 have the same u only at the variables' values now/);
   });
 
+  it('finds where an arc runs smoothly into the next line (0.68.0)', async () => {
+    const { smoothJoins, planProfile } = page();
+    const joins = (points, typed, close) => smoothJoins(planProfile({ points, close }), typed);
+    const arc = (to) => ({ to, arc: 'tangent' });
+    // A slot: both ends, the closing arc running into the first line.
+    const slot = [[10, 5], [50, 5], arc([50, 25]), [10, 25]];
+    expect(await joins(slot, [], 'tangent')).toEqual([
+      { arc: 1, line: 2, from: 1, to: 2, turn: 'half', axis: 0, broken: false },
+      { arc: 3, line: 0, from: 3, to: 0, turn: 'half', axis: 0, broken: false },
+    ]);
+    // Its ends level by variables: the same text stays, 50 only today does not.
+    expect((await joins(slot, [undefined, ['#l + 10 mm'], ['#l + 10 mm']], 'tangent'))[0].broken).toBe(false);
+    expect((await joins(slot, [undefined, ['#l + 10 mm'], undefined], 'tangent'))[0].broken).toBe(true);
+    // A rounded corner: its radius, by name when the points say it.
+    const plate = [[5, 5], [40, 5], arc([50, 15]), [50, 40], [5, 40]];
+    expect(await joins(plate)).toMatchObject([{ arc: 1, line: 2, turn: 'quarter', broken: false, radius: { mm: 10, text: undefined } }]);
+    const typed = (u, v) => [undefined, [u], ['#l + 10 mm', v], ['#l + 10 mm'], undefined];
+    expect((await joins(plate, typed('#l + 10 mm - #gap', '5 mm + #gap')))[0]).toMatchObject({ broken: false, radius: { text: '#gap' } });
+    expect((await joins(plate, typed('#l', '15 mm')))[0]).toMatchObject({ broken: false, radius: { text: undefined } });
+    expect((await joins(plate, typed('#l + 10 mm - #gap / 2 - 5 mm', '10 mm + #gap / 2')))[0].radius.text).toMatch(/^#l \+ 10 mm - /);
+    // Always 10 mm, so typed as a number, and Equal to another corner of 10 mm.
+    expect((await joins(plate, typed('#l')))[0]).toMatchObject({ broken: false, radius: { mm: 10, text: undefined } });
+    // The corner is round only while #gap is 10.
+    expect((await joins(plate, typed('#l + 10 mm - #gap')))[0]).toMatchObject({ broken: true, radius: { text: undefined } });
+    // A sharp join, and an open end, take no Tangent.
+    expect(await joins([[20, 15], [90, 15], [90, 25], arc([80, 35]), [60, 35], arc([40, 45]), [20, 30]])).toHaveLength(1);
+    expect(await smoothJoins(planProfile({ points: [[0, 0], [10, 0], arc([20, 10])], open: true }))).toEqual([]);
+    // A line at an angle: smooth as numbers, not to be told with variables.
+    const lean = [[0, 0], [30, 40], arc([70, 40]), [100, 0]];
+    expect(await joins(lean)).toMatchObject([{ turn: null, broken: false }]);
+    expect((await joins(lean, [undefined, undefined, undefined, ['#l + 60 mm']]))[0].broken).toBe(true);
+  });
+
+  it('places nothing that follows from a corner radius (0.68.0)', () => {
+    const { whatFollows } = page();
+    // The plate above: 0-1 level, arc 1-2, 2-3 upright, 3-4 level, 4-0 upright.
+    const groups = [[0, 1, 2, 2, 0], [0, 0, 2, 3, 3]];
+    const q = { from: 1, to: 2 };
+    const run = (held, known = []) => {
+      const radii = new Set(known);
+      whatFollows(groups, [q], held, radii);
+      return [held, radii.size];
+    };
+    expect(run([[0, 3], [0, 3]])).toEqual([[[0, 3], [0, 3]], 0]);
+    // With the radius, both ends follow from their lines.
+    expect(run([[0, 3], [0, 3]], [q])).toEqual([[[0, 3, 1], [0, 3, 2]], 1]);
+    // With both ends on one axis, the radius and the other axis follow.
+    expect(run([[0, 3, 1], [0, 3]])).toEqual([[[0, 3, 1], [0, 3, 2]], 1]);
+  });
+
+  it('dimensions the largest size first, its label outside the others', () => {
+    const { largestFirst } = page();
+    const size = (n) => Math.abs(n);
+    expect(largestFirst([5, 20, -75, 60], size, true)).toEqual({ order: [-75, 5, 20, 60], stacked: [5, 20, 60, -75] });
+    // Only the first dimension of a sketch scales it.
+    expect(largestFirst([5, 20, -75], size, false)).toEqual({ order: [5, 20, -75], stacked: [5, 20, -75] });
+    expect(largestFirst([], size, true).order).toEqual([]);
+  });
+
+  it('presses an arc only where the press selects that arc', async () => {
+    const { bendSpot } = page();
+    const read = ['Point:1.000mm2.000mm0.000mm', 'Radius:9.900mm'];
+    const spot = await bendSpot({ from: [50, 5], center: [50, 15], radius: 10, sweep: Math.PI }, 0.8, async () => read.shift());
+    expect(spot[0]).toBeCloseTo(50 + 10 * Math.sin(0.35 * Math.PI));
+    expect(await bendSpot({ from: [50, 5], center: [50, 15], radius: 10, sweep: Math.PI }, 0.8, async () => 'Radius:4.000mm')).toBe(null);
+  });
+
   it('gives each dimension\'s place back in mm (0.57.0)', () => {
     const { labelsOf } = page();
     // 5 px a mm, v upwards, the Origin 100 px right of the middle and 50 px above it.
