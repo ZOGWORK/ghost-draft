@@ -16,6 +16,33 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Rows found faster, and one part measured alone (0.62.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio (200 features, 62 parts), Chrome on Windows.
+
+The fault: with Part 40 selected and scrolled out of the parts list, no row in the page is selected and the selection readout is
+empty, so `clearSelection` found nothing to clear. `massProperties('Part 61')` then returned 5777.48083 mm³, which is Part 61
+(5080) plus Part 40 (697.48083). The panel's own list named both. When the part left selected was the requested one, the press
+deselected it and the reading stopped. Older versions have the same fault. Space cleared the selection out of the page as well.
+
+The same sequence after the fix, each reading right after the list was scrolled somewhere else: Part 61 (four times) 5080,
+Part 5 2844, Part 1 18994.69035, Part 62 473.85224, Part 40 697.48083, Part 59 1542.00003, Part 60 3293.69472. All ten right;
+before, three of eight stopped and one was wrong.
+
+| Step | 0.61.0 | 0.62.0, tab open for hours | 0.62.0, tab just reloaded |
+| --- | --- | --- | --- |
+| `massProperties`, five parts | 32 to 38 s | 2.0 to 8.8 s | 2.7 to 4.1 s |
+| `revealRow('Sketch 73')`, near the end | 10.4 s | not scrolled | not scrolled |
+| `revealRow('Sketch 33')`, in the middle | not timed | 7.1 s | 6.0 s |
+| `showOnly('Part 59')`, 31 parts hidden | 7.5 s (24 hidden) | 25 s | 6.5 s |
+| `showAgain()` | 12 s | 18 s | 4.1 s |
+
+- A tab that has been open for hours is slow by itself: each time the parts list scrolled, Onshape was busy for 0.7 to 1 s, and
+  twice that with the second scroll event sent until now. A reload brought it back, and the user stayed signed in.
+- `showAgain` showed the same parts as before `showOnly`.
+
+Not run live: the scroll event sent for a tab that is not being painted; a selection the panel refuses (unit test only).
+
 ## Ribs and open profiles (0.61.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows. Volumes in mm³.

@@ -2,6 +2,16 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.62.0
+
+- Fixed: `massProperties` could return the volume of two parts as one. A part that was still selected but scrolled out of the
+  parts list was not seen, and the next part measured was added to it (5777 mm³ for a part of 5080 mm³). Everything is now
+  deselected with Onshape's own key for it (Space), and a volume is only returned when the panel names the requested part alone.
+  The same miss also made some readings stop with "not the sole selected row".
+- `massProperties` takes 2 to 4 s in a tab with 200 features and 62 parts, where it took 36 s. Parts are looked for in the parts
+  list first, and features from the end of the list, where new ones are.
+- The lists are scrolled with one event instead of two, and in larger steps. Onshape renders the list again for each event.
+
 ## 0.61.0
 
 - `rib({ sketch, parts, thickness })` makes a rib from an open line, with Onshape's Rib tool: the line is the free edge, and the rib

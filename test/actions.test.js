@@ -121,6 +121,7 @@ describe('massProperties', () => {
     const panel = `
       <button class="mass-properties" data-bs-original-title="Display mass and section properties"></button>
       <div class="feature-dialog mass-property-dialog" style="display:none">
+        <li class="os-param-selection-list-entry">Part 1<span class="os-param-selection-list-entry-delete">×</span></li>
         <input class="os-param-number" data-automation-tooltip-text="Mass: ">
         <input class="os-param-number" data-automation-tooltip-text="Volume: 7999.99929 mm³">
         <input class="os-param-number" data-automation-tooltip-text="Surface area: 2799.99982 mm²">
@@ -1550,7 +1551,7 @@ describe('flexTest (0.46.0)', () => {
     const { doc, window, gd } = setup(`
       <button class="mass-properties" data-bs-original-title="Display mass and section properties"></button>
       <div class="feature-dialog mass-property-dialog" style="display:none">
-        <input data-automation-tooltip-text="Volume: 100 mm³"><div class="ns-dialog-button-cancel"></div>
+        <li class="os-param-selection-list-entry">Part 1</li><input data-automation-tooltip-text="Volume: 100 mm³"><div class="ns-dialog-button-cancel"></div>
       </div>`);
     let clock = 0;
     vi.spyOn(Date, 'now').mockImplementation(() => clock);
@@ -2557,6 +2558,141 @@ describe('faster in a crowded Part Studio (0.58.0)', () => {
       return list.steps();
     };
     expect(await steps(6)).toBeLessThan((await steps(0)) / 2);
+  });
+});
+
+describe('rows found faster, and nothing left selected out of the page (0.62.0)', () => {
+  /**
+   * A feature list and a parts list of 60 rows each, every one in its own box that keeps `spare` rows in the page above
+   * and below the five that show. Selected rows are remembered when they leave the page, as Onshape does.
+   */
+  function twoLists({ spare = 6, space = true, native = false } = {}) {
+    const H = 26;
+    const page = '<button data-bs-original-title="Display mass and section properties"></button>';
+    const { window, doc, gd } = setup(page);
+    window.setTimeout = (fn) => fn();
+    let clock = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => (clock += 50));
+    const rows = doc.querySelectorAll(SEL.listItem);
+    const parent = rows[0].parentElement;
+    rows.forEach((r) => r.remove());
+    const selected = new Set();
+    const scrolls = { Sketch: [], Part: [] };
+    const list = (kind) => {
+      const box = doc.createElement('div');
+      box.style.overflowY = 'auto';
+      parent.appendChild(box);
+      Object.defineProperty(box, 'clientHeight', { value: 5 * H });
+      Object.defineProperty(box, 'scrollHeight', { value: 60 * H });
+      box.getBoundingClientRect = () => ({ top: 0, bottom: 5 * H });
+      const draw = () => {
+        const max = 55 * H;
+        if (box.scrollTop > max) box.scrollTop = max;
+        const first = Math.floor(box.scrollTop / H);
+        box.replaceChildren();
+        for (let i = Math.max(0, first - spare); i < Math.min(60, first + 5 + spare); i++) {
+          const name = kind + ' ' + (i + 1);
+          const row = doc.createElement('div');
+          row.className = 'os-list-item' + (kind === 'Sketch' ? ' ' + SEL.userFeatureClass : '') + (selected.has(name) ? ' selected' : '');
+          row.innerHTML = '<div class="os-list-item-label"><span class="os-list-item-name">' + name + '</span></div>';
+          row.getBoundingClientRect = () => ({ top: i * H - box.scrollTop, bottom: (i + 1) * H - box.scrollTop });
+          row.addEventListener('click', () => {
+            if (!selected.delete(name)) selected.add(name);
+            row.classList.toggle('selected');
+          });
+          box.appendChild(row);
+        }
+      };
+      box.addEventListener('scroll', () => {
+        draw();
+        scrolls[kind].push(box.scrollTop);
+      });
+      draw();
+      if (native) {
+        // As a browser does on a painted page: its own event, a moment after the box moved.
+        let top = 0;
+        Object.defineProperty(box, 'scrollTop', {
+          get: () => top,
+          set: (v) => {
+            const to = Math.min(55 * H, Math.max(0, v));
+            if (to === top) return;
+            top = to;
+            Promise.resolve().then(() => box.dispatchEvent(new window.Event('scroll')));
+          },
+        });
+      }
+      return { box, draw };
+    };
+    const lists = [list('Sketch'), list('Part')];
+    if (space) {
+      doc.addEventListener('keydown', (e) => {
+        if (e.code !== 'Space') return;
+        selected.clear();
+        lists.forEach((l) => l.draw());
+      });
+    }
+    const volume = (name) => 100 + Number(name.split(' ')[1]);
+    doc.querySelector('button').addEventListener('click', () => {
+      const names = Array.from(selected);
+      doc.body.insertAdjacentHTML('beforeend', '<div class="mass-property-dialog"><div class="ns-dialog-button-cancel"></div>' +
+        names.map((n) => '<li class="os-param-selection-list-entry">' + n + '<span>×</span></li>').join('') +
+        '<input data-automation-tooltip-text="Volume: ' + names.reduce((sum, n) => sum + volume(n), 0) + ' mm³"></div>');
+      const panel = doc.querySelector('.mass-property-dialog');
+      panel.querySelector('.ns-dialog-button-cancel').addEventListener('click', () => panel.remove());
+    });
+    return { gd, doc, selected, scrolls };
+  }
+  const nameOf = (row) => row.closest(SEL.listItem).querySelector(SEL.listItemName).textContent;
+
+  it('looks for a part in the parts list and leaves the feature list alone', async () => {
+    const { gd, scrolls } = twoLists();
+    expect(nameOf(await gd.revealRow('Part 60'))).toBe('Part 60');
+    expect(scrolls.Sketch).toEqual([]);
+  });
+
+  it('looks for a feature from the end of the list', async () => {
+    const { gd, scrolls } = twoLists();
+    expect(nameOf(await gd.revealRow('Sketch 58'))).toBe('Sketch 58');
+    expect(scrolls.Sketch).toHaveLength(1);
+    expect(scrolls.Part).toEqual([]);
+  });
+
+  it.each([0, 1, 6])('finds every row with %i spare rows in the page', async (spare) => {
+    const { gd } = twoLists({ spare });
+    for (const n of [31, 2, 60, 17, 44, 1]) {
+      expect(nameOf(await gd.revealRow('Sketch ' + n))).toBe('Sketch ' + n);
+      expect(nameOf(await gd.revealRow('Part ' + n))).toBe('Part ' + n);
+    }
+    await expect(gd.revealRow('Sketch 99')).rejects.toThrow(/Sketch 99/);
+  });
+
+  it('sends no scroll event of its own where the browser sends one', async () => {
+    const own = twoLists();
+    const browser = twoLists({ native: true });
+    for (const { gd } of [own, browser]) expect(nameOf(await gd.revealRow('Part 60'))).toBe('Part 60');
+    expect(browser.scrolls.Part).toEqual(own.scrolls.Part);
+    expect(new Set(browser.scrolls.Part).size).toBe(browser.scrolls.Part.length);
+  });
+
+  it('measures one part alone after another was left selected out of the page', async () => {
+    const { gd, selected } = twoLists();
+    (await gd.revealRow('Part 40')).click();
+    await gd.revealRow('Part 1');
+    expect(Array.from(selected)).toEqual(['Part 40']);
+    expect(await gd.massProperties('Part 1')).toMatchObject({ ok: true, volume: '101 mm³' });
+    // The same part again: its row, still selected, is out of the page when the reading starts.
+    await gd.revealRow('Part 60');
+    expect(await gd.massProperties('Part 1')).toMatchObject({ ok: true, volume: '101 mm³' });
+  });
+
+  it('refuses a volume of two parts when the other could not be deselected', async () => {
+    const { gd } = twoLists({ space: false });
+    (await gd.revealRow('Part 40')).click();
+    await gd.revealRow('Part 1');
+    const r = await gd.massProperties('Part 1');
+    expect(r).toMatchObject({ ok: false, selectionBlocked: true });
+    expect(r.reason).toBe('The panel measures Part 40, Part 1, not Part 1 alone');
+    expect(r.volume).toBeUndefined();
   });
 });
 

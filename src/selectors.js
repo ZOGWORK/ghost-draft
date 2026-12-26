@@ -399,6 +399,8 @@ var GD_SELECTORS = {
   materialToggle: '.ui-select-toggle',
   materialSearch: 'input.ui-select-search',
   materialRow: '.ui-select-choices-row',
+  // The names Onshape gives parts and surfaces: looked for in the parts list before the feature list
+  bodyNamePattern: /^(Part|Surface) \d+$/,
   // A hidden part's row in the parts list carries this class
   hiddenRowClass: 'ns-list-item-hidden',
 
