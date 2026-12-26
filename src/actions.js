@@ -1365,14 +1365,26 @@ function createActions(doc, win, SEL, reader) {
     await activate(SEL.tools.undo);
     await sleep(900);
     // Anything but a point under the press (a part's face or edge) says at once that the line's end is gone.
-    const left = [await pointAt(vp, p[0], p[1], patience, 0), await pointAt(vp, q[0], q[1], patience, 0)];
+    const ends = async () => [await pointAt(vp, p[0], p[1], patience, 0), await pointAt(vp, q[0], q[1], patience, 0)];
+    let left = await ends();
     if (left[0] || left[1]) {
       // A point is still there: the line's own end, or a corner of a part that was there all along (seen live
       // 2026-12-25). The line itself tells them apart.
       const length = a && b ? Math.hypot(...a.map((n, i) => n - b[i])) : null;
-      const m = length === null ? null
-        : SEL.lengthReadout.exec((await readoutAt(vp, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, null, 800)) || '');
-      if (length === null || (m && Math.abs(Number(m[1]) - length) <= 0.01)) return { ok: false, reason: 'The calibration line was not undone' };
+      const stays = async () => {
+        const m = SEL.lengthReadout.exec((await readoutAt(vp, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, null, 800)) || '');
+        return !!m && Math.abs(Number(m[1]) - length) <= 0.01;
+      };
+      // A big Part Studio takes longer to undo: the line was gone some seconds later (seen live 2026-12-26, 315 features).
+      const undone = Date.now();
+      let there = length === null || (await stays());
+      while (there && length !== null && Date.now() - undone < 8000) {
+        await sleep(700);
+        there = await stays();
+      }
+      if (there) return { ok: false, reason: 'The calibration line was not undone' };
+      // It may have gone only after its ends were read.
+      left = await ends();
       // An end that read as that corner was not the line's end, so the scale would be wrong: another spot.
       const same = (x, y) => !!x && !!y && x.every((n, i) => Math.abs(n - y[i]) <= 1e-6);
       if (same(a, left[0]) || same(b, left[1])) return { ok: false, retry: true, reason: 'An end of the calibration line lies on a corner of a part' };
@@ -4388,18 +4400,57 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
+   * Tie circles together with Equal as a person does: every one selected by a press on its rim, then the tool once.
+   * Undone when the sketch cannot be solved with it.
+   */
+  async function equalAtOnce(vp, rims) {
+    key('Escape');
+    await sleep(200);
+    if (readout() && !(await letGo())) return { ok: false, reason: 'Something stayed selected' };
+    for (const [x, y] of rims) {
+      await iconsGone(vp, x, y);
+      await pressCanvas(vp, x, y);
+    }
+    await activate('Equal');
+    await sleep(500);
+    await letGo();
+    key('Escape');
+    await sleep(300);
+    const state = await sketchState();
+    if (!state || state.indexOf('error') !== 0) return { ok: true, state };
+    await activate(SEL.tools.undo);
+    await sleep(900);
+    return { ok: false, state, reason: 'The sketch could not be solved with Equal' };
+  }
+
+  /**
+   * Read count circles made equal in one go, up to the first that is wrong: [{ ok, diameter }]. One whose press was lost
+   * is tied to the first by itself, and read again. read(i): the diameter or null; tie(i): { ok }.
+   */
+  async function equalReads(count, diameter, read, tie) {
+    const circles = [];
+    const fits = (mm) => mm !== null && Math.abs(mm - diameter) <= 1e-3;
+    for (let i = 0; i < count && circles.every((c) => c.ok); i++) {
+      let mm = await read(i);
+      if (i && !fits(mm) && (await tie(i)).ok) mm = await read(i);
+      circles.push({ ok: fits(mm), diameter: mm });
+    }
+    return circles;
+  }
+
+  /**
    * Equal circles on points of construction geometry already drawn (box, its result): the first has the diameter, the
-   * others are Equal to it. Each centre is pressed onto its point with Onshape's snapping on, which holds it there.
+   * others are Equal to it. Each centre is pressed onto its point with Onshape's snapping on, which holds it there. All
+   * are drawn with the tool left on and made equal in one go: in a big Part Studio the page stands still for 2 to 3 s
+   * after each change, so four circles tied one by one took 57 s (read live 2026-12-26).
    * rims: where each circle is drawn to and pressed. clear: see diameterSpots. Returns box with the circles and labels added.
    */
   async function equalCircles(frame, { centers: corners, px, rims, diameter, text, clear }, box) {
     const vp = viewport();
     const r = (diameter / 2) * frame.pxPerMm;
-    const circles = [];
-    let labels = box.labels;
+    await activate(SEL.sketchTools.circle);
+    await sleep(300);
     for (const [i, [x, y]] of px.entries()) {
-      await activate(SEL.sketchTools.circle);
-      await sleep(300);
       await hoverCanvas(vp, x, y);
       await pressCanvas(vp, x, y);
       await unsnapped(async () => {
@@ -4407,21 +4458,21 @@ function createActions(doc, win, SEL, reader) {
         for (let n = 1; n <= 5; n++) move(vp, vp.cx + x + (n * ex) / 5, vp.cy + y + (n * ey) / 5);
         await pressCanvas(vp, x + ex, y + ey);
       });
-      key('Escape');
-      await sleep(300);
-      const tied = i ? await constrain('Equal', [rims[i], rims[0]]) : await circleDiameter(vp, x, y, r, text || diameter, clear);
-      if (!i) labels = labels.concat(labelsOf(frame, [['diameter', tied, diameter]]));
-      const read = tied && tied.ok ? await diameterAt(vp, ...rims[i]) : null;
-      const state = await sketchState();
-      const ok = read !== null && Math.abs(read - diameter) <= 1e-3 && state === 'defined';
-      circles.push({ ok, center: corners[i], [i ? 'equal' : 'dimension']: !!(tied && tied.ok), diameter: read, state });
-      if (!ok) {
-        const reason = !(tied && tied.ok) ? (i ? 'Equal did not take' : 'The diameter was not set')
-          : read === null || Math.abs(read - diameter) > 1e-3 ? 'The circle does not read its diameter' : 'The sketch reads ' + state + ', so the centre may not be held on its point';
-        return Object.assign({}, box, { ok: false, circles, state, reason: reason + ' at ' + JSON.stringify(corners[i]) });
-      }
     }
-    return Object.assign({}, box, { ok: true, labels, circles, state: circles[circles.length - 1].state });
+    key('Escape');
+    await sleep(300);
+    const failed = (reason, circles, i, state) => Object.assign({}, box, { ok: false, circles, state, reason: reason + (i === null ? '' : ' at ' + JSON.stringify(corners[i])) });
+    const sized = await circleDiameter(vp, ...px[0], r, text || diameter, clear);
+    if (!(sized && sized.ok)) return failed('The diameter was not set', [], 0, await sketchState());
+    const labels = box.labels.concat(labelsOf(frame, [['diameter', sized, diameter]]));
+    if (px.length > 1) await equalAtOnce(vp, rims);
+    const circles = (await equalReads(rims.length, diameter, (i) => diameterAt(vp, ...rims[i]), (i) => constrain('Equal', [rims[i], rims[0]])))
+      .map((c, i) => Object.assign(c, { center: corners[i] }));
+    const wrong = circles.findIndex((c) => !c.ok);
+    if (wrong >= 0) return failed('The circle does not read its diameter', circles, wrong, await sketchState());
+    const state = await sketchState();
+    if (state !== 'defined') return failed('The sketch reads ' + state + ', so a centre may not be held on its point', circles, null, state);
+    return Object.assign({}, box, { ok: true, labels, circles, state });
   }
 
   /**
@@ -8551,7 +8602,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, shapeGeometry, patternAnchor, patternLabels, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, plainText, sumText, placingEdge, slotTwin, slotRoom, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, shapeGeometry, patternAnchor, patternLabels, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, equalReads, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, plainText, sumText, placingEdge, slotTwin, slotRoom, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),

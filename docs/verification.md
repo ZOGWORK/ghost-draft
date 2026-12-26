@@ -16,6 +16,26 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Equal circles in one go (0.88.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows, 315 features and 86 parts, each in a new sketch on Top that
+was cancelled afterwards. One run each, so the times are rough.
+
+| Request | Result |
+| --- | --- |
+| `cornerCircles` 44 × 24, Ø4 | `ok`, `defined`, four diameters read, 86 s; tied one by one 106 s and 108 s |
+| of that, the four circles | 45 s, it was 57 s: drawing 24 s, the diameter 9 s, Equal for all 7 s, reading 2 s |
+| `boltCircle` with 12 holes Ø4 on 40 | `ok`, `defined`, twelve diameters read, 159 s, of which Equal for all 11 s |
+| `cornerCircles` 44 × 24, Ø4 and 24 × 40, Ø3 in one sketch | `ok`, `defined`, 163 s |
+| `boltCircle` with 3 holes Ø5 on 30, with the build as merged | `ok`, `defined`, 83 s |
+| `zoomTo` on Top, four times | `ok`, 17 to 29 s; it had failed twice with "The calibration line was not undone" |
+
+No circle had to be tied by itself. Most of the time left is Onshape's own: the page stands still for 3 to 7 s after each circle.
+Afterwards the same 30 parts were hidden and nothing was left in the feature list.
+
+Not run live: a press on a rim that is lost, a set that cannot be solved with Equal, and a line that stays for longer than 8 s. The first
+and the last have unit tests.
+
 ## Rows found with the filter box (0.87.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows, 315 features and 86 parts. One run each, so the times are

@@ -2,6 +2,14 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.88.0
+
+- The equal circles of `cornerCircles` and `boltCircle` are drawn one after the other, then selected together and made Equal once, as a
+  person does. They were tied one by one, and a big Part Studio stands still for some seconds after every change. Four corner holes in a
+  tab with 315 features take 86 s, it was 106 s. Each diameter is still read back, and one that is wrong is tied by itself.
+- `zoomTo` and the first shape of a sketch wait up to 8 s for the calibration line to be undone. In a big Part Studio they gave up with
+  "The calibration line was not undone" while Onshape was still working on it.
+
 ## 0.87.0
 
 - Rows out of the page are found with the filter box over the feature list, not by stepping through it. In a tab with 315 features the
