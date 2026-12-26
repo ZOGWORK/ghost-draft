@@ -2,6 +2,17 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.87.0
+
+- Rows out of the page are found with the filter box over the feature list, not by stepping through it. In a tab with 315 features the
+  dialog of an old feature opens in 5.6 s (was 12.6 s), a part out of view is measured in 1 s (was 3 s), a `flexTest` takes 33 s (was
+  41 s), and a name that is not there is reported after 4 s (was 70 s). What was typed in the box, and where the list was, is put back.
+- `renameFeature` refuses a name that any feature or part has, also one out of view.
+- A pick into a dialog is waited for up to 10 s, it was 3 s: a big Part Studio can be busy that long, and the pick had landed.
+  `boolean` and `split` let their dialog settle first, as the others do.
+- `assignMaterial` with the material that the part already has is ok. It failed, since Onshape's OK button stays off.
+- `flexTest` of a variable that is defined twice looks at the last definition, the one that counts.
+
 ## 0.86.0
 
 - Small circles: 18 px across is enough on screen, it was 24. A screw hole at the corners of a wide part could not be drawn. Near a

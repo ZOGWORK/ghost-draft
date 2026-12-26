@@ -118,6 +118,34 @@ describe('dialog picks', () => {
     expect(plane).toEqual(['Right plane']);
   });
 
+  it('waits for a pick that shows late, and for one that is gone for a while (0.87.0)', async () => {
+    const { window, doc, gd } = setup(mirrorDialog);
+    const field = Array.from(doc.querySelectorAll('.os-param-selection-list'))[0];
+    field.querySelectorAll('li').forEach((e) => e.remove());
+    field.addEventListener('click', () => field.classList.add(SEL.selectionFocusClass));
+    let clock = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    const other = Array.from(doc.querySelectorAll(SEL.listItem)).find((e) => e.querySelector(SEL.listItemName)?.textContent === 'Part 1');
+    const second = other.cloneNode(true);
+    second.querySelector(SEL.listItemName).textContent = 'Part 2';
+    other.after(second);
+    const pressed = {};
+    window.setTimeout = (fn, ms) => {
+      clock += ms || 0;
+      // The first lands after 5 s and is gone from 5.2 to 8 s, as read live 2026-12-26; the second lands at once.
+      const first = clock - pressed['Part 1'];
+      const shown = [...((first >= 5000 && first < 5200) || first >= 8000 ? ['Part 1'] : []), ...(pressed['Part 2'] ? ['Part 2'] : [])];
+      field.querySelectorAll('li').forEach((e) => e.remove());
+      for (const n of shown) field.insertAdjacentHTML('beforeend', '<li class="os-param-selection-list-entry">' + n + '</li>');
+      fn();
+    };
+    for (const row of doc.querySelectorAll(SEL.listItemLabel)) {
+      row.addEventListener('click', () => { pressed[row.textContent.trim()] = clock; });
+    }
+    expect(await gd.pickInto('Entities to mirror', ['Part 1', 'Part 2'])).toEqual(['Part 1', 'Part 2']);
+    expect(clock - pressed['Part 1']).toBeGreaterThanOrEqual(8000);
+  });
+
   it('finds a field by a pattern when Onshape words its label differently', () => {
     const { gd } = setup(mirrorDialog.replace('Entities to mirror', 'Parts, surfaces, or curves to split'));
     expect(() => gd.dialogParam([/^Parts.* to split$/])).not.toThrow();
@@ -1802,12 +1830,12 @@ describe('showOnly, showAgain and assignMaterial (0.47.0)', () => {
 
   it('takes a material by its exact name and refuses one that only finds others', async () => {
     const library = ['ABS', 'ABS M30', 'PC/ABS', 'Aluminum - 6061'];
-    const page = () => {
+    const page = (has = '') => {
       const { doc, gd } = crowd([['Base', false]]);
-      doc.body.insertAdjacentHTML('beforeend', '<li class="context-menu-item"><span>Assign material…</span></li>');
+      doc.body.insertAdjacentHTML('beforeend', '<li class="context-menu-item"><span>' + (has ? 'Edit' : 'Assign') + ' material…</span></li>');
       let taken = null;
       doc.querySelector('li.context-menu-item').addEventListener('click', () => {
-        doc.body.insertAdjacentHTML('beforeend', '<div class="material-dialog"><span class="ui-select-toggle"></span><input class="ui-select-search">' +
+        doc.body.insertAdjacentHTML('beforeend', '<div class="material-dialog"><span class="ui-select-toggle"><i>Search by material or category</i> <b>' + has + '</b></span><input class="ui-select-search">' +
           '<div id="found"></div><div class="ns-dialog-button-ok disabled"></div><div class="ns-dialog-button-cancel"></div></div>');
         const d = doc.querySelector('.material-dialog');
         const search = d.querySelector('input');
@@ -1826,6 +1854,11 @@ describe('showOnly, showAgain and assignMaterial (0.47.0)', () => {
     // This page has no mass panel, so only the choice is judged here.
     expect((await abs.gd.assignMaterial({ part: 'Base', material: 'abs' })).reason).not.toMatch(/No material is named/);
     expect(abs.taken()).toBe('ABS');
+    // The material it has already: nothing is chosen, and that is no failure (0.87.0).
+    const same = page('ABS');
+    expect((await same.gd.assignMaterial({ part: 'Base', material: 'abs' })).reason).not.toMatch(/not taken/);
+    expect(same.taken()).toBe(null);
+    expect(same.doc.querySelector('.material-dialog')).toBe(null);
     const partial = page();
     expect((await partial.gd.assignMaterial({ part: 'Base', material: '6061' })).reason).toBe('No material is named exactly "6061". The library has: Aluminum - 6061');
     expect(partial.taken()).toBe(null);
@@ -3571,7 +3604,7 @@ describe('rows found faster, and nothing left selected out of the page (0.62.0)'
    * A feature list and a parts list of 60 rows each, every one in its own box that keeps `spare` rows in the page above
    * and below the five that show. Selected rows are remembered when they leave the page, as Onshape does.
    */
-  function twoLists({ spare = 6, space = true, native = false, names = {}, parts = {} } = {}) {
+  function twoLists({ spare = 6, space = true, native = false, names = {}, parts = {}, filter = false } = {}) {
     const H = 26;
     const page = '<button data-bs-original-title="Display mass and section properties"></button>';
     const { window, doc, gd } = setup(page);
@@ -3583,20 +3616,28 @@ describe('rows found faster, and nothing left selected out of the page (0.62.0)'
     rows.forEach((r) => r.remove());
     const selected = new Set();
     const scrolls = { Sketch: [], Part: [] };
+    let typed = '';
     const list = (kind) => {
       const box = doc.createElement('div');
       box.style.overflowY = 'auto';
       parent.appendChild(box);
       Object.defineProperty(box, 'clientHeight', { value: 5 * H });
-      Object.defineProperty(box, 'scrollHeight', { value: 60 * H });
+      const named = Array.from({ length: 60 }, (_, i) => (kind === 'Sketch' ? names : parts)[i + 1] || kind + ' ' + (i + 1));
+      const kept = () => named.filter((n) => n.toLowerCase().includes(typed.toLowerCase()));
+      Object.defineProperty(box, 'scrollHeight', { get: () => kept().length * H });
       box.getBoundingClientRect = () => ({ top: 0, bottom: 5 * H });
       const draw = () => {
-        const max = 55 * H;
+        const all = kept();
+        const max = Math.max(0, all.length - 5) * H;
         if (box.scrollTop > max) box.scrollTop = max;
         const first = Math.floor(box.scrollTop / H);
         box.replaceChildren();
-        for (let i = Math.max(0, first - spare); i < Math.min(60, first + 5 + spare); i++) {
-          const name = (kind === 'Sketch' ? names : parts)[i + 1] || kind + ' ' + (i + 1);
+        if (filter && kind === 'Part' && first <= spare) {
+          box.insertAdjacentHTML('beforeend', '<div class="os-list-item ' + SEL.partsHeadingClass + ' ' + SEL.notSelectableClass +
+            '"><span class="os-list-item-name">Parts (60)</span></div>');
+        }
+        for (let i = Math.max(0, first - spare); i < Math.min(all.length, first + 5 + spare); i++) {
+          const name = all[i];
           const row = doc.createElement('div');
           row.className = 'os-list-item' + (kind === 'Sketch' ? ' ' + SEL.userFeatureClass : '') + (selected.has(name) ? ' selected' : '');
           row.innerHTML = '<div class="os-list-item-label"><span class="os-list-item-name">' + name + '</span></div>';
@@ -3629,6 +3670,20 @@ describe('rows found faster, and nothing left selected out of the page (0.62.0)'
       return { box, draw };
     };
     const lists = [list('Sketch'), list('Part')];
+    const title = doc.querySelector(SEL.featuresTitle);
+    if (filter) {
+      title.textContent = 'Features (60)';
+      doc.querySelector(SEL.filterBox).addEventListener('input', (e) => {
+        typed = e.target.value;
+        typedIn.push(typed);
+        for (const l of lists) {
+          l.box.scrollTop = 0;
+          l.draw();
+        }
+        title.textContent = typed ? 'Features (' + lists[0].box.scrollHeight / H + ' of 60)' : 'Features (60)';
+      });
+    }
+    const typedIn = [];
     if (space) {
       doc.addEventListener('keydown', (e) => {
         if (e.code !== 'Space') return;
@@ -3645,7 +3700,7 @@ describe('rows found faster, and nothing left selected out of the page (0.62.0)'
       const panel = doc.querySelector('.mass-property-dialog');
       panel.querySelector('.ns-dialog-button-cancel').addEventListener('click', () => panel.remove());
     });
-    return { gd, doc, selected, scrolls };
+    return { gd, doc, selected, scrolls, typedIn };
   }
   const nameOf = (row) => row.closest(SEL.listItem).querySelector(SEL.listItemName).textContent;
 
@@ -3670,6 +3725,50 @@ describe('rows found faster, and nothing left selected out of the page (0.62.0)'
     const { gd, selected } = twoLists();
     expect((await gd.renameFeature('Sketch 2', 'Part 1')).reason).toMatch(/already a "Part 1" in the list/);
     expect((await gd.renameFeature('Part 2', 'Sketch 1')).reason).toMatch(/already a "Sketch 1"/);
+    expect(selected.size).toBe(0);
+  });
+
+  it('finds a row out of the page with the filter box, and puts the list back (0.87.0)', async () => {
+    const { gd, doc, scrolls, typedIn } = twoLists({ filter: true, names: { 30: 'Bracket' }, parts: { 40: 'Bracket', 50: 'Lid' } });
+    const box = doc.querySelector(SEL.filterBox);
+    await gd.revealRow('Sketch 58');
+    const at = scrolls.Sketch.at(-1);
+    scrolls.Sketch.length = 0;
+    const seen = await gd.onRow('Sketch 20', (label) => [nameOf(label), gd.featureCount(), box.value]);
+    // While it is on, the number of features reads as unknown, not as the number shown.
+    expect(seen).toEqual(['Sketch 20', null, 'Sketch 20']);
+    expect(typedIn).toEqual(['Sketch 20', '']);
+    expect(gd.featureCount()).toBe(60);
+    expect(scrolls.Sketch).toEqual([at]);
+    // One match among many: Sketch 1, and 10 to 19.
+    expect(nameOf(await gd.onRow('Sketch 1', (label) => label))).toBe('Sketch 1');
+    // The same name twice: a part can be told from a feature, else it is refused rather than guessed.
+    expect(await gd.massProperties('Bracket')).toMatchObject({ ok: true, volume: '140 mm³' });
+    await expect(gd.onRow('Bracket', () => 1)).rejects.toThrow(/Multiple/);
+    expect(box.value).toBe('');
+    // In the page already: nothing is typed.
+    typedIn.length = 0;
+    await gd.onRow(nameOf(doc.querySelector(SEL.listItemLabel)), () => 1);
+    expect(typedIn).toEqual([]);
+  });
+
+  it('says at once that no row has a name, and puts back what was typed in the box (0.87.0)', async () => {
+    const { gd, doc, scrolls, typedIn } = twoLists({ filter: true });
+    await expect(gd.onRow('Sketch 99', () => 1)).rejects.toThrow(/No row named "Sketch 99"/);
+    expect([scrolls.Sketch, scrolls.Part]).toEqual([[], []]);
+    expect(typedIn).toEqual(['Sketch 99', '']);
+    // Work that fails, with a text of the user's in the box.
+    const box = doc.querySelector(SEL.filterBox);
+    box.value = 'part';
+    box.dispatchEvent(new doc.defaultView.Event('input', { bubbles: true }));
+    await expect(gd.onRow('Sketch 40', () => { throw new Error('lost'); })).rejects.toThrow('lost');
+    expect(box.value).toBe('part');
+  });
+
+  it('refuses a taken name also when that row is out of the page (0.87.0)', async () => {
+    const { gd, selected } = twoLists({ filter: true, parts: { 50: 'Lid' } });
+    expect((await gd.renameFeature('Sketch 2', 'Lid')).reason).toMatch(/already a "Lid" in the list/);
+    expect((await gd.renameFeature('Part 50', 'Sketch 40')).reason).toMatch(/already a "Sketch 40"/);
     expect(selected.size).toBe(0);
   });
 

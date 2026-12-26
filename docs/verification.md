@@ -16,6 +16,31 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Rows found with the filter box (0.87.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows, 315 features and 86 parts. One run each, so the times are
+rough.
+
+| Check | Before | After |
+| --- | --- | --- |
+| volume of "PCB box lid", "Part 60" (out of view) | 3.2 s, 2.5 s | 1.0 s, 1.2 s; the same volumes |
+| `editFeature('Extrude 12')`, cancelled | 12.6 s | 5.6 s |
+| `newSketch` on the plane "PCB box rim", cancelled | 12.2 s | 9.9 s |
+| `massProperties('No such part')` | refused after 69.5 s | refused after 4.3 s |
+| finding the variable `#pcb_l` | 7.9 s | 0.4 s |
+| `flexTest` of `#pcb_l` to 48, one part | 41 s | 33 s, `ok`, set back to 50 |
+| `renameFeature('PCB box lip', 'PCB box lid')`, the part out of view | renamed | refused, 0.4 s |
+| a part out of view renamed and back | not timed | 4.6 s and 4.7 s |
+| two parts picked into Tools right after the Boolean dialog opened, cancelled | not run | both landed, 10.5 s; with the 3 s limit "did not land" |
+| sketch out of view pressed, then Extrude, cancelled | not run | the dialog had "Faces of Sketch 40" |
+| `assignMaterial` of ABS to a part that is ABS | "The material was not taken" | `ok`, 2.8 s |
+
+A selection stays when the filter is cleared, and an open dialog's field keeps its focus. While the filter is on the title reads
+"Features (2 of 315)" and the feature count is unknown (`null`). Afterwards the box was empty, the count 315 and the same 30 parts hidden.
+
+Not run live: a text of the user's in the filter box, names with signs such as brackets, a mirror about a plane out of view, and a
+variable defined twice.
+
 ## Two more models, small circles and turned views (0.86.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), with up to 86 parts in it. Two models with

@@ -57,6 +57,8 @@ var GD_SELECTORS = {
   warningStatePattern: /warn|info/i,
   featuresTitle: '.features-title',
   filterBox: 'input.os-search-box-input',
+  // The title over the feature list while the filter box hides rows: "Features (2 of 315)" (read live 2026-12-26).
+  filteredTitle: /\(\d+ of \d+\)/,
 
   // Element toolbar: each tool carries its name and shortcut in a tooltip, e.g. "Extrude (shift+e)"
   toolbarTool: '.os-element-toolbar .tool',
@@ -414,6 +416,7 @@ var GD_SELECTORS = {
   // A part's menu says "Assign material…", or "Edit material…" once it has one. The dialog's list is searched by
   // typing; each row holds the name, then its density in <small> (read live 2026-12-25).
   materialMenuPattern: /^(Assign|Edit) material/,
+  materialEditPattern: /^Edit material/,
   materialDialog: '.material-dialog',
   materialToggle: '.ui-select-toggle',
   materialSearch: 'input.ui-select-search',
