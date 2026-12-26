@@ -192,7 +192,7 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 ### How to use each one
 - **Holes**: through where possible. `hole()` for fixed sizes with counterbores and countersinks. Don't model threads unless the part is 3D printed. State the thread and drill size in your report instead.
 - **Bosses**: a circle on the same sketch plane as the base, extruded with Add. Let it overlap a wall slightly. Never let it just touch, because a contact of zero thickness isn't valid solid geometry.
-- **Ribs**: thinner than the wall, running in the direction of the load. There is no rib action. Sketch a thin closed profile and extrude it with `symmetric: true` and `operation: 'Add'`.
+- **Ribs**: thinner than the wall, running in the direction of the load. Sketch only its free edge, one open line from wall to floor (`profile({ points, open: true })`), on a plane through the middle of the rib, and use `rib({ sketch, parts, thickness })`. It follows the walls when they move, if the line's ends are tied to the same variables.
 - **Draft**: for moulded parts, before fillets. Not needed for machined or printed parts.
 - **Shell**: outer corners must be rounded first if you want a uniform wall at the corners.
 - **Patterns and mirrors**: model one, repeat the feature. `mirror({ features, plane })` repeats a boss or a cut on the other side, and `mirror({ parts, plane, operation: 'Add' })` turns half a part into a whole one that stays symmetric. Holes in one sketch are simpler with the sketch `mirror`.

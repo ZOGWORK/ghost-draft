@@ -2370,6 +2370,52 @@ describe('construction rollback (Loopy review)', () => {
   });
 });
 
+describe('open profiles and ribs (0.61.0)', () => {
+  it('plans an open chain without a closing segment or an area', () => {
+    const { gd } = setup();
+    const line = gd.planProfile({ points: [[24, 4], [4, 24]], open: true });
+    expect(line).toMatchObject({ ok: true, area: null, vertices: [[24, 4], [4, 24]] });
+    expect(line.segments).toHaveLength(1);
+    const path = gd.planProfile({ points: [[-40, 0], [-40, 12], { to: [-30, 22], arc: 'tangent' }, [-20, 22]], open: true });
+    expect(path.segments.map((s) => s.kind)).toEqual(['line', 'tangent', 'line']);
+    expect(path.segments[1].radius).toBeCloseTo(10, 9);
+    // Closed, the same points get a fourth side.
+    expect(gd.planProfile({ points: [[0, 0], [9, 0], [9, 5]] }).segments).toHaveLength(3);
+  });
+
+  it('refuses an open profile that cannot be one', () => {
+    const { gd } = setup();
+    const why = (o) => gd.planProfile(o).reason;
+    expect(why({ points: [[0, 0]], open: true })).toMatch(/at least 2/);
+    expect(why({ points: [[0, 0], [5, 0], [5, 5]], open: true, close: 'tangent' })).toMatch(/leave out close/);
+    expect(why({ points: [[0, 0], [5, 0], [5, 5]], open: 'yes' })).toMatch(/true or false/);
+  });
+
+  it('says why a rib cannot be run', async () => {
+    const { gd } = setup();
+    const good = { sketch: 'Sketch 2', parts: 'Part 1', thickness: 3 };
+    expect(gd.ribProblem(good)).toBe(null);
+    expect(gd.ribProblem({ ...good, thickness: '#wall / 2', direction: 'normal', merge: false })).toBe(null);
+    expect(gd.ribProblem({ ...good, sketch: undefined })).toMatch(/sketch needs/);
+    expect(gd.ribProblem({ ...good, parts: [] })).toMatch(/parts needs/);
+    expect(gd.ribProblem({ ...good, thickness: 0 })).toMatch(/thickness must be/);
+    expect(gd.ribProblem({ ...good, direction: 'up' })).toMatch(/parallel/);
+    expect(gd.ribProblem({ ...good, extend: 1 })).toMatch(/true or false/);
+    expect((await gd.rib({ sketch: 'Sketch 2' })).reason).toMatch(/parts needs/);
+  });
+
+  it('makes a rib the other way only after one that missed and is gone', () => {
+    const { gd } = setup();
+    const missed = { ok: false, undone: true, reason: 'The new feature has an error: None of the ribs intersected a part. (undone)' };
+    expect(gd.ribMissed({}, missed)).toBe(true);
+    // Still in the tree, another error, a side that was asked for, or a rib that worked.
+    expect(gd.ribMissed({}, { ...missed, undone: false })).toBe(false);
+    expect(gd.ribMissed({}, { ...missed, reason: 'The new feature has an error: Something else (undone)' })).toBe(false);
+    expect(gd.ribMissed({ opposite: false }, missed)).toBe(false);
+    expect(gd.ribMissed({}, { ok: true })).toBe(false);
+  });
+});
+
 describe('circles lined up with earlier ones (0.60.0)', () => {
   const at = (center, text) => ({ center, diameter: 5, text });
 
