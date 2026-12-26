@@ -108,6 +108,7 @@ export function cylinderPage(code, { anchor = true, volume = '785.39816', depthR
   add('<button data-bs-original-title="Display mass and section properties"></button>').onclick = () => {
     log.measured = selected();
     const panel = add('<div class="mass-property-dialog"><button class="ns-dialog-button-cancel"></button>' +
+      selected().map((n) => '<li class="os-param-selection-list-entry">' + n + '<span>&times;</span></li>').join('') +
       '<input data-automation-tooltip-text="Volume: ' + volume + ' mm&#179;"></div>');
     panel.querySelector('button').onclick = () => panel.remove();
   };

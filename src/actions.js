@@ -100,7 +100,7 @@ function createActions(doc, win, SEL, reader) {
     const target = doc.activeElement || doc.body;
     const codes = { Escape: 27, Enter: 13, Tab: 9 };
     const keyCode = codes[k] || k.toUpperCase().charCodeAt(0);
-    const code = k.length === 1 ? (/\d/.test(k) ? 'Digit' + k : 'Key' + k.toUpperCase()) : k;
+    const code = k === ' ' ? 'Space' : k.length === 1 ? (/\d/.test(k) ? 'Digit' + k : 'Key' + k.toUpperCase()) : k;
     for (const t of ['keydown', 'keypress', 'keyup']) {
       dispatch(target,
         new win.KeyboardEvent(t, Object.assign({ key: k, code, keyCode, which: keyCode, bubbles: true, cancelable: true }, mods)),
@@ -227,6 +227,29 @@ function createActions(doc, win, SEL, reader) {
     return row.querySelector(SEL.listItemLabel) || row;
   }
 
+  /**
+   * Scroll a list box and give its rows time to render. The browser sends its own scroll event on the next frame; one
+   * is sent here only when that does not come (a tab that is not being painted). Onshape renders the list once per
+   * event, 0.7 to 1 s each in a long session, so sending one every time doubled every step (read live 2026-12-25).
+   */
+  async function scrollBox(box, top, wait) {
+    checkTab();
+    let heard = false;
+    const note = () => { heard = true; };
+    const from = box.scrollTop;
+    box.addEventListener('scroll', note);
+    try {
+      box.scrollTop = top;
+      if (box.scrollTop !== from) {
+        for (let i = 0; i < 3 && !heard; i++) await sleep(50);
+        if (!heard) dispatch(box, new win.Event('scroll'));
+      }
+    } finally {
+      box.removeEventListener('scroll', note);
+    }
+    await sleep(wait);
+  }
+
   /** The scrolling box around the feature and part list, or null when it all fits. */
   function listScroller() {
     let el = doc.querySelector(SEL.listItem);
@@ -261,9 +284,7 @@ function createActions(doc, win, SEL, reader) {
   async function scrollPartsToTop() {
     const box = partsScroller();
     if (!box || box.scrollTop === 0) return;
-    box.scrollTop = 0;
-    dispatch(box, new win.Event('scroll'));
-    await sleep(400);
+    await scrollBox(box, 0, 400);
   }
 
   /** The "Parts (n)" count with the heading brought back into the page first; null if still unreadable. */
@@ -273,8 +294,34 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
+   * Scroll a virtualized list on by one step, down or up. Onshape keeps rows beyond the visible ones in the page (18 for
+   * 7, read live 2026-12-25), so a step brings the outermost of them to the other edge. That row has to be in the page
+   * again afterwards, else rows between could have been missed: then a short step instead. short: true takes only
+   * those. False at the end of the list, and where the list does not move.
+   */
+  async function stepList(box, { up = false, wait = 300, short = false } = {}) {
+    const from = box.scrollTop;
+    if (up ? from <= 0 : from + box.clientHeight >= box.scrollHeight - 2) return false;
+    const rows = () => Array.from(box.querySelectorAll(SEL.listItem));
+    const name = (row) => reader.text(row.querySelector(SEL.listItemName));
+    const edge = up ? rows()[0] : rows().pop();
+    const edgeName = edge && name(edge);
+    const near = Math.max(60, box.clientHeight * 0.8);
+    let far = 0;
+    if (edgeName && !short) {
+      const [b, r] = [box.getBoundingClientRect(), edge.getBoundingClientRect()];
+      far = up ? b.bottom - r.bottom : r.top - b.top;
+    }
+    const go = (by) => scrollBox(box, Math.max(0, from + (up ? -by : by)), wait);
+    await go(Math.max(near, far));
+    if (far > near && !(await waitFor(() => rows().some((r) => name(r) === edgeName), 1000))) await go(near);
+    return box.scrollTop !== from;
+  }
+
+  /**
    * rowLabel for a row that may be scrolled out of the page: the list is virtualized, so only rows near
-   * the visible part exist. Steps the list from the top until the row appears.
+   * the visible part exist. Steps through the list until the row appears: a part's in the parts list first, and a
+   * feature's from the end, where the ones being worked with are (Onshape's own planes and variables from the top).
    */
   async function revealRow(name) {
     try {
@@ -282,24 +329,25 @@ function createActions(doc, win, SEL, reader) {
     } catch (missing) {
       if (missing instanceof AmbiguousRow) throw missing;
       // The feature list and the parts list scroll on their own (two panes): both are stepped through.
-      const boxes = [listScroller(), partsScroller()].filter(Boolean);
+      const features = listScroller();
+      const boxes = [features, partsScroller()].filter(Boolean);
       if (!boxes.length) throw missing;
+      if (SEL.bodyNamePattern.test(name)) boxes.reverse();
+      const fromEnd = typeof name === 'string' && name !== SEL.origin && !SEL.planes.includes(name);
       // A second, slower pass: a busy page can render the rows at a scroll position later than 300 ms
       // (seen live twice: "Top" and a just-renamed plane were missed by one pass).
       for (const wait of [300, 900]) {
         for (const box of boxes) {
-          for (let top = 0; top <= box.scrollHeight; top += Math.max(100, box.clientHeight * 0.8)) {
-            checkTab();
-            box.scrollTop = top;
-            dispatch(box, new win.Event('scroll'));
-            await sleep(wait);
+          const up = fromEnd && box === features;
+          await scrollBox(box, up ? box.scrollHeight : 0, wait);
+          do {
             try {
               return rowLabel(name);
             } catch (e) {
               if (e instanceof AmbiguousRow) throw e;
               // not rendered at this scroll position yet
             }
-          }
+          } while (await stepList(box, { up, wait, short: wait > 300 }));
         }
       }
       throw missing;
@@ -422,11 +470,18 @@ function createActions(doc, win, SEL, reader) {
   // ---------- result checking ----------
 
   /**
-   * Deselect everything. Onshape selections accumulate (pressing a part adds it to the selection), and the
-   * Escape key does not clear them while focus is elsewhere, so selected rows are pressed again to toggle
-   * them off until none is left.
+   * Deselect everything. Onshape selections accumulate (pressing a part adds it to the selection). Space is Onshape's
+   * own key for it, and the only thing that reaches a selected row scrolled out of the page: neither the list nor the
+   * readout shows that one, and the next part measured was added to it (read live 2026-12-25: 5777 for 5080 mm³).
+   * What is still selected after that is pressed again to toggle it off.
    */
   async function clearSelection() {
+    checkTab();
+    if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.blur) doc.activeElement.blur();
+    key(' ');
+    await sleep(200);
+    // Not pressed while it is still going out: that would select it again.
+    await waitFor(() => !doc.querySelector(SEL.listItem + '.' + SEL.selectedClass), 600);
     for (let i = 0; i < 3; i++) {
       const selected = Array.from(doc.querySelectorAll(SEL.listItem + '.' + SEL.selectedClass));
       if (!selected.length) break;
@@ -455,10 +510,7 @@ function createActions(doc, win, SEL, reader) {
   async function scrollListToEnd() {
     const box = listScroller();
     if (!box) return;
-    checkTab();
-    box.scrollTop = box.scrollHeight;
-    dispatch(box, new win.Event('scroll'));
-    await sleep(400);
+    await scrollBox(box, box.scrollHeight, 400);
   }
 
   /**
@@ -1754,35 +1806,15 @@ function createActions(doc, win, SEL, reader) {
     return rows;
   }
 
-  /**
-   * Run visit() with every stretch of the virtualized parts list in the page, from the top, and end at the top. Onshape
-   * keeps rows above and below the visible ones in the page, so each step brings the last row in the page to the top.
-   * That row has to be in the page again after the step, else rows between could have been missed: then a short step.
-   */
+  /** Run visit() with every stretch of the virtualized parts list in the page, from the top, and end at the top. */
   async function walkParts(visit) {
     const box = partsScroller();
-    const scrollTo = async (top) => {
-      box.scrollTop = top;
-      dispatch(box, new win.Event('scroll'));
-      await sleep(250);
-    };
-    if (box && box.scrollTop) await scrollTo(0);
+    if (box && box.scrollTop) await scrollBox(box, 0, 250);
     await visit();
     if (box) {
-      for (let i = 0; i < 200 && box.scrollTop + box.clientHeight < box.scrollHeight - 2; i++) {
-        const from = box.scrollTop;
-        const short = Math.max(60, box.clientHeight - 40);
-        const last = partRowsInPage().pop();
-        const name = last && reader.text(last);
-        const far = last ? last.getBoundingClientRect().top - box.getBoundingClientRect().top : 0;
-        await scrollTo(from + Math.max(short, far));
-        if (far > short && !(await waitFor(() => partRowsInPage().some((r) => reader.text(r) === name), 1000))) {
-          await scrollTo(from + short);
-        }
-        await visit();
-      }
+      while (await stepList(box, { wait: 250 })) await visit();
       // Back to the top, where the Parts heading and its eye are.
-      if (box.scrollTop) await scrollTo(0);
+      if (box.scrollTop) await scrollBox(box, 0, 250);
     }
   }
 
@@ -4709,9 +4741,7 @@ function createActions(doc, win, SEL, reader) {
     if (!groupHeading(name)) {
       const box = partsScroller();
       if (box) {
-        box.scrollTop = box.scrollHeight;
-        dispatch(box, new win.Event('scroll'));
-        await sleep(400);
+        await scrollBox(box, box.scrollHeight, 400);
       }
     }
     const open = () => {
@@ -4735,9 +4765,7 @@ function createActions(doc, win, SEL, reader) {
     if (surfaces === null && box) {
       // The Surfaces heading comes after every part: read it with the end of the parts list in the page,
       // where no heading means no surfaces.
-      box.scrollTop = box.scrollHeight;
-      dispatch(box, new win.Event('scroll'));
-      await sleep(400);
+      await scrollBox(box, box.scrollHeight, 400);
       const h = groupHeading(SEL.surfacesGroup);
       const m = h && /\((\d+)\)/.exec(reader.text(h.querySelector(SEL.listItemName)));
       surfaces = m ? Number(m[1]) : 0;
@@ -6665,6 +6693,12 @@ function createActions(doc, win, SEL, reader) {
       const open = panels();
       if (open.length !== 1) return blocked('Expected one mass properties panel');
       if (!selectedTarget()) return blocked('Selected part changed during measurement');
+      // The panel adds up everything selected, also what the list does not show: it must name this part alone.
+      const measured = entries(open[0]);
+      if (measured.length > 1 || (measured.length && measured[0] !== part)) {
+        return blocked('The panel measures ' + measured.join(', ') + ', not ' + part + ' alone');
+      }
+      if (!measured.length) return null;
       const out = {};
       const centre = {};
       for (const e of open[0].querySelectorAll('[' + SEL.automationText + ']')) {
