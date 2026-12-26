@@ -112,6 +112,10 @@ var GD_SELECTORS = {
   // an inline icon that reads flip-rotation-opposite when off and flip-rotation once pressed.
   flipRotationIcons: ['#svg-icon-flip-rotation-opposite', '#svg-icon-flip-rotation'],
   noticeMessage: '.osx-bubble-message',
+  // What the switched-on sketch tool asks for next: Mirror says "Select a mirror line.", then "Select entities to be
+  // mirrored." once it has one (read live 2026-12-26)
+  toolMessage: 'osx-command-toolbar-message .os-bubble-message',
+  mirrorReadyPattern: /entities to be mirrored/i,
   noIntersectPattern: /do not intersect/i,
   // A rib that goes away from its part (read live 2026-12-25): only once the feature is in the tree, not in the dialog.
   ribMissedPattern: /None of the ribs intersected a part/i,
@@ -176,14 +180,16 @@ var GD_SELECTORS = {
   },
 
   // Sketch Linear pattern's preview, read live 2026-12-20 (build 1.225.1001599, Top plane): instance
-  // counts and spacings are labels drawn on the canvas, anchored at the first entity pressed (a circle's
-  // centre, a line's lower-left end). The u count label sits 50 CSS px right of and below the first
-  // copy's anchor, the u spacing label 50 px below the middle of the gap; the v count label 50 px left of
-  // and above the first v copy's anchor, the v spacing label 50 px left of the middle. A double click on
+  // counts and spacings are labels drawn on the canvas, anchored at the leftmost, then the
+  // lowest, of the circle centres and line ends pressed (see patternAnchor). The u count label sits labelOffset
+  // right of and below the first copy's anchor, the u spacing label that far below the middle of the gap;
+  // the v count label left of and above the first v copy's anchor, the v spacing label left of the middle.
+  // labelOffset is in the canvas's own pixels: 50 on the page where a screen has two for one (macOS), 100 on an
+  // ordinary one (read live 2026-12-26, Chrome on Windows). A double click on
   // a label opens the canvas value box with the count ("3") or spacing ("25 mm"); a negative spacing
   // reverses the direction. A press on empty canvas commits the pattern (Escape cancels it), and one Undo
   // removes a committed pattern whole.
-  patternPreview: { spacing: 25, countU: 3, countV: 1, labelOffset: 50 },
+  patternPreview: { spacing: 25, countU: 3, countV: 1, labelOffset: 100 },
 
   // A toolbar tool that is switched on (Dimension, a constraint tool) carries this class
   activeToolClass: 'is-active',

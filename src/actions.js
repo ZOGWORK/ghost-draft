@@ -3317,35 +3317,40 @@ function createActions(doc, win, SEL, reader) {
 
   const SHAPE_KINDS = ['rectangle', 'circle', 'cornerCircles', 'boltCircle', 'slot', 'polygon', 'profile', 'mirror', 'pattern'];
 
-  // Whether a shapes() item is drawn as construction geometry, or on some (a slot on its centre line, a polygon round its circle).
-  const constructionOf = (item) => {
-    const [kind] = Object.keys(item);
-    return ['cornerCircles', 'boltCircle', 'slot', 'polygon'].includes(kind) || !!(item[kind] && item[kind].construction === true);
-  };
+  // Whether a shapes() item is drawn as construction geometry.
+  const constructionOf = (item) => Object.values(item).some((o) => !!o && o.construction === true);
+
+  // The point of an outline's line or arc that is f of the way along it.
+  function alongSegment(sg, f) {
+    if (sg.kind === 'line') return [0, 1].map((i) => sg.from[i] + f * (sg.to[i] - sg.from[i]));
+    const a = Math.atan2(sg.from[1] - sg.center[1], sg.from[0] - sg.center[0]) + sg.sweep * f;
+    return [sg.center[0] + sg.radius * Math.cos(a), sg.center[1] + sg.radius * Math.sin(a)];
+  }
 
   /**
    * Where a drawn shape can be pressed to pick it whole (a circle's lowest point, each edge's middle) and
-   * the points that pin it down for a read-back, all in the plane's mm. Pure geometry, for mirror().
+   * the points that pin it down for a read-back, all in the plane's mm. A circle's rim is where its copy is read: off
+   * the level and the upright line through its centre, since a pattern's own line runs from the original's centre to the
+   * first copy's and took the press at the lowest point (seen live 2026-12-26). Pure geometry, for mirrors and patterns.
    */
   function shapeGeometry(item) {
     const [kind] = Object.keys(item);
     const o = item[kind];
     if (kind === 'circle') {
       const [cu, cv] = o.center;
-      return { picks: [[cu, cv - o.diameter / 2]], points: [o.center], circles: [{ center: o.center, diameter: o.diameter }], segments: [] };
+      return { picks: [[cu, cv - o.diameter / 2]], points: [o.center], circles: [{ center: o.center, diameter: o.diameter, rim: polar(o.center, o.diameter / 2, -65) }], segments: [] };
     }
     if (kind === 'cornerCircles' || kind === 'boltCircle') {
       const points = kind === 'boltCircle' ? boltHoles(o) : cornersOf(o);
-      return { picks: points.map(([u, v]) => [u, v - o.diameter / 2]), points, circles: points.map((center) => ({ center, diameter: o.diameter })), segments: [] };
+      // On the side away from the middle, a little off the straight line out: the construction lines and circle these are
+      // drawn on cross the rest of the rim, and took the press at the lowest point (seen live 2026-12-26).
+      const outer = (p) => polar(p, o.diameter / 2, (Math.atan2(p[1] - o.center[1], p[0] - o.center[0]) * 180) / Math.PI + 25);
+      return { picks: points.map(outer), points, circles: points.map((center) => ({ center, diameter: o.diameter, rim: outer(center) })), segments: [] };
     }
     const plan = planProfile(kind === 'slot' ? slotOutline(slotEnds(o)) : kind === 'polygon' ? { points: polygonCorners(o) } : kind === 'profile' ? o : o.cornerRadius !== undefined ? roundedRectangle(o)
       : rectangleProfile(o));
-    const picks = plan.segments.map((sg) => {
-      if (sg.kind === 'line') return [(sg.from[0] + sg.to[0]) / 2, (sg.from[1] + sg.to[1]) / 2];
-      const a = Math.atan2(sg.from[1] - sg.center[1], sg.from[0] - sg.center[0]) + sg.sweep / 2;
-      return [sg.center[0] + sg.radius * Math.cos(a), sg.center[1] + sg.radius * Math.sin(a)];
-    });
-    return { picks, points: plan.vertices, circles: kind === 'polygon' ? [{ center: o.center, diameter: o.diameter }] : [], segments: plan.segments };
+    const picks = plan.segments.map((sg) => alongSegment(sg, 0.5));
+    return { picks, points: plan.vertices, circles: kind === 'polygon' ? [{ center: o.center, diameter: o.diameter, rim: polar(o.center, o.diameter / 2, -65) }] : [], segments: plan.segments };
   }
 
   // A rectangle's corners, the upper right one first, then clockwise as seen with v up.
@@ -3754,7 +3759,7 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * Read back copies of shapes at the places map(p) gives for their points: each corner or centre, each
-   * side's length (a press on its middle) and each circle's diameter (a press on its lowest point). For
+   * side's length or arc's radius (a press on its middle) and each circle's diameter (a press on its lowest point). For
    * mirror and pattern copies.
    */
   async function readMapped(vp, frame, geo, map) {
@@ -3762,17 +3767,21 @@ function createActions(doc, win, SEL, reader) {
     for (const g of geo) {
       const r = { points: [], sides: [], circles: [] };
       for (const p of g.points) r.points.push(await checkPoint(frame, map(p)));
-      for (const [i, sg] of g.segments.entries()) {
-        const at = sg.kind === 'line' ? [(sg.from[0] + sg.to[0]) / 2, (sg.from[1] + sg.to[1]) / 2] : g.picks[i];
-        const q = toPx(frame, map(at));
-        const text = await readoutAt(vp, q[0], q[1], sg.kind === 'line' ? SEL.lengthReadout : null);
-        const len = sg.kind === 'line' ? Math.hypot(sg.to[0] - sg.from[0], sg.to[1] - sg.from[1]) : null;
-        const m = text && sg.kind === 'line' ? SEL.lengthReadout.exec(text) : null;
-        r.sides.push({ ok: sg.kind === 'line' ? !!m && Math.abs(Number(m[1]) - len) <= 1e-3 : !!text, side: sg.kind, expected: len, read: m ? Number(m[1]) : text });
+      for (const sg of g.segments) {
+        const q = toPx(frame, map(alongSegment(sg, 0.5)));
+        // An arc by its radius: where one is missing, the press reads what lies behind it, such as a region's area.
+        const [readsAs, expected] = sg.kind === 'line' ? [SEL.lengthReadout, Math.hypot(sg.to[0] - sg.from[0], sg.to[1] - sg.from[1])] : [SEL.radiusReadout, sg.radius];
+        const m = readsAs.exec((await readoutAt(vp, q[0], q[1], readsAs)) || '');
+        r.sides.push({ ok: !!m && Math.abs(Number(m[1]) - expected) <= 1e-3, side: sg.kind, expected, read: m ? Number(m[1]) : null });
       }
       for (const c of g.circles) {
-        const q = toPx(frame, map([c.center[0], c.center[1] - c.diameter / 2]));
-        const d = await diameterAt(vp, q[0], q[1]);
+        // At its rim spot, then a quarter turn from there: one straight line cannot lie on both.
+        let d = null;
+        for (const p of [c.rim, [c.center[0] - (c.rim[1] - c.center[1]), c.center[1] + (c.rim[0] - c.center[0])]]) {
+          const q = toPx(frame, map(p));
+          d = await diameterAt(vp, q[0], q[1]);
+          if (d !== null) break;
+        }
         r.circles.push({ ok: d !== null && Math.abs(d - c.diameter) <= 1e-3, expected: c.diameter, read: d });
       }
       out.push(r);
@@ -3781,34 +3790,21 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
-   * The entity a pattern presses first, which decides where Onshape anchors its labels (read live
-   * 2026-12-20): a circle anchors at its centre, a line at its lower-left end. Only lines along an axis
-   * are used, where "lower-left" is the same whichever coordinate is compared first. null when the shapes
-   * have neither. Pure geometry.
+   * The point Onshape hangs a pattern's labels on (model mm): the leftmost, then the lowest, of all circle centres and line
+   * ends, whichever entity is pressed first (read live 2026-12-26 with holes, a hole and a line, a slot and a triangle).
+   * null when the shapes have neither. Pure geometry. Exported for tests.
    */
   function patternAnchor(geo) {
-    for (const [k, g] of geo.entries()) {
-      if (g.circles.length) return { shape: k, entity: 0, ref: g.circles[0].center };
-    }
-    for (const [k, g] of geo.entries()) {
-      for (const [i, sg] of g.segments.entries()) {
-        if (sg.kind !== 'line') continue;
-        const level = Math.abs(sg.from[1] - sg.to[1]) < 1e-9;
-        const upright = Math.abs(sg.from[0] - sg.to[0]) < 1e-9;
-        if (!level && !upright) continue;
-        const ref = (level ? sg.from[0] < sg.to[0] : sg.from[1] < sg.to[1]) ? sg.from : sg.to;
-        return { shape: k, entity: i, ref };
-      }
-    }
-    return null;
+    const ends = geo.flatMap((g) => g.circles.map((c) => c.center).concat(g.segments.flatMap((sg) => (sg.kind === 'line' ? [sg.from, sg.to] : []))));
+    return ends.length ? ends.reduce((a, b) => (b[0] < a[0] - 1e-6 || (Math.abs(b[0] - a[0]) <= 1e-6 && b[1] < a[1]) ? b : a)) : null;
   }
 
   /**
    * Where the preview's labels are, in px from the viewport's centre, for a pattern anchored at ref
-   * (model mm) with Onshape's default spacing. Pure, from SEL.patternPreview.
+   * (model mm) with Onshape's default spacing. off: SEL.patternPreview.labelOffset in px of the page. Pure.
    */
-  function patternLabels(frame, ref) {
-    const { spacing: D, labelOffset: off } = SEL.patternPreview;
+  function patternLabels(frame, ref, off) {
+    const { spacing: D } = SEL.patternPreview;
     const R = toPx(frame, ref);
     const U = toPx(frame, [ref[0] + D, ref[1]]);
     const V = toPx(frame, [ref[0], ref[1] + D]);
@@ -3854,9 +3850,9 @@ function createActions(doc, win, SEL, reader) {
   async function patternShapes(frame, items, { count, spacing, along }, avoid) {
     const geo = items.map(shapeGeometry);
     const anchor = patternAnchor(geo);
-    if (!anchor) return { ok: false, reason: 'A pattern needs a circle or a side along an axis among its shapes' };
+    if (!anchor) return { ok: false, reason: 'A pattern needs a circle or a straight side among its shapes' };
     const vp = viewport();
-    const labels = patternLabels(frame, anchor.ref);
+    const labels = patternLabels(frame, anchor, (SEL.patternPreview.labelOffset * frame.size[0]) / vp.el.width);
     const P = SEL.patternPreview;
     const copiesAt = (k) => shift(along, k * spacing);
     const all = geo.flatMap((g) => g.points.concat(g.picks));
@@ -3877,10 +3873,9 @@ function createActions(doc, win, SEL, reader) {
     }
     const spot = emptySpot(frame, vp, shown.concat(preview.map((p) => toPx(frame, p)), avoid.map((p) => toPx(frame, p)), [frame.origin]));
     if (!spot) return { ok: false, reason: 'No empty place on screen to commit the pattern: zoom out (zoomTo)' };
-    const firstCopy = (geo[anchor.shape].circles[0] || {}).center || anchor.ref;
     // Where a pattern committed at Onshape's defaults puts its first copies. A press that lands on
     // empty canvas commits the preview as it stands, so a cancelled pattern is checked for these.
-    const defaults = [shift('u', P.spacing)(firstCopy), shift('v', P.spacing)(firstCopy)];
+    const defaults = [shift('u', P.spacing)(anchor), shift('v', P.spacing)(anchor)];
     // Probe points that already read as a sketch point before the pattern (one lying on an earlier
     // shape's corner, seen live 2026-12-20) say nothing about stray copies, so they are left out.
     const freeBefore = async (pts) => {
@@ -3898,7 +3893,7 @@ function createActions(doc, win, SEL, reader) {
     // place is no test: Onshape keeps the pattern's u handle, a sketch point, there even at count 1
     // (seen live 2026-12-20). The second default u copy is checked instead.
     const pastProbes = await freeBefore([copiesAt(count)(geo[0].points[0])]
-      .concat(along === 'v' ? [shift('u', 2 * P.spacing)(firstCopy)] : []));
+      .concat(along === 'v' ? [shift('u', 2 * P.spacing)(anchor)] : []));
     const cancel = async () => {
       key('Escape');
       await sleep(300);
@@ -3952,19 +3947,18 @@ function createActions(doc, win, SEL, reader) {
       if (!(await waitFor(() => !reader.text(doc.querySelector(SEL.selectionReadout)), 1500))) {
         return { ok: false, reason: 'Something stayed selected in the sketch; the pattern was not started', tries };
       }
-      // The anchor entity first, then every other entity, each at a point f of the way along it.
+      // Every entity, each at a point f of the way along it.
       const presses = [];
-      geo.forEach((g, k) => {
+      geo.forEach((g) => {
         g.segments.forEach((sg, i) => {
           const p = sg.kind === 'line' ? [sg.from[0] + f * (sg.to[0] - sg.from[0]), sg.from[1] + f * (sg.to[1] - sg.from[1])] : g.picks[i];
-          presses.push({ first: k === anchor.shape && i === anchor.entity && !g.circles.length, p });
+          presses.push(p);
         });
         g.circles.forEach((c, i) => {
-          presses.push({ first: k === anchor.shape && i === 0, p: f === 0.5 ? [c.center[0], c.center[1] - c.diameter / 2] : [c.center[0], c.center[1] + c.diameter / 2] });
+          presses.push(f === 0.5 ? g.picks[i] : [c.center[0], c.center[1] + c.diameter / 2]);
         });
       });
-      presses.sort((a, b) => Number(b.first) - Number(a.first));
-      for (const { p } of presses) {
+      for (const p of presses) {
         const q = toPx(frame, p);
         await pressCanvas(vp, q[0], q[1]);
         await sleep(300);
@@ -4020,158 +4014,41 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
-   * Circles mirrored about a plane the way a person ties a pair of holes: each copy is drawn, made Equal to
-   * its original and its centre held Symmetric about the plane. No mirror line, and so none of the two
-   * dimensions that only say how long that line is; beside a part's own edge on the plane, placing its ends
-   * took minutes (seen live 2026-12-25). Every copy's centre and diameter is read back.
-   */
-  async function mirrorCircles(frame, geo, about) {
-    const vp = viewport();
-    const plane = about === 'u' ? 0 : 1;
-    const circles = geo.flatMap((g) => g.circles).map((c) => ({ ...c, copy: reflect(about, c.center), r: (c.diameter / 2) * frame.pxPerMm }));
-    const around = circles.flatMap((c) => {
-      const [x, y] = toPx(frame, c.copy);
-      return [[x - c.r, y - c.r], [x + c.r, y + c.r]];
-    });
-    if (!onCanvas(frame, around)) return { ok: false, reason: 'Mirror copies off screen: zoom out (zoomTo)' };
-    const tied = [];
-    for (const c of circles) {
-      const from = toPx(frame, c.center);
-      const at = toPx(frame, c.copy);
-      const drawn = await drawCircle({ at, radiusPx: c.r });
-      if (!drawn.ok) return { ok: false, reason: 'A mirrored circle was not drawn', tied };
-      // Pressed at their lowest points, clear of diameter labels, as in placedCircle.
-      const equal = await constrain('Equal', [[at[0], at[1] + c.r], [from[0], from[1] + c.r]]);
-      const symmetric = equal.ok ? await centreAbout(frame, [from, at], plane) : null;
-      const size = symmetric && symmetric.ok ? await diameterAt(vp, at[0], at[1] + c.r) : null;
-      const ok = size !== null && Math.abs(size - c.diameter) <= 1e-3;
-      tied.push({ ok, center: c.copy, equal: equal.ok, symmetric: !!(symmetric && symmetric.ok), diameter: size });
-      if (!ok) return { ok: false, reason: 'A mirrored circle was not tied to its original', tied };
-    }
-    const read = flatReads(await readMapped(vp, frame, geo, (p) => reflect(about, p)));
-    const state = await sketchState();
-    const ok = read.every((r) => r.ok) && state === 'defined';
-    return { ok, tied, read, state, reason: ok ? undefined : read.every((r) => r.ok) ? 'The mirrored circles are in place but the sketch reads ' + state
-      : 'A mirrored circle is not where it should be' };
-  }
-
-  /**
-   * Mirror earlier shapes of this sketch about the plane's axis u = 0 ('u': the upright line through the
-   * Origin) or v = 0 ('v': the level one), the way a CAD user does: a construction line on that axis,
-   * placed from the Origin and fully defined, then Onshape's Mirror tool, which ties each copy to its
-   * original. Every copy's corners, centres and diameters are read back at their reflected places.
-   * The line is made construction as soon as it is picked, so a mirror that fails later leaves no line
-   * that could split a region; a line that cannot be picked at all is undone. Mirror runs only once the
-   * line sits on the axis with both ends placed.
+   * Mirror earlier shapes of this sketch about the plane's axis u = 0 ('u': the upright line through the Origin) or
+   * v = 0 ('v': the level one) with Onshape's Mirror tool, which holds each copy Symmetric to its original. The default
+   * plane across that axis is its mirror line, picked in the feature list: read live 2026-12-26. (Before 0.81.0 a
+   * construction line was drawn on the axis, with two dimensions that only said how long it was.) Every copy's corners,
+   * centres and diameters are read back at their reflected places. A polygon's edges cannot be pressed for it: its size
+   * circle touches each one's middle and takes the press (seen live the same day), so its copy is drawn as a polygon.
    */
   async function mirrorShapes(frame, items, about) {
-    const geo = items.map(shapeGeometry);
-    if (geo.every((g) => g.circles.length && !g.segments.length)) return mirrorCircles(frame, geo, about);
-    const across = about === 'u' ? 1 : 0; // the coordinate the mirror line runs along
-    // A circle's whole extent along the line, not just its centre and lowest point: a line shorter than
-    // a large circle would lie inside it, where no press can pick the line.
-    const span = geo.flatMap((g) => g.points.concat(g.picks).map((p) => p[across])
-      .concat(g.circles.flatMap((c) => [c.center[across] - c.diameter / 2, c.center[across] + c.diameter / 2])));
-    // 6 mm past the shapes: far enough to press, and short of an outline drawn round them.
-    const from = Math.min(...span) - 6;
-    const to = Math.max(...span) + 6;
-    const end = (t) => (about === 'u' ? [0, t] : [t, 0]);
-    const [a, b] = [toPx(frame, end(from)), toPx(frame, end(to))];
-    const along = (f) => toPx(frame, end(from + f * (to - from)));
-    const reflected = geo.flatMap((g) => g.points.map((p) => toPx(frame, reflect(about, p))));
-    if (!onCanvas(frame, [a, b].concat(reflected), 40)) return { ok: false, reason: 'Mirror line or copies off screen: zoom out (zoomTo)' };
+    const extent = items.map(shapeGeometry).flatMap((g) => g.points.concat(g.picks, g.circles.flatMap((c) => [-1, 1].map((d) => c.center.map((n) => n + (d * c.diameter) / 2)))));
+    if (!onCanvas(frame, extent.map((p) => toPx(frame, reflect(about, p))))) return { ok: false, reason: 'Mirror copies off screen: zoom out (zoomTo)' };
+    const plane = zeroPlane(frame, about === 'u' ? 0 : 1);
+    const toolItems = items.filter((item) => !item.polygon);
+    const result = toolItems.length ? await mirrorByTool(frame, toolItems.map(shapeGeometry), about, plane) : { ok: true, plane, read: [] };
+    for (const { polygon: o } of result.ok ? items.filter((item) => item.polygon) : []) {
+      const r = await polygonSketch({
+        center: reflect(about, o.center), sides: o.sides, diameter: o.diameter, typed: { diameter: o.typed && o.typed.diameter },
+        equalTo: polygonRim(o, frame.pxPerMm), mirrorOf: { center: o.center, which: about === 'u' ? 0 : 1 },
+      }, frame);
+      result.read.push(r.centre || { ok: false }, r.corner || { ok: false });
+      Object.assign(result, { ok: r.ok, state: r.state, reason: r.reason });
+      if (!r.ok) break;
+    }
+    return result;
+  }
+
+  async function mirrorByTool(frame, geo, about, plane) {
     const vp = viewport();
-    await activate(SEL.sketchTools.line);
-    await sleep(300);
-    await pressCanvas(vp, a[0], a[1]);
-    for (let i = 1; i <= 5; i++) move(vp, vp.cx + a[0] + ((b[0] - a[0]) * i) / 5, vp.cy + a[1] + ((b[1] - a[1]) * i) / 5);
-    await pressCanvas(vp, b[0], b[1]);
-    key('Escape');
-    await sleep(300);
-    // A press on the line can land on the Origin or a dimension's text instead: a point is used only
-    // once the readout shows the line's own length.
-    // Picked again once its ends are placed, since their dimension text may now cover the first point.
-    const pickLine = async () => {
-      for (const f of [0.3, 0.15, 0.45, 0.6, 0.75, 0.9, 0.1]) {
-        key('Escape');
-        await sleep(200);
-        const p = along(f);
-        await pressCanvas(vp, p[0], p[1]);
-        await sleep(400);
-        const m = SEL.lengthReadout.exec(reader.text(doc.querySelector(SEL.selectionReadout)) || '');
-        key('Escape');
-        await sleep(200);
-        if (m && Math.abs(Number(m[1]) - (to - from)) <= 0.5) return p;
-      }
-      return null;
-    };
-    let mid = await pickLine();
-    if (!mid) {
-      await activate(SEL.tools.undo);
-      await sleep(900);
-      return { ok: false, reason: 'Could not pick the mirror line (undone): every press landed on something else' };
-    }
-    // Escape after pickLine's press does not always drop the line, and a press on a selected line
-    // deselects it, so the Construction toggle then changed nothing (seen live 2026-12-20: a solid line
-    // split the outline into two regions). The line is pressed only when it is not already selected,
-    // after the half second in which a second press would be a double press, and the toggle runs only
-    // once the readout shows this line, and nothing else, selected.
-    const lineSelected = () => {
-      const m = SEL.lengthReadout.exec(reader.text(doc.querySelector(SEL.selectionReadout)) || '');
-      return m && Math.abs(Number(m[1]) - (to - from)) <= 0.5 ? m[0] : null;
-    };
-    const toConstruction = async (p) => {
-      await sleep(700);
-      if (!lineSelected()) {
-        key('Escape');
-        await sleep(300);
-        await pressCanvas(vp, p[0], p[1]);
-      }
-      const text = await waitFor(lineSelected, 2000);
-      if (!text) {
-        key('Escape');
-        await sleep(300);
-        return false;
-      }
-      await activate(SEL.sketchTools.construction);
-      await sleep(500);
-      key('Escape');
-      await sleep(300);
-      return true;
-    };
-    if (!(await toConstruction(mid))) {
-      await activate(SEL.tools.undo);
-      await sleep(900);
-      return { ok: false, reason: 'Could not select the mirror line alone to make it construction (undone)' };
-    }
-    // On the axis: Coincident with the default plane through it. Its ends: placed along the axis.
-    const onAxis = await constrain('Coincident', [mid, zeroPlane(frame, about === 'u' ? 0 : 1)]);
-    const which = about === 'u' ? 1 : 0;
-    const placed = [];
-    for (const [k, [t, px]] of [[from, a], [to, b]].entries()) {
-      const label = which ? [px[0] + 50 + 26 * k, (frame.origin[1] + px[1]) / 2] : [(frame.origin[0] + px[0]) / 2, px[1] + 50 + 26 * k];
-      placed.push(await placeFrom(frame, px, label, t, which, landedAt(frame, end(t), which)));
-    }
-    // Onshape can infer the line onto the axis as it is drawn along it; Coincident is then redundant and
-    // refused as unsolvable (seen live 2026-12-20, about v). Both ends reading back exactly on the axis,
-    // where they were placed, shows the same.
-    if (!onAxis.ok && placed.every((d) => d && d.ok)) {
-      const ends = [await checkPoint(frame, end(from)), await checkPoint(frame, end(to))];
-      if (ends.every((e) => e.ok)) onAxis.ok = true;
-    }
-    // Copies tied to a line that can still move, or sits off the axis, would be wrong: no Mirror then.
-    if (!onAxis.ok || !placed.every((d) => d && d.ok)) {
-      return { ok: false, reason: 'Mirror line not placed on the axis; it is left as construction geometry', onAxis: !!onAxis.ok, placed };
-    }
-    mid = await pickLine();
-    if (!mid) return { ok: false, reason: 'Could not pick the placed mirror line', onAxis: !!onAxis.ok, placed };
-    // Onshape's Mirror: the line first, then each entity, each copy committed as it is pressed.
+    // Onshape's Mirror: the plane first, then each entity, each copy committed as it is pressed.
     const runMirror = async (points) => {
       await activate(SEL.sketchTools.mirror);
       await sleep(400);
-      await pressCanvas(vp, mid[0], mid[1]);
-      await sleep(400);
-      for (const pick of points) {
+      press(await revealRow(plane));
+      // Until the tool asks for entities, a side pressed on the canvas would become the mirror line.
+      const taken = await waitFor(() => Array.from(doc.querySelectorAll(SEL.toolMessage)).some((e) => SEL.mirrorReadyPattern.test(reader.text(e))), 3000);
+      for (const pick of taken ? points : []) {
         const px = toPx(frame, pick);
         await pressCanvas(vp, px[0], px[1]);
         await sleep(300);
@@ -4180,53 +4057,36 @@ function createActions(doc, win, SEL, reader) {
       await sleep(500);
       key('Escape');
       await sleep(300);
+      return !!taken;
     };
-    // Per shape: each reflected corner or centre, each copied side (the corners alone read back when
-    // one side's press missed) and each copied circle.
     const readCopies = () => readMapped(vp, frame, geo, (p) => reflect(about, p));
-    await runMirror(geo.flatMap((g) => g.picks));
-    let presses = geo.reduce((n, g) => n + g.picks.length, 0);
-    let runs = 1;
+    if (!(await runMirror(geo.flatMap((g) => g.picks)))) return { ok: false, reason: 'The Mirror tool did not take the plane ' + plane + ' as its mirror line; nothing was mirrored', plane };
     let copies = await readCopies();
     // A press can land on a dimension's text or witness line instead of the entity (seen live
     // 2026-12-20: two sides of a small rectangle not copied). Only the entities whose copy is missing
-    // are pressed again, at other points along them: a side at a quarter, then three quarters, of its
+    // are pressed again, at other points along them: a side or an arc at a quarter, then three quarters, of its
     // length, a circle at its top, then its side.
     for (const f of [0.25, 0.75]) {
       const again = [];
       geo.forEach((g, k) => {
         g.segments.forEach((sg, i) => {
-          if (!copies[k].sides[i].ok && sg.kind === 'line') again.push([sg.from[0] + f * (sg.to[0] - sg.from[0]), sg.from[1] + f * (sg.to[1] - sg.from[1])]);
+          if (!copies[k].sides[i].ok) again.push(alongSegment(sg, f));
         });
         g.circles.forEach((c, i) => {
           if (!copies[k].circles[i].ok) again.push(f < 0.5 ? [c.center[0], c.center[1] + c.diameter / 2] : [c.center[0] + c.diameter / 2, c.center[1]]);
         });
       });
       if (!again.length) break;
-      await runMirror(again);
-      presses += again.length;
-      runs += 1;
+      if (!(await runMirror(again))) break;
       copies = await readCopies();
     }
     const read = flatReads(copies);
     const state = await sketchState();
-    if (read.every((r) => r.ok) && state === 'defined') return { ok: true, onAxis: true, placed, read, state };
+    if (read.every((r) => r.ok) && state === 'defined') return { ok: true, plane, read, state };
     // Every copy is in place: a sketch that is not defined (or whose state could not be read) is
     // reported, and the copies are kept.
-    if (read.every((r) => r.ok)) return { ok: false, reason: 'Mirror copies read back but the sketch reads ' + state, onAxis: true, placed, read, state };
-    // A partial mirror is undone. A copy made by Mirror sits exactly at its reflected place, so copies
-    // are undone one at a time until none reads back there: never more undos than entities pressed,
-    // plus one per Mirror run (closing the tool was seen live to take an undo step of its own).
-    let undone = 0;
-    for (let left = read; undone < presses + runs && left.some((r) => r.ok); undone++) {
-      await activate(SEL.tools.undo);
-      await sleep(1200);
-      left = flatReads(await readCopies());
-    }
-    return {
-      ok: false, reason: 'Mirror copies did not all read back; ' + undone + ' steps undone, the construction line is left',
-      onAxis: true, placed, read, state, undone,
-    };
+    if (read.every((r) => r.ok)) return { ok: false, reason: 'Mirror copies read back but the sketch reads ' + state, plane, read, state };
+    return { ok: false, sketchModified: true, reason: 'Not every mirror copy reads back. Those made are left in the sketch: cancelSketch() to start again', plane, read, state };
   }
 
   /**
@@ -4571,15 +4431,16 @@ function createActions(doc, win, SEL, reader) {
           return { ok: false, reason: 'Shape ' + i + ': pattern of must name earlier shapes (not mirrors or patterns) by index, each once' };
         }
         if (ids.some((k) => constructionOf(list[k]))) return { ok: false, reason: 'Shape ' + i + ': pattern of construction shapes is not supported' };
+        if (ids.some((k) => list[k].polygon)) return { ok: false, reason: 'Shape ' + i + ': pattern of a polygon is not supported: give each its own center (one of the same size is held Equal)' };
         if (!(Number.isInteger(count) && count >= 2 && count <= 50)) {
           return { ok: false, reason: 'Shape ' + i + ': pattern count is the number of instances, originals included: a whole number from 2 to 50' };
         }
         if (!(finiteMm(spacing) && spacing !== 0)) return { ok: false, reason: 'Shape ' + i + ': pattern spacing must be a non-zero number of mm' };
         const geo = ids.map((k) => shapeGeometry(list[k]));
-        if (!patternAnchor(geo)) return { ok: false, reason: 'Shape ' + i + ': a pattern needs a circle or a side along an axis among its shapes' };
+        if (!patternAnchor(geo)) return { ok: false, reason: 'Shape ' + i + ': a pattern needs a circle or a straight side among its shapes' };
         // Copies closer than the shapes are wide would overlap one another.
         const w = along === 'u' ? 0 : 1;
-        const ends = geo.flatMap((g) => g.points.map((p) => p[w]).concat(g.circles.flatMap((c) => [c.center[w] - c.diameter / 2, c.center[w] + c.diameter / 2])));
+        const ends = geo.flatMap((g) => g.points.concat(g.picks).map((p) => p[w]).concat(g.circles.flatMap((c) => [c.center[w] - c.diameter / 2, c.center[w] + c.diameter / 2])));
         if (Math.abs(spacing) <= Math.max(...ends) - Math.min(...ends)) {
           return { ok: false, reason: 'Shape ' + i + ': pattern spacing must be more than the shapes are wide along ' + along + ' (' + (Math.max(...ends) - Math.min(...ends)) + ' mm)' };
         }
@@ -4599,6 +4460,9 @@ function createActions(doc, win, SEL, reader) {
           return { ok: false, reason: 'Shape ' + i + ': mirror of must name earlier shapes (not mirrors or patterns) by index' };
         }
         if (ids.some((k) => constructionOf(list[k]))) return { ok: false, reason: 'Shape ' + i + ': mirror of construction shapes is not supported' };
+        if (about === 'v' && ids.some((k) => list[k].polygon && list[k].polygon.sides % 2)) {
+          return { ok: false, reason: 'Shape ' + i + ": a polygon with an odd number of sides stands on a corner when mirrored about 'v': draw its outline as a profile" };
+        }
         // A shape mirrored twice the same way gets a second copy on top of the first, which the
         // read-backs cannot tell from one.
         if (new Set(ids).size !== ids.length) return { ok: false, reason: 'Shape ' + i + ': mirror of names a shape twice' };
@@ -7485,7 +7349,7 @@ function createActions(doc, win, SEL, reader) {
    * sketchModified: true and leaves what was drawn (cancelSketch() to start over).
    * Returns { ok, placed, horizontal, size, centre, corner, state }.
    */
-  async function polygonSketch({ center, sides, diameter, equalTo, ties = {}, related = [], around, drawn: near, typed = {} } = {}, measured = undefined) {
+  async function polygonSketch({ center, sides, diameter, equalTo, mirrorOf, ties = {}, related = [], around, drawn: near, typed = {} } = {}, measured = undefined) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     const problem = polygonProblem({ center, sides, diameter });
     if (problem) return { ok: false, reason: problem };
@@ -7539,6 +7403,10 @@ function createActions(doc, win, SEL, reader) {
     const placed = [];
     const own = polygonRim({ center, sides, diameter }, frame.pxPerMm);
     const place = async () => {
+      if (mirrorOf) {
+        placed.push(await centreAbout(frame, [toPx(frame, mirrorOf.center), c], mirrorOf.which));
+        return;
+      }
       if (center[0] === 0 && center[1] === 0 && !related.some(Boolean)) {
         placed.push(await constrain('Coincident', [c, SEL.origin]));
         return;
@@ -8363,7 +8231,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, plainText, sumText, placingEdge, slotTwin, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, shapeGeometry, patternAnchor, patternLabels, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, plainText, sumText, placingEdge, slotTwin, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),

@@ -16,6 +16,32 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Mirror and pattern of slots, holes and polygons (0.81.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), default planes hidden. Volumes in mm³ after
+a 4 mm extrude.
+
+| Check | Result |
+| --- | --- |
+| Top: plate 130 × 60 on [0, 35]; upright slot 20 × 8 on [50, 35], hexagon of 12 on [25, 35], hole Ø 6 on [25, 15]; `mirror` of the three about 'u' | `defined`, 240 s, no line drawn for the mirror. Sketch 89, Extrude 86, Part 78: 28294.0202, computed 28294.0202 |
+| the original slot made 24 long with `editDimension` | 28038.0202, 256 less: the copy follows |
+| Top: plate 110 × 50 on [0, 40]; upright slot 20 × 8 on [-40, 40]; `pattern` count 4, spacing 20, along 'u' | `defined`, 227 s. Sketch 90, Extrude 87, Part 79: 18635.75228, computed 18635.7523 |
+| Front: bolt circle 4 × Ø 6 on Ø 18 at 45° on [28, 15], `cornerCircles` 20 × 12 with Ø 6 on [-28, 15]; `mirror` of both about 'v' | `defined`, 250 s, no stray lines; cancelled |
+| Front: plate 100 × 60, a pocket 20 × 12 and that bolt circle, mirrored about 'v', with the holes pressed at their lowest point | the pocket copied; two hole diameters did not read, because construction lines had been copied too. The holes are pressed on their outer side since |
+| Top: hole Ø 6 on [40, 10], `pattern` count 3, spacing 15, along 'v' | first refused after two tries, each undone, though the three holes were drawn: the first copy's lowest point lies under Onshape's own line to the original. Read off that line: `defined`, 167 s; cancelled |
+| Top: `cornerCircles` 14 × 12 with Ø 6 on [15, 15], `pattern` count 2, spacing 25, along 'u' | first refused, "uCount label opened no value box": the labels hung from the lower-left hole, not from the first one. With the rule below: `defined`, 252 s; cancelled |
+| Top: bolt circle 4 × Ø 6 on Ø 18 at 45° on [30, 8], `pattern` count 2, spacing 28, along 'v' | `defined`, 275 s; cancelled |
+
+Where the preview's labels hang was read by hand, the tool left with Escape each time: four holes, from the lower-left one; three without
+that one, the upper left, though the lower right is lower; a hole and a line that starts further left, the line's end; a triangle, its
+left corner. So it is the leftmost, then the lowest, of the circle centres and line ends.
+
+The first version of the mirror pressed a polygon's edges; its construction circle took the presses, so a polygon is drawn again. The
+first version of the slot pattern read "40 mm" where the count label should be: the labels are 100 canvas pixels off, not 50 page pixels.
+
+Not run live: `pattern` of an outline with only slanted sides and of a hole with an outline (only their previews were read), a mirrored rounded rectangle or profile with the plane as the mirror line, a mirror on a face
+or an offset plane, a mirrored polygon with an odd number of sides, and one large enough to be held Equal.
+
 ## Dimensions from variables in a person's words (0.80.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), on Top. `#gd_w` is 80 mm. Volumes in mm³

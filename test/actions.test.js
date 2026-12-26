@@ -2100,10 +2100,13 @@ describe('corner circles (0.54.0)', () => {
     await expect(gd.shapes(item())).rejects.toThrow(/No 3D viewport/);
   });
 
-  it('counts as drawn geometry, and is not mirrored or patterned itself', async () => {
+  it('counts as drawn geometry, and is mirrored like any shape', async () => {
     const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
     const mirror = { mirror: { of: [0], about: 'u' } };
-    expect((await gd.shapes([...item({ center: [40, 0] }), mirror])).reason).toMatch(/Shape 1: mirror of construction shapes is not supported/);
+    await expect(gd.shapes([...item({ center: [40, 0] }), mirror])).rejects.toThrow(/No 3D viewport/);
+    // Nothing on screen yet: no bolt circle or slot is refused for a mirror any more.
+    const bolts = { boltCircle: { count: 4, pitchDiameter: 20, diameter: 4, center: [30, 0] } };
+    await expect(gd.shapes([bolts, mirror])).rejects.toThrow(/No 3D viewport/);
     // The copy of the circle at [-19, 12] lands on the corner circle at [19, 12].
     const on = [...item(), { circle: { diameter: 3, center: [-19, 12] } }, { mirror: { of: [1], about: 'u' } }];
     expect((await gd.shapes(on)).reason).toMatch(/Shape 2: the copy of shape 1 would land on geometry already drawn/);
@@ -2806,10 +2809,51 @@ describe('pattern in shapes (0.24.0)', () => {
     const twice = [hole, p({}), { pattern: { of: [1], count: 2, spacing: 20, along: 'v' } }];
     expect((await gd.shapes(twice)).reason).toMatch(/Shape 2: pattern of must name earlier shapes \(not mirrors or patterns\)/);
     expect((await gd.shapes([hole, p({}), { mirror: { of: [1], about: 'u' } }])).reason).toMatch(/not mirrors or patterns/);
-    // A slanted profile has no circle and no side along an axis to anchor the pattern's labels on.
+    // Slanted sides carry the pattern's labels as well (0.81.0).
     const slant = { profile: { points: [[0, 0], [10, 5], [3, 12]] } };
-    expect((await gd.shapes([slant, { pattern: { of: [0], count: 2, spacing: 30, along: 'u' } }])).reason).toMatch(/a circle or a side along an axis/);
+    await expect(gd.shapes([slant, { pattern: { of: [0], count: 2, spacing: 30, along: 'u' } }])).rejects.toThrow(/No 3D viewport/);
   });
+
+  it('copies slots, corner holes and bolt circles, and says what a polygon allows (0.81.0)', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+    const slot = { slot: { center: [30, 20], length: 20, width: 8, along: 'v' } };
+    const row = (o) => ({ pattern: { of: [0], count: 2, spacing: 12, along: 'u', ...o } });
+    await expect(gd.shapes([slot, { mirror: { of: [0], about: 'u' } }])).rejects.toThrow(/No 3D viewport/);
+    await expect(gd.shapes([slot, row({})])).rejects.toThrow(/No 3D viewport/);
+    // Its round ends count: it is 28 mm long, not 20.
+    expect((await gd.shapes([slot, row({ along: 'v', spacing: 25 })])).reason).toMatch(/more than the shapes are wide along v \(28 mm\)/);
+    // The preview's labels hang from the lower-left end of its sides, whichever side comes first.
+    const hangsFrom = (...items) => gd.patternAnchor(items.map(gd.shapeGeometry));
+    expect(hangsFrom(slot)).toEqual([26, 10]);
+    expect(hangsFrom({ slot: { center: [30, 20], length: 20, width: 8 } })).toEqual([20, 16]);
+    expect(hangsFrom({ circle: { diameter: 5, center: [24, 42] } })).toEqual([24, 42]);
+    // Of several, the leftmost, then the lowest, circle centre or line end, slanted lines included.
+    expect(hangsFrom({ cornerCircles: { width: 14, height: 12, center: [15, 15], diameter: 6 } })).toEqual([8, 9]);
+    expect(hangsFrom({ circle: { diameter: 5, center: [35, 0] } }, slot)).toEqual([26, 10]);
+    expect(hangsFrom(slot, { circle: { diameter: 5, center: [20, 42] } })).toEqual([20, 42]);
+    expect(hangsFrom({ profile: { points: [[5, 15], [20, 5], [20, 25]] } })).toEqual([5, 15]);
+    const [u, v] = hangsFrom({ boltCircle: { count: 4, pitchDiameter: 20, diameter: 5, center: [30, 20], angle: 45 } });
+    expect([u, v].map((n) => n.toFixed(3))).toEqual(['22.929', '12.929']);
+    expect(gd.patternAnchor([{ circles: [], segments: [{ kind: 'arc' }] }])).toBeNull();
+    const frame = { origin: [0, 0], sx: 5, sy: -5, pxPerMm: 5, axes: [0, 1], size: [1000, 500] };
+    expect(gd.patternLabels(frame, [26, 10], 100)).toMatchObject({ uCount: [355, 50], uSpacing: [192.5, 50] });
+    // Holes on a construction circle are pressed on their outer side, clear of it and of the lines between them.
+    const { picks, circles } = gd.shapeGeometry({ boltCircle: { count: 4, pitchDiameter: 20, diameter: 6, center: [30, 20], angle: 45 } });
+    picks.forEach((p, i) => {
+      expect(Math.hypot(p[0] - circles[i].center[0], p[1] - circles[i].center[1])).toBeCloseTo(3, 9);
+      expect(Math.hypot(p[0] - 30, p[1] - 20)).toBeGreaterThan(12.5);
+    });
+    // A copied circle is read off the level and upright lines through its centre, where a pattern draws its own line.
+    const [{ center, rim }] = gd.shapeGeometry({ circle: { diameter: 6, center: [40, 10] } }).circles;
+    expect(Math.hypot(rim[0] - center[0], rim[1] - center[1])).toBeCloseTo(3, 9);
+    expect(Math.min(Math.abs(rim[0] - center[0]), Math.abs(rim[1] - center[1]))).toBeGreaterThan(1);
+    const nut = (sides) => ({ polygon: { sides, diameter: 10, center: [30, 20] } });
+    expect((await gd.shapes([nut(6), row({ spacing: 20 })])).reason).toMatch(/Shape 1: pattern of a polygon is not supported: give each its own center/);
+    expect((await gd.shapes([nut(5), { mirror: { of: [0], about: 'v' } }])).reason).toMatch(/Shape 1: a polygon with an odd number of sides/);
+    for (const [sides, about] of [[5, 'u'], [6, 'v']]) {
+      await expect(gd.shapes([nut(sides), { mirror: { of: [0], about } }])).rejects.toThrow(/No 3D viewport/);
+    }
+  }, 20000);
 
   it('refuses copies that would land on geometry already drawn', async () => {
     const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
@@ -3098,7 +3142,6 @@ describe('circles lined up with earlier ones (0.60.0)', () => {
     expect(await why({ construction: true })).toMatch(/cannot be construction/);
     expect(await why({ align: 1 })).toMatch(/align is for a circle, boltCircle, polygon/);
     expect(await why({ equal: 'no' })).toMatch(/equal is for a circle or polygon/);
-    expect(await why({}, [{ mirror: { of: [0], about: 'u' } }])).toMatch(/mirror of construction/);
     expect(await why({}, [{ circle: { diameter: 4, center: [{ of: 0, edge: 'left', by: 4 }, 0] } }])).toMatch(/shape 0 is a polygon/);
     // On the same centre as a polygon and a circle: the circle, whose rim can be picked.
     const lined = [{ center: [30, 10], diameter: 20, polygon: true }, { center: [30, 10], diameter: 8 }];
@@ -3315,7 +3358,6 @@ describe('bolt circle (0.63.0)', () => {
     expect(gd.boltProblem(bolt({ pitchDiameter: 6 }))).toMatch(/would touch: their centres are 4\.243 mm/);
     const { gd: open } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
     expect((await open.shapes([{ boltCircle: bolt({ count: 1 }) }])).reason).toMatch(/^Shape 0: boltCircle count/);
-    expect((await open.shapes([{ boltCircle: bolt() }, { mirror: { of: [0], about: 'u' } }])).reason).toMatch(/mirror of construction/);
   });
 
   it('presses each hole to a side of outward, away from the first one\'s label', () => {
