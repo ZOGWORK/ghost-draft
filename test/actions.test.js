@@ -1959,6 +1959,10 @@ describe('zoomTo aims by the last whole view (0.72.0)', () => {
     doc.addEventListener('keydown', (e) => {
       if (e.key === '%') live.view = { k: live.whole, at: [0, 0] };
       if (e.key === 'w') zooming = true;
+      if (e.key === 'z') {
+        live.view = { k: live.view.k / 1.75, at: live.view.at };
+        live.out = (live.out || 0) + 1;
+      }
       if (e.key === ' ') readout.textContent = '';
       if (e.key === 'Escape') drawing = false;
     });
@@ -1978,11 +1982,11 @@ describe('zoomTo aims by the last whole view (0.72.0)', () => {
       zooming = false;
     });
     /** Open a sketch, zoom in on the same area, close the sketch. */
-    const zoom = async (meanwhile = () => {}, close = true) => {
+    const zoom = async (meanwhile = () => {}, close = true, area = { from: [-20, 0], to: [20, 15] }) => {
       live.lines = 0;
       expect((await gd.newSketch('Top')).ok).toBe(true);
       meanwhile();
-      const r = await gd.zoomTo({ from: [-20, 0], to: [20, 15] });
+      const r = await gd.zoomTo(area);
       if (close) doc.querySelector('.feature-dialog').remove();
       return Object.assign(r, { lines: live.lines });
     };
@@ -2020,7 +2024,7 @@ describe('zoomTo aims by the last whole view (0.72.0)', () => {
   }, 20000);
 
   it('zooms again when the view was another one', async () => {
-    const { live, zoom } = topView();
+    const { live, zoom, gd } = topView();
     const { pxPerMm } = await zoom();
     // The model has grown, so the whole view shows it smaller: the window dragged was too large.
     live.whole = 1;
@@ -2030,9 +2034,36 @@ describe('zoomTo aims by the last whole view (0.72.0)', () => {
     expect(await zoom()).toMatchObject({ ok: true, lines: 2 });
     expect(await zoom()).toMatchObject({ ok: true, lines: 1 });
     // Moved by hand after the sketch opened: the area ends up off screen.
-    const moved = await zoom(() => { live.view = { k: 9, at: [90, 40] }; });
+    const moved = await zoom(() => {
+      live.view = { k: 9, at: [90, 40] };
+      gd.byHand({ isTrusted: true });
+    });
     expect(moved).toMatchObject({ ok: true, lines: 3 });
     expect(moved.pxPerMm).toBeGreaterThan(0.95 * pxPerMm);
+  }, 20000);
+
+  it('zooms out for an area the whole view does not show (0.78.0)', async () => {
+    const { live, zoom, gd } = topView();
+    // 333 x 167 mm are in the whole view. This reaches 200 mm up from the middle.
+    const area = { from: [0, 0], to: [260, 200] };
+    const wide = await zoom(() => {}, true, area);
+    expect(wide).toMatchObject({ ok: true, lines: 3, before: expect.closeTo(3, 1) });
+    // As close as 200 mm fit the canvas with room for labels.
+    expect(wide.pxPerMm).toBeCloseTo((500 - 140) / 200, 1);
+    expect(live.out).toBeGreaterThan(0);
+    const [u, v] = live.view.at;
+    expect([u, v].map(Math.round)).toEqual([130, 100]);
+    // Again: the view it opens on is known, and only what Z and the window gave is measured.
+    expect(await zoom(() => {}, true, area)).toMatchObject({ ok: true, lines: 2 });
+    // The view it opens on is still the one the next sketch starts from.
+    live.out = 0;
+    expect(await zoom()).toMatchObject({ ok: true, lines: 1 });
+    expect(live.out).toBe(0);
+    // In view, but off it once the window is dragged: one that is not in the middle cannot be reached either.
+    const frame = { origin: [-54, 14], sx: 5.25, sy: -5.25, pxPerMm: 5.25, size: [1054, 526] };
+    expect(gd.windowShows(frame, [0, 0], [84, 58])).toBe(false);
+    expect(gd.windowShows(gd.furtherOut(frame, 1), [0, 0], [84, 58])).toBe(true);
+    expect(gd.windowShows(frame, [0, 0], [40, 20])).toBe(true);
   }, 20000);
 });
 

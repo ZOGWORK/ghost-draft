@@ -16,6 +16,27 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Sketches larger than the model, and `shapes` on Front and Right (0.78.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), 229 features and 76 parts, default planes
+hidden, all sketches cancelled. px/mm as `zoomTo` returned them.
+
+| Check | Result |
+| --- | --- |
+| Right, `zoomTo` [0, 0] to [84, 58], 0.77.0 | refused after 36 s: "The area or the Origin is off screen after the zoom". The view the sketch opens on, 5.25 px/mm, ends below 58 mm |
+| Z pressed by script in that view | 5.25, then 3.00, then 1.71 px/mm, about the middle of the canvas |
+| the same `zoomTo`, first time on the plane, then in the next sketch | 6.28 px/mm in 36.5 s, then in 25.8 s |
+| Right, [10, 5] to [50, 30], in the sketch after those | 12.13 px/mm in 13.3 s, as before |
+| Right: 70 × 50 plate on [45, 30], hole Ø 8 and hexagon of 20 on its center, an upright slot 10 from its left edge, a square 12 from its right edge | `defined`, 193 s, everything measured from the plate or held on the hole |
+| Front, [0, 0] to [125, -85]: 100 × 70 plate on [60, -45], hole Ø 12 and 4 holes Ø 7 on Ø 40 on its center | 4.28 px/mm; `defined`; the bolt circle Concentric to the hole |
+| the same with a hexagon, a 40 × 8 slot 12 from the lower edge, and the 4 holes on Ø 50 | plate, hole, hexagon and slot as asked; the bolt circle was refused, "The circle does not read its diameter": its lower holes lie across the slot, which was a mistake in the test |
+| Top, [-205, -125] to [205, 125]: 400 × 240 plate on the Origin, `cornerCircles` 360 × 200 with Ø 20 | zoomed out from 2.93 to 1.67 px/mm in 25 s; `defined`, 115 s |
+
+Seen, not changed: surfaces stay visible in a sketch, where parts are hidden.
+
+Not run live: a zoom out in an empty Part Studio, and a slot in a sketch as large as the plate above (its width label needs the view
+further out still).
+
 ## Polygons in `shapes`, and round shapes tied to their plate (0.77.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), on Top, default planes hidden. Volumes in

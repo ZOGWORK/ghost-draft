@@ -1753,7 +1753,7 @@ function createActions(doc, win, SEL, reader) {
     const at = [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
     const size = [Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])];
     if (Math.min(...size) < 24) return { ok: false, reason: 'Too small on screen to pick: zoom in (zoomTo)', frame };
-    if (!onCanvas(frame, [a, b, frame.origin])) return { ok: false, reason: 'Shape or Origin off screen: zoom out', frame };
+    if (!onCanvas(frame, [a, b, frame.origin])) return { ok: false, reason: 'Shape or Origin off screen: zoom out (zoomTo)', frame };
     const drawn = await drawRectangle({ width, height, at, size, typed });
     if (!drawn.ok) return Object.assign(drawn, { frame });
     // The edge nearer the Origin across, and the one nearer it up and down, picked 30% along their length.
@@ -1988,7 +1988,7 @@ function createActions(doc, win, SEL, reader) {
     const clear = clearOf(frame, near);
     if (radiusPx < 12) return { ok: false, reason: 'Too small on screen to pick: zoom in (zoomTo)', frame };
     if (!onCanvas(frame, [[c[0] - radiusPx, c[1] - radiusPx], [c[0] + radiusPx, c[1] + radiusPx], frame.origin])) {
-      return { ok: false, reason: 'Shape or Origin off screen: zoom out', frame };
+      return { ok: false, reason: 'Shape or Origin off screen: zoom out (zoomTo)', frame };
     }
     let drawn;
     let equal = null;
@@ -2916,7 +2916,7 @@ function createActions(doc, win, SEL, reader) {
     const vp = viewport();
     const px = (uv) => toPx(frame, uv);
     const P = plan.vertices.map(px);
-    if (!onCanvas(frame, P.concat([frame.origin]), 40)) return { ok: false, reason: 'Profile or Origin off screen: zoom out', frame };
+    if (!onCanvas(frame, P.concat([frame.origin]), 40)) return { ok: false, reason: 'Profile or Origin off screen: zoom out (zoomTo)', frame };
     for (const sg of plan.segments) {
       const l = Math.hypot(...[0, 1].map((k) => px(sg.to)[k] - px(sg.from)[k]));
       if (l < 24) return { ok: false, reason: 'A segment is under 24 px on screen: zoom in (zoomTo)', frame };
@@ -3517,7 +3517,7 @@ function createActions(doc, win, SEL, reader) {
   async function makeConstruction(frame, item) {
     const entities = entityPicks(item);
     if (!onCanvas(frame, entities.flatMap((e) => e.at.map((p) => toPx(frame, p))), 20)) {
-      return { ok: false, reason: 'Construction shape off screen: zoom out' };
+      return { ok: false, reason: 'Construction shape off screen: zoom out (zoomTo)' };
     }
     return convertEntities(entities, constructionPicks(frame));
   }
@@ -3790,7 +3790,7 @@ function createActions(doc, win, SEL, reader) {
       };
     }
     const spot = emptySpot(frame, vp, shown.concat(preview.map((p) => toPx(frame, p)), avoid.map((p) => toPx(frame, p)), [frame.origin]));
-    if (!spot) return { ok: false, reason: 'No empty place on screen to commit the pattern: zoom out' };
+    if (!spot) return { ok: false, reason: 'No empty place on screen to commit the pattern: zoom out (zoomTo)' };
     const firstCopy = (geo[anchor.shape].circles[0] || {}).center || anchor.ref;
     // Where a pattern committed at Onshape's defaults puts its first copies. A press that lands on
     // empty canvas commits the preview as it stands, so a cancelled pattern is checked for these.
@@ -3947,7 +3947,7 @@ function createActions(doc, win, SEL, reader) {
       const [x, y] = toPx(frame, c.copy);
       return [[x - c.r, y - c.r], [x + c.r, y + c.r]];
     });
-    if (!onCanvas(frame, around)) return { ok: false, reason: 'Mirror copies off screen: zoom out' };
+    if (!onCanvas(frame, around)) return { ok: false, reason: 'Mirror copies off screen: zoom out (zoomTo)' };
     const tied = [];
     for (const c of circles) {
       const from = toPx(frame, c.center);
@@ -3993,7 +3993,7 @@ function createActions(doc, win, SEL, reader) {
     const [a, b] = [toPx(frame, end(from)), toPx(frame, end(to))];
     const along = (f) => toPx(frame, end(from + f * (to - from)));
     const reflected = geo.flatMap((g) => g.points.map((p) => toPx(frame, reflect(about, p))));
-    if (!onCanvas(frame, [a, b].concat(reflected), 40)) return { ok: false, reason: 'Mirror line or copies off screen: zoom out' };
+    if (!onCanvas(frame, [a, b].concat(reflected), 40)) return { ok: false, reason: 'Mirror line or copies off screen: zoom out (zoomTo)' };
     const vp = viewport();
     await activate(SEL.sketchTools.line);
     await sleep(300);
@@ -4224,7 +4224,7 @@ function createActions(doc, win, SEL, reader) {
     // The upper right one on screen first: circleDiameter puts its label up and to the right, off the rectangle.
     const corners = cornersOf({ width, height, center }).sort((a, b) => upperRight(toPx(frame, b)) - upperRight(toPx(frame, a)));
     const px = corners.map((p) => toPx(frame, p));
-    if (!onCanvas(frame, px.flatMap(([x, y]) => [[x - r, y - r], [x + r, y + r]]))) return { ok: false, reason: 'Shape off screen: zoom out' };
+    if (!onCanvas(frame, px.flatMap(([x, y]) => [[x - r, y - r], [x + r, y + r]]))) return { ok: false, reason: 'Shape off screen: zoom out (zoomTo)' };
     const io = constructionPicks(frame);
     const size = { width: typed.width, height: typed.height, center: typed.center };
     const { result: box, problem } = await asConstruction(io, () => placedRectangle({ width, height, center, related, around, typed: size }, frame));
@@ -4332,7 +4332,7 @@ function createActions(doc, win, SEL, reader) {
     const R = pitchDiameter / 2;
     const c = toPx(frame, center);
     const reach = R * frame.pxPerMm + r;
-    if (!onCanvas(frame, [[c[0] - reach, c[1] - reach], [c[0] + reach, c[1] + reach], frame.origin])) return { ok: false, reason: 'Shape or Origin off screen: zoom out' };
+    if (!onCanvas(frame, [[c[0] - reach, c[1] - reach], [c[0] + reach, c[1] + reach], frame.origin])) return { ok: false, reason: 'Shape or Origin off screen: zoom out (zoomTo)' };
     const holes = boltHoles(options);
     const hold = boltHold(options, !!ties.both);
     const io = constructionPicks(frame);
@@ -6512,7 +6512,7 @@ function createActions(doc, win, SEL, reader) {
    * press needs. The Origin is always kept in view (shapes are placed from it) and room is left round the box
    * for dimension labels. Onshape's own zoom to window (W, then a drag; read live 2026-12-25: a synthetic
    * wheel does nothing). An area that is not all in view
-   * is reached by way of the named view. The zoom lasts until the next sketch, which opens on its named view.
+   * is reached by way of the named view, and one larger than that with Z (see stepOut). The zoom lasts until the next sketch, which opens on its named view.
    * Zoom before drawing. Returns { ok, pxPerMm, before }.
    */
   async function zoomTo({ from, to } = {}) {
@@ -6535,13 +6535,20 @@ function createActions(doc, win, SEL, reader) {
     if (!isUV(from) || !isUV(to)) return { ok: false, reason: 'from and to need [u, v] in mm: two opposite corners of the area to see' };
     const area = [from, to, [0, 0]];
     const view = showsWhole();
-    const guess = guessedView(view, area);
+    let guess = guessedView(view);
     const start = guess || (await openSketchView());
     if (!start.ok) return start;
     // After a closer zoom the area can lie outside the view: back to the named view first, then in on it (seen live
     // 2026-12-25: there was no window to drag, so this said ok with three quarters of the area off screen).
-    const frame = await zoomOutFor(start, area);
+    let frame = await zoomOutFor(start, area);
     if (!frame.ok) return frame;
+    // A window cannot be dragged past the canvas, so an area that reaches out of the whole view needs a wider one first.
+    if (!windowShows(frame, from, to)) {
+      frame = await stepOut(frame, (f) => windowShows(f, from, to));
+      if (!frame.ok) return frame;
+    }
+    // Any other view than the guessed one has been measured.
+    if (frame !== start) guess = null;
     const box = zoomWindow(frame, from, to);
     if (guess && !box.corners) {
       // Nothing to drag, so nothing would be measured after it either.
@@ -6590,22 +6597,22 @@ function createActions(doc, win, SEL, reader) {
     }
     // A window almost as large as the canvas hardly changes the view (seen live 2026-12-25: zoomTo called twice with the
     // same area said it had failed). With the area in view there was nothing left to do.
-    if (!zoomed && seen && frame.size[0] / (x1 - x0) < 1.3) return { ok: true, pxPerMm: now.pxPerMm, before: frame.pxPerMm };
-    return { ok: zoomed && seen, missed: zoomed ? undefined : true, pxPerMm: now.pxPerMm, before: frame.pxPerMm,
+    if (!zoomed && seen && frame.size[0] / (x1 - x0) < 1.3) return { ok: true, pxPerMm: now.pxPerMm, before: start.pxPerMm };
+    return { ok: zoomed && seen, missed: zoomed ? undefined : true, pxPerMm: now.pxPerMm, before: start.pxPerMm,
       reason: !zoomed ? 'The view did not zoom' : seen ? undefined : 'The area or the Origin is off screen after the zoom' };
   }
 
   /**
    * The view a sketch just opened on, taken from the last one on that plane, or null to measure it: when it was never
-   * measured, the canvas has another size, or part of the area is off it. Measuring takes about 9 s and this view only
-   * aims the zoom window. What the zoom gave is always measured, which shows a wrong guess.
+   * measured, or the canvas has another size. Measuring takes about 9 s and this view only
+   * aims the zoom window, or the way out to a wider view. What that gave is always measured, which shows a wrong guess.
    */
-  function guessedView(view, area) {
+  function guessedView(view) {
     const frame = view && !measuredView ? wholeViews.get(view) : null;
     if (!frame) return null;
     const r = viewport().el.getBoundingClientRect();
     if (Math.abs(r.width - frame.size[0]) > 1 || Math.abs(r.height - frame.size[1]) > 1) return null;
-    return onCanvas(frame, area.map((p) => toPx(frame, p))) ? frame : null;
+    return frame;
   }
 
   /**
@@ -6614,7 +6621,10 @@ function createActions(doc, win, SEL, reader) {
    * zooms out by uneven steps, read live 2026-12-25: four presses went from 9.7 to about 0.65 px/mm.)
    */
   async function zoomOutFor(frame, points) {
-    if (points.map((p) => toPx(frame, p)).every((xy) => xy.every((n, i) => Math.abs(n) < frame.size[i] / 2 - 20))) return frame;
+    const seen = (f) => points.map((p) => toPx(f, p)).every((xy) => xy.every((n, i) => Math.abs(n) < f.size[i] / 2 - 20));
+    if (seen(frame)) return frame;
+    // Not moved since the sketch opened: this is the named view already.
+    if (showsWhole()) return stepOut(frame, seen);
     key('Escape');
     await sleep(200);
     const view = { '0,1': 'Top', '0,2': 'Front', '1,2': 'Right' }[frame.axes.join()];
@@ -6622,7 +6632,49 @@ function createActions(doc, win, SEL, reader) {
     await sleep(1500);
     measuredView = null;
     openedOn = { sketch: openSketchName(), view };
-    return openSketchView();
+    const whole = await openSketchView();
+    return whole.ok ? stepOut(whole, seen) : whole;
+  }
+
+  // One press of Onshape's Z, about the middle of the canvas (read live 2026-12-26 from 5.25 px/mm: 3.00, then 1.71).
+  const Z_STEP = 1 / 1.75;
+
+  /** A view as it should be after n presses of Z. */
+  const furtherOut = (frame, n) => Object.assign({}, frame, { origin: frame.origin.map((x) => x * Z_STEP ** n) },
+    ...['sx', 'sy', 'pxPerMm'].map((k) => ({ [k]: frame[k] * Z_STEP ** n })));
+
+  /**
+   * Zoom out with Z until good(view), for what the named view does not show: that one fits the model, and a sketch can be
+   * larger. The presses are worked out and the view they gave is measured. Returns the last view, good or not.
+   */
+  async function stepOut(frame, good) {
+    let now = frame;
+    for (let go = 0; go < 3 && now.ok && !good(now); go++) {
+      let n = 1;
+      while (n < 8 && !good(furtherOut(now, n))) n += 1;
+      key('Escape');
+      await sleep(200);
+      // Sent to a focused field the key would be typed into it.
+      if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.blur) doc.activeElement.blur();
+      for (let i = 0; i < n; i++) {
+        key('z');
+        await sleep(400);
+      }
+      await sleep(1100);
+      measuredView = null;
+      openedOn = null;
+      now = await openSketchView();
+    }
+    return now;
+  }
+
+  /** Whether the area and the Origin are on the canvas after dragging zoomWindow's window, or as it is when it has none. */
+  function windowShows(frame, from, to) {
+    const { corners, problem } = zoomWindow(frame, from, to);
+    if (problem) return true;
+    const k = corners ? frame.size[0] / (corners[1][0] - corners[0][0]) : 1;
+    const mid = corners ? [0, 1].map((i) => (corners[0][i] + corners[1][i]) / 2) : [0, 0];
+    return onCanvas(frame, [from, to, [0, 0]].map((p) => toPx(frame, p).map((x, i) => (x - mid[i]) * k)));
   }
 
   /** The part of the sketch plane a view shows, as the { from, to } (mm) that zoomTo brings back. */
@@ -6691,7 +6743,7 @@ function createActions(doc, win, SEL, reader) {
     const frame = await openSketchView();
     if (!frame.ok) return frame;
     const px = points.map((p) => (rows(p) ? p : toPx(frame, p)));
-    if (!onCanvas(frame, px.filter((p) => typeof p !== 'string'))) return { ok: false, reason: 'A point is off screen: zoom out' };
+    if (!onCanvas(frame, px.filter((p) => typeof p !== 'string'))) return { ok: false, reason: 'A point is off screen: zoom out (zoomTo)' };
     await hidePartsForSketch();
     return iconsHidden(async () => {
       const took = [];
@@ -6730,7 +6782,7 @@ function createActions(doc, win, SEL, reader) {
     const frame = await openSketchView();
     if (!frame.ok) return frame;
     const px = points.map((p) => toPx(frame, p));
-    if (!onCanvas(frame, px)) return { ok: false, reason: 'A point is off screen: zoom out' };
+    if (!onCanvas(frame, px)) return { ok: false, reason: 'A point is off screen: zoom out (zoomTo)' };
     await hidePartsForSketch();
     const vp = viewport();
     const trimmed = [];
@@ -6896,7 +6948,7 @@ function createActions(doc, win, SEL, reader) {
     const frame = await openSketchView();
     if (!frame.ok) return frame;
     const px = points.map((p) => toPx(frame, p));
-    if (!onCanvas(frame, px)) return { ok: false, reason: 'A corner is off screen: zoom out' };
+    if (!onCanvas(frame, px)) return { ok: false, reason: 'A corner is off screen: zoom out (zoomTo)' };
     await hidePartsForSketch();
     const vp = viewport();
     const text = typed.radius || (typeof radius === 'number' ? radius + ' mm' : radius.trim());
@@ -7043,7 +7095,7 @@ function createActions(doc, win, SEL, reader) {
     const frame = await openSketchView();
     if (!frame.ok) return frame;
     const pts = [...plan.picks, plan.hover, plan.preview, ...(plan.check ? [plan.check] : [])].map((p) => toPx(frame, p));
-    if (!onCanvas(frame, pts)) return { ok: false, reason: 'A point is off screen: zoom out' };
+    if (!onCanvas(frame, pts)) return { ok: false, reason: 'A point is off screen: zoom out (zoomTo)' };
     await hidePartsForSketch();
     const vp = viewport();
     const px = plan.picks.map((p) => toPx(frame, p));
@@ -7156,7 +7208,7 @@ function createActions(doc, win, SEL, reader) {
     const along = (t, out) => [from[0] + t * (to[0] - from[0]) + out * n[0], from[1] + t * (to[1] - from[1]) + out * n[1]];
     const ends = [[from[0] - dir[0] * r, from[1] - dir[1] * r], [to[0] + dir[0] * r, to[1] + dir[1] * r]];
     if (!onCanvas(frame, [...ends, along(0.5, r), along(0.5, -r)].map((p) => toPx(frame, p)))) {
-      return { ok: false, reason: 'The slot would be off screen: zoom out' };
+      return { ok: false, reason: 'The slot would be off screen: zoom out (zoomTo)' };
     }
     if (r * frame.pxPerMm < 8) return { ok: false, reason: 'Too small on screen to pick: zoom in (zoomTo)' };
     await hidePartsForSketch();
@@ -7352,7 +7404,7 @@ function createActions(doc, win, SEL, reader) {
     const corner = [center[0] + halfEdge, center[1] - a];
     const otherCorner = [center[0] - halfEdge, center[1] - a];
     if (!onCanvas(frame, [toPx(frame, [center[0] - reach, center[1] - reach]), toPx(frame, [center[0] + reach, center[1] + reach]), frame.origin])) {
-      return { ok: false, reason: 'The polygon or the Origin would be off screen: zoom out' };
+      return { ok: false, reason: 'The polygon or the Origin would be off screen: zoom out (zoomTo)' };
     }
     // Corners closer than this on screen would be pressed as one.
     if (2 * halfEdge * frame.pxPerMm < 12) return { ok: false, reason: 'Too small on screen to pick: zoom in (zoomTo)' };
@@ -7631,7 +7683,7 @@ function createActions(doc, win, SEL, reader) {
     const asked = plan.tries && isUV(options.place) ? [{ picks: plan.picks, place: options.place }, ...plan.tries] : plan.tries;
     const tries = (asked || [plan.picks].flatMap((picks) => places.map((place) => ({ picks, place }))))
       .filter((t) => onCanvas(frame, [...t.picks, t.place].map((p) => toPx(frame, p))));
-    if (!tries.length) return { ok: false, reason: 'The picks or the label are off screen: zoom out' };
+    if (!tries.length) return { ok: false, reason: 'The picks or the label are off screen: zoom out (zoomTo)' };
     await hidePartsForSketch();
     const vp = viewport();
     const text = dimensionText(options.value, options.kind);
@@ -7722,7 +7774,7 @@ function createActions(doc, win, SEL, reader) {
     const frame = await sketchFrame();
     if (!frame.ok) return giveUp(frame.reason);
     const [x, y] = toPx(frame, label);
-    if (!onCanvas(frame, [[x, y]])) return giveUp('The label is off screen: zoom out');
+    if (!onCanvas(frame, [[x, y]])) return giveUp('The label is off screen: zoom out (zoomTo)');
     const typed = await iconsHidden(async () => {
       const vp = viewport();
       const open = async () => {
@@ -8233,7 +8285,7 @@ function createActions(doc, win, SEL, reader) {
     // Any feature or sketch tool
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(withMm(draw, false)), dimensionAt: inDialog(dimensionAt),
-    trim: inDialog(trim), offset: inDialog(offset), slot: inDialog(slot), polygon: inDialog(polygon), sketchFillet: inDialog(sketchFillet), zoomTo: inDialog(zoomTo), zoomWindow, offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
+    trim: inDialog(trim), offset: inDialog(offset), slot: inDialog(slot), polygon: inDialog(polygon), sketchFillet: inDialog(sketchFillet), zoomTo: inDialog(zoomTo), zoomWindow, windowShows, furtherOut, offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
     placingTries, pickRow, byHand, setAllParts, hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };
 }
