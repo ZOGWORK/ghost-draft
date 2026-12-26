@@ -1962,16 +1962,37 @@ describe('zoomTo aims by the last whole view (0.72.0)', () => {
       zooming = false;
     });
     /** Open a sketch, zoom in on the same area, close the sketch. */
-    const zoom = async (meanwhile = () => {}) => {
+    const zoom = async (meanwhile = () => {}, close = true) => {
       live.lines = 0;
       expect((await gd.newSketch('Top')).ok).toBe(true);
       meanwhile();
       const r = await gd.zoomTo({ from: [-20, 0], to: [20, 15] });
-      doc.querySelector('.feature-dialog').remove();
+      if (close) doc.querySelector('.feature-dialog').remove();
       return Object.assign(r, { lines: live.lines });
     };
-    return { live, zoom };
+    return { live, zoom, gd, doc };
   }
+
+  it('draws with the view the zoom measured, until somebody moves it (0.74.0)', async () => {
+    const { live, zoom, gd } = topView();
+    await zoom(() => {}, false);
+    live.lines = 0;
+    // Refused for its size on screen, which takes the view and draws nothing.
+    const small = { diameter: 0.2, center: [0, 0] };
+    expect((await gd.circle(small)).reason).toMatch(/Too small on screen/);
+    expect((await gd.shapes([{ circle: small }])).reason).toMatch(/Too small on screen/);
+    expect(live.lines).toBe(0);
+    // Its own events are not a person's.
+    gd.byHand({ isTrusted: false });
+    await gd.circle(small);
+    expect(live.lines).toBe(0);
+    gd.byHand({ isTrusted: true });
+    await gd.circle(small);
+    expect(live.lines).toBe(1);
+    gd.viewFor('Top');
+    await gd.circle(small);
+    expect(live.lines).toBe(2);
+  }, 20000);
 
   it('measures the view it opens on once, and what each zoom gave every time', async () => {
     const { zoom } = topView();

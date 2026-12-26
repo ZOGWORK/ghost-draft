@@ -825,6 +825,7 @@ function createActions(doc, win, SEL, reader) {
    * which must then be pressed only once: pressed again it flips to the far side of the plane.
    */
   function viewFor(plane) {
+    forgetView();
     const v = SEL.namedViews[plane];
     if (!v) {
       key('n');
@@ -1390,6 +1391,7 @@ function createActions(doc, win, SEL, reader) {
       await cancelSketch(count);
       return { ok: false, reason: frame.ok ? 'The face is not parallel to the ' + view + ' plane' : frame.reason, dialog };
     }
+    measuredView = { sketch: openSketchName(), frame };
     return { ok: true, dialog, offset: frame.fixed, pxPerMm: frame.pxPerMm };
   }
 
@@ -1711,7 +1713,7 @@ function createActions(doc, win, SEL, reader) {
     if (!finiteMm(width, height, ...[].concat(center)) || center.length !== 2 || !(width > 0 && height > 0)) {
       return { ok: false, reason: 'center needs [u, v] and numeric width and height in mm' };
     }
-    const frame = measured || (await sketchFrame());
+    const frame = measured || (await openSketchView());
     if (!frame.ok) return frame;
     const [cu, cv] = center;
     const lo = [cu - width / 2, cv - height / 2];
@@ -1899,7 +1901,7 @@ function createActions(doc, win, SEL, reader) {
     if (!finiteMm(diameter, ...[].concat(center)) || center.length !== 2 || !(diameter > 0)) {
       return { ok: false, reason: 'center needs [u, v] and a numeric diameter in mm' };
     }
-    const frame = measured || (await sketchFrame());
+    const frame = measured || (await openSketchView());
     if (!frame.ok) return frame;
     const c = toPx(frame, center);
     const radiusPx = (diameter / 2) * frame.pxPerMm;
@@ -2010,6 +2012,14 @@ function createActions(doc, win, SEL, reader) {
   // it, not zoomed: { sketch, view }. The next sketch on that plane opens on the same view, so zoomTo can aim by it.
   const wholeViews = new Map();
   let openedOn = null;
+  function forgetView() {
+    measuredView = null;
+    openedOn = null;
+  }
+  // A person can turn or zoom the view between two actions: with the wheel, a key, or a press on the view cube. Only
+  // their own input is trusted by the browser, never what is dispatched here. Forgetting costs one measurement.
+  const byHand = (e) => { if (e.isTrusted) forgetView(); };
+  for (const type of ['wheel', 'keydown', 'mousedown']) win.addEventListener(type, byHand, { capture: true, passive: true });
   const showsWhole = () => (openedOn && openedOn.sketch === openSketchName() ? openedOn.view : null);
 
   /**
@@ -2815,7 +2825,7 @@ function createActions(doc, win, SEL, reader) {
       slopes.push(slope);
     }
     const joins = await smoothJoins(plan, typed, angles.some(Boolean));
-    const frame = measured || (await sketchFrame());
+    const frame = measured || (await openSketchView());
     if (!frame.ok) return frame;
     const vp = viewport();
     const px = (uv) => toPx(frame, uv);
@@ -4408,7 +4418,7 @@ function createActions(doc, win, SEL, reader) {
         return { ok: false, reason: 'Shape ' + i + ': cornerRadius must be positive and under half of width and height' };
       }
     }
-    const frame = await sketchFrame();
+    const frame = await openSketchView();
     if (!frame.ok) return frame;
     const done = [];
     const circles = [];
@@ -8004,7 +8014,7 @@ function createActions(doc, win, SEL, reader) {
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(withMm(draw, false)), dimensionAt: inDialog(dimensionAt),
     trim: inDialog(trim), offset: inDialog(offset), slot: inDialog(slot), polygon: inDialog(polygon), sketchFillet: inDialog(sketchFillet), zoomTo: inDialog(zoomTo), zoomWindow, offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
-    placingTries, pickRow, setAllParts, hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
+    placingTries, pickRow, byHand, setAllParts, hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };
 }
 

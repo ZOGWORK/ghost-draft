@@ -2,6 +2,13 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.74.0
+
+- `rectangle`, `circle`, `profile` and `shapes` draw with the view that is measured already, after `zoomTo`, after `sketchOnFace` or
+  after another shape in the same sketch. That saves about 8 s each time.
+- The measured view is forgotten when a person uses the wheel, a key or a mouse button, and by `viewFor`, since that can move it. The
+  next action then measures again.
+
 ## 0.73.0
 
 - A bolt circle in `shapes` belongs to the flange it is on. Drawn on the same `center` as an earlier circle, its pitch circle is held

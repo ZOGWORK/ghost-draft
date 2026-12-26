@@ -339,7 +339,7 @@ const body = await G.profile({ points: [
 ```
 
 `center: [u, v]` is in mm along the sketch plane's world axes: Top (X, Y), Front (X, Z), Right (Y, Z).
-Ghost Draft first measures the view (`sketchFrame`), then draws the shape where it belongs. Typing
+Ghost Draft first measures the view (`sketchFrame`; once per sketch, and again after a person's own input), then draws the shape where it belongs. Typing
 the sizes therefore barely moves it. A rectangle centred on an axis (u or v is 0) is held by Symmetric
 about that plane, so it stays centred when its size changes. Otherwise the shape is placed with a dimension
 from each default plane, or a Coincident constraint when the offset is 0. Each placement is read back from Onshape before
