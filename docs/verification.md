@@ -16,6 +16,26 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Mirror features and halves, shell by mm (0.59.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows. Volumes in mm³.
+
+| Step | Volume | Computed |
+| --- | --- | --- |
+| half a box, 20 × 16 × 10 from the Right plane (`Extrude 66`, Part 57) | 3200 | 3200 |
+| `mirror({ parts: 'Part 57', plane: 'Right', operation: 'Add' })` (`Mirror 1`), still one part | 6400 | 6400 |
+| a Ø 6 boss, 14 high, added at [12, 40] | 6513.09734 | 6513.09734 |
+| `mirror({ features: 'Extrude 67', plane: 'Right' })` (`Mirror 2`) | 6626.19467 | 6626.19467 |
+| `shell({ faces: { view: 'Front', at: [[0, 5]] }, thickness: 1 })` (`Shell 1`), bosses hollowed too | 1965.66371 | 1965.66371 |
+| a block 30 × 20 × 10 (Part 58) | 6000.00018 | 6000 |
+| `mirror({ parts: 'Part 58', plane: 'Right' })` (`Mirror 3`), a new Part 59 | 6000.00018 | 6000 |
+| `shell` of Part 59 from Top and Front, `thickness: '#thk / 6'` (1 mm), `opposite: true` (`Shell 2`) | 1392.00003 | 1392 |
+
+The other parts were hidden with `showOnly` for both shells. The block is off by about a millionth of a mm in one side: its
+sketch read fully defined, so this is probably the solver's tolerance (not looked into).
+
+Not run live: mirror with Remove or Intersect, with a `scope` other than the part itself, or of several features at once.
+
 ## Sketching with some parts hidden, and faster (0.58.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, 56 parts of which 30
