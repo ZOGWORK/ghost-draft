@@ -1000,6 +1000,37 @@ describe('sketchFrame calibration', () => {
     expect(doc.querySelector('canvas')).toBeTruthy();
   }, 20000);
 
+  it('waits for a slow Undo of the calibration line (0.88.0)', async () => {
+    // Seen live with 315 features: the line still read some seconds after Undo, and was gone after that.
+    const page = '<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>' +
+      '<div class="tool" data-bs-original-title="Line (l)"></div><canvas></canvas><div class="primary-measurements"></div>';
+    const run = async (slow) => {
+      const { doc, window, gd } = setup(page);
+      instant(window);
+      const canvas = doc.querySelector('canvas');
+      canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 500, right: 1000, bottom: 500 });
+      const readout = doc.querySelector('.primary-measurements');
+      const ends = [];
+      let tool = false;
+      let undone = Infinity;
+      gd.findTool('Line').addEventListener('click', () => { tool = true; });
+      gd.findTool('Undo').addEventListener('click', () => { undone = Date.now(); });
+      doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') { tool = false; readout.textContent = ''; } });
+      canvas.addEventListener('mousedown', (e) => {
+        readout.textContent = '';
+        if (Date.now() - undone > slow) return;
+        const at = [e.clientX, e.clientY];
+        const near = ends.some((p) => Math.hypot(p[0] - at[0], p[1] - at[1]) < 3);
+        if (tool && ends.length < 2 && !near) ends.push(at);
+        else if (near) readout.textContent = `Point:${((at[0] - 500) / 4).toFixed(3)} mm ${(-(at[1] - 250) / 4).toFixed(3)} mm 0.000 mm`;
+        else if (ends.length === 2) readout.textContent = `Length:${(Math.hypot(ends[0][0] - ends[1][0], ends[0][1] - ends[1][1]) / 4).toFixed(3)}mm`;
+      });
+      return gd.sketchFrame();
+    };
+    for (const slow of [1500, 5000, 8000]) expect(await run(slow)).toMatchObject({ ok: true, axes: [0, 1] });
+    expect((await run(Infinity)).reason).toMatch(/calibration line was not undone/);
+  }, 20000);
+
   it('tries other spots when a line end snaps to drawn geometry (0.28.0)', async () => {
     // Seen live: the first spot sat on a hole's centre, the end snapped to it and the scales across
     // and up differed. A fake Top view at 4 px/mm, origin at the canvas centre (500, 250).
@@ -3336,6 +3367,22 @@ describe('circles lined up with earlier ones (0.60.0)', () => {
     for (const rim of rims().concat(rims(20))) expect(Math.hypot(...rim)).toBeCloseTo(1.125, 6);
     // A line above only: below, as close as ever.
     expect(places((p) => (p[1] < 0 ? 3 : 50))[0]).toEqual([-71, 71]);
+  });
+
+  it('ties only the circle whose press was lost, and stops at one that stays wrong (0.88.0)', async () => {
+    const { gd } = setup();
+    const run = async (sizes, tieOk = true) => {
+      const tied = [];
+      const read = async (i) => (tied.includes(i) && tieOk ? sizes[0] : sizes[i]);
+      const circles = await gd.equalReads(sizes.length, 4, read, async (i) => { tied.push(i); return { ok: tieOk }; });
+      return [circles.map((c) => c.ok), tied];
+    };
+    expect(await run([4, 4, 4, 4])).toEqual([[true, true, true, true], []]);
+    expect(await run([4, 4, 3.2, 4])).toEqual([[true, true, true, true], [2]]);
+    expect(await run([4, null, 3.2, 4])).toEqual([[true, true, true, true], [1, 2]]);
+    expect(await run([4, 4, 3.2, 4], false)).toEqual([[true, true, false], [2]]);
+    // The first has the dimension: there is nothing to tie it to.
+    expect(await run([5, 5])).toEqual([[false], []]);
   });
 
   it('refuses align on a profile, and what is not true or false', async () => {
