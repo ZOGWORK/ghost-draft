@@ -16,6 +16,32 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Presses leave what they pressed (0.83.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows, 80 parts. One round is `showOnly('Part 60')` and
+`showAgain()`, which press 48 eyes each. Each run began on a reloaded page with Ghost Draft loaded once. "Scroll" is the time the page
+was blocked (tasks over 50 ms) during eight scrolls of the parts list.
+
+| Round | Before: scroll | After: scroll | After: `showOnly` / `showAgain` |
+| --- | --- | --- | --- |
+| fresh | 0 and 179 ms | 0 and 0 ms | |
+| 1 | 647 ms | 2110 ms, 2135 of it in the 2 s of rest before | 5.2 / 3.4 s |
+| 2 | 1127 ms | 0 ms | 7.2 / 3.6 s |
+| 3 | 1828 ms | 0 ms | 6.5 / 5.1 s |
+| 4 | 2336 ms | 0 ms | 7.0 / 4.8 s |
+| 6 | not run | 0 ms | 6.8 / 5.5 s |
+
+In another run before the change `showOnly` went from 5.1 to 10.7 s and `showAgain` from 3.4 to 9.2 s in six rounds, with a fixed
+calculation as fast at the end as at the start. The cause: 98 `scroll` listeners stayed on the window after each round, one tooltip's
+for each eye pressed. After six presses of one eye, `mouseout` with `pointerout` closed the tooltip; `mouseleave` or `pointerleave` alone
+did not. `showAgain` still gets somewhat slower with use; why is not known.
+
+That the other presses still work: a plate 60 × 40 with corners of 5, two holes Ø 6 mirrored and a slot 16 × 8 is `defined` (132 s),
+extruded 4 mm: Sketch 92, Extrude 89, Part 81: 8348.70799, computed 8348.7080. Then `massProperties`, `renameFeature` (now "Plate, press
+check") and `assignMaterial` (ABS): `ok`. No tooltip was open afterwards, and the same 30 parts were hidden as before.
+
+Not run live with this change: the other features' dialogs, and the menus of `createPartStudio` and `renameTab`.
+
 ## Patterns driven by variables, and faster (0.82.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), on Top. `#gd_n` is 3, `#gd_s` 10 mm. Volumes
