@@ -4,7 +4,7 @@ Read this before you model anything in Onshape through Ghost Draft. It assumes n
 The whole guide in one paragraph: **decide what the part must do, plan it on paper, draw the shape, say how the shape behaves with constraints, then type only the few sizes that a person would want to change.** Finish with fillets, and prove the model by changing a size and checking that it still makes sense.
 
 How to read it:
-- Numbers marked **(S1)** to **(S15)** have a source, listed at the end. Numbers marked **(rule of thumb)** do not.
+- Numbers marked **(S1)** to **(S18)** have a source, listed at the end. Numbers marked **(rule of thumb)** do not.
 - "Not run live" means each step uses an action that exists, but nobody has run that exact sequence in Onshape. Do it one step at a time and check each result.
 - `G` is `window.GhostDraft`. Sizes are mm. Follow the safety rules in SKILL.md: ask before the first change to a document, work in the "Agent sandbox" tab, delete nothing without asking.
 
@@ -149,7 +149,7 @@ Best first: the feature that does the work (hole to hole, or hole to the face th
 | `profile({points})` | Outlines with a corner on the origin, where distances from the planes are the sizes, and outlines centred on a plane, which are held Symmetric with whole widths. Points take variables and expressions | Equal only for rounded corners: give other equal sizes the same variable. Elsewhere it is placed by plane distances |
 | `cornerRadius` on a rectangle | Rounded plates: width, height and one radius for all four corners, each a number or a variable | Corners that a person would round last, as edges, belong in a `fillet`. |
 | `mirror`, `pattern` in `shapes` | Matching holes, slots and pockets. A mirrored copy is Symmetric to its original about the plane, a patterned one is held by one count and one spacing, which can be variables (`count: '#n'`, `spacing: '#pitch'`): give sizes to the original only, and change them there | Can't take a mirror, a pattern or construction shapes, and `pattern` no polygon |
-| `cornerCircles` in `shapes` | Four matching holes or bosses at the corners of a rectangle: two spacings and one Ø, centred with the rectangle | `width` and `height` are the spacings between centres, not the plate. Draw them after the plate, with the same `center`: off the Origin they are then measured from its edges and move with it. |
+| `cornerCircles` in `shapes` | Four matching holes or bosses at the corners of a rectangle: two spacings and one Ø, centred with the rectangle. Two sets with their own spacings can share a centre | `width` and `height` are the spacings between centres, not the plate. Draw them after the plate, with the same `center`: off the Origin they are then measured from its edges and move with it. |
 | `boltCircle` in `shapes` | Three or more equal holes round a centre: a pitch Ø and a hole Ø, in the same sketch as the flange's outline and bore | Draw it after the outline, with the same `center`: it is then Concentric to it and moves with it. Give the pitch circle its own variable: it matches the other part, not the flange. Two holes: a circle and its `mirror` |
 | `slot`, `polygon` | Slots and hexagons. A slot whose ends mirror each other about a plane is held centred on it. `width` and `diameter` take a number, a variable or an expression, and so do a polygon's `center` and a slot's `from` and `to` | Elsewhere they are placed by plane distances. A slot in a plate goes in `shapes` after the plate, as `{ slot: { center, length, width, along } }`: with the plate's `center`, or `{ of: 0, edge: 'top', by: 10 }`, it is measured from the plate's edges and moves with it. So does `{ polygon: { sides, diameter, center } }`; for a nut pocket give it the `center` of its screw hole, after the hole |
 
@@ -177,7 +177,7 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 ### Tips that save failed picks
 - Press lines about 30% along. The middle can sit on a plane's line, and the wrong thing gets picked.
 - `constrain` returning `ok` doesn't prove that it took the right thing. Read `took`: the length or point should be the one you meant. Then the state, then the flex test.
-- Circles under 24 px across are refused. Zoom in first: `await G.zoomTo({ from: [0, -20], to: [50, 20] })` right after `newSketch`, with two corners of the area you will draw in. The Origin always stays in view.
+- Circles under 18 px across are refused. Zoom in first: `await G.zoomTo({ from: [0, -20], to: [50, 20] })` right after `newSketch`, with two corners of the area you will draw in. The Origin always stays in view.
 - `draw` snaps to what is near, which often adds the Horizontal, Vertical or Coincident that you want. In a tab with other parts it can also snap to them: call `hideParts()` after `newSketch` (shapes do that by themselves).
 - `fillet` and `chamfer` take edges from one view, or from a list of views, in one feature. Put edges of the same size in one feature. Edges seen end-on or hidden can't be picked. If another part is in the way, use `showOnly`.
 - `hole`, `fillet` and `chamfer` sizes take a number or text with a variable in it, such as `'#hole_d'` or `'#thk / 4'`.
@@ -187,7 +187,7 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 - Give `operation` and `scope` on every extrude. Without them a growing body can merge with its neighbour.
 
 ## 6. Parametric intent
-- **Make a variable** for a size that a person would change or that appears twice: overall sizes, wall, screw hole, hole spacing. Four to eight is normal (rule of thumb). Don't make one for every number.
+- **Make a variable** for a size that a person would change or that appears twice: overall sizes, wall, screw hole, hole spacing. Four to eight that a person would change is normal (rule of thumb), and a few more that are worked out from them and used more than once. Don't make one for every number.
 - **Name by purpose**: `wall`, `hole_d`, `base_len`. Not `d1`, and never a name that contains the value.
 - **Derive, don't repeat**: `outer_l = '#inner_l + 2 * #wall'`. Order matters. A variable must come before its use.
 - **Refer to things that won't vanish.** Best to worst: origin and planes, variables, base sketch, base faces, detail edges. A reference to a deleted edge fails.
@@ -204,7 +204,7 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 - **Patterns and mirrors**: model one, repeat the feature. `mirror({ features, plane })` repeats a boss or a cut on the other side, and `mirror({ parts, plane, operation: 'Add' })` turns half a part into a whole one that stays symmetric. Holes in one sketch are simpler with the sketch `mirror`.
 - **Fillets**: inner corners for strength, outer edges for hands. Larger first. Group equal radii in one feature.
 - **Which view shows an edge**: one where it is seen as a line, not end-on, with nothing in front of it, since the nearest edge is picked. Upright edges show in Front and Right, not in Top. For the far side there are `'Back'`, `'Left'` and `'Bottom'`, with the same `[u, v]` as Front, Right and Top. A block's four upright corners are two from Front and two from Back, in one feature. Don't mirror a fillet by itself: Onshape refuses that.
-- **Chamfers**: on edges that lead a screw or shaft in, and on the edges that lie on the print bed.
+- **Chamfers**: on edges that lead a screw or shaft in, and on the edges that lie on the print bed. A chamfer on an edge that later cuts will break up (the rim of a knob before its grip grooves) is one pick when it comes first, and one for every piece when it comes after.
 
 ### Default sizes
 | Item | Value | Source |
@@ -212,7 +212,7 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 | Clearance hole, medium fit (use this) | M2 2.4, M2.5 2.9, M3 3.4, M4 4.5, M5 5.5, M6 6.6, M8 9, M10 11, M12 13.5 | S5 |
 | Clearance hole, fine / coarse fit | M3 3.2/3.6, M4 4.3/4.8, M5 5.3/5.8, M6 6.4/7, M8 8.4/10 | S5 |
 | Tap drill, coarse thread | M3 2.5, M4 3.3, M5 4.2, M6 5.0, M8 6.8, M10 8.5 | S6 |
-| Socket head, diameter × height | M3 5.5×3, M4 7×4, M5 8.5×5, M6 10×6 | S7 |
+| Socket head, diameter × height | M2 3.8×2, M2.5 4.5×2.5, M3 5.5×3, M4 7×4, M5 8.5×5, M6 10×6, M8 13×8 | S7 |
 | Counterbore | Head diameter + 1, head height + 0.5 | rule of thumb |
 | Hole spacing | Centre to edge 2× diameter, never under 1.5×. Centre to centre 4× in loaded joints | S8 |
 | CNC wall and tolerance | Wall at least 0.8 metal, 1.5 plastic. Expect about ±0.1 | S4 |
@@ -222,6 +222,9 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 | FDM hole correction | + 0.25 for clearance, − 0.25 for screws that bite plastic | S10 |
 | FDM overhang | Up to 45° without support. Bridges under 5 | S11 |
 | Wall round a printed screw hole | At least 1× screw diameter | S10 |
+| Screw that cuts its own thread in plastic | At least 2× its diameter deep in the plastic. In moulded parts a boss of 2× its diameter or more | S16 |
+| Printed knob on a D-shaft | Shaft + 0.15 to 0.25. Print a test piece: it depends on the printer | S17 |
+| Opening for a cable's plug | Measure the plastic grip, not the metal tip, + 0.5 all round, or bring the socket flush with the outside. USB-C: the socket's own mouth is 8.34 × 2.56, and every cable's grip is much larger | S18 |
 | Snap-fit clearance | 0.5 FDM, 0.3 SLS and SLA | S13 |
 | Heat-set insert hole | Insert outside diameter − 0.3, and 1 deeper than the insert. Follow the insert's datasheet | S14 |
 | Moulded wall | Uniform. ABS 1.14 to 3.56, PC 1.02 to 3.81, PP 0.89 to 3.81 | S15 |
@@ -389,6 +392,7 @@ await G.circularPattern({ of: 'Bolt hole', type: 'feature', count: 4,
 The clearance holes come from an Indian standard that is identical to ISO 273:1979.
 
 - **Modelling method:** S1 [Onshape, Mastering 3D Modeling](https://www.onshape.com/cdn-files/5ebb93c661cf3bc483239fe9f3208eeb771ba130.pdf); S2 [MIT 2.972, solid modelling](https://web.mit.edu/2.972/www/solid_modeling.html); S3 [Resilient Modeling review](https://blogs.sw.siemens.com/solidedge/review-of-resilient-modeling/).
-- **Machining, holes and loads:** S4 [Hubs, CNC design](https://www.hubs.com/knowledge-base/how-design-parts-cnc-machining/); S5 [ISO 273 values, from the identical IS 1821](https://law.resource.org/pub/in/bis/S01/is.1821.1987.pdf); S6 [Tap drill sizes](https://en.wikipedia.org/wiki/List_of_drill_and_tap_sizes); S7 [MISUMI, socket head sizes](https://us.misumi-ec.com/blog/metric-socket-head-cap-screws-dimensions/); S8 [NASA Fastener Design Manual](https://ntrs.nasa.gov/api/citations/19900009424/downloads/19900009424.pdf); S12 [Cantilever formulas](https://www.engineeringtoolbox.com/cantilever-beams-d_1848.html).
+- **Machining, holes and loads:** S4 [Hubs, CNC design](https://www.hubs.com/knowledge-base/how-design-parts-cnc-machining/); S5 [ISO 273 values, from the identical IS 1821](https://law.resource.org/pub/in/bis/S01/is.1821.1987.pdf); S6 [Tap drill sizes](https://en.wikipedia.org/wiki/List_of_drill_and_tap_sizes); S7 [MISUMI, socket head sizes](https://us.misumi-ec.com/blog/metric-socket-head-cap-screws-dimensions/), [ISO 4762 table](https://fasten.it/norms/norm/din_en_iso_4762); S8 [NASA Fastener Design Manual](https://ntrs.nasa.gov/api/citations/19900009424/downloads/19900009424.pdf); S12 [Cantilever formulas](https://www.engineeringtoolbox.com/cantilever-beams-d_1848.html).
 - **Printing:** S9 [Prusa, modelling for printing](https://help.prusa3d.com/article/modeling-with-3d-printing-in-mind_164135); S10 [Hubs, printed enclosures](https://www.hubs.com/knowledge-base/enclosure-design-3d-printing-step-step-guide/); S11 [Hubs, FDM design](https://www.hubs.com/knowledge-base/how-design-parts-fdm-3d-printing/); S13 [Hubs, snap-fits](https://www.hubs.com/knowledge-base/how-design-snap-fit-joints-3d-printing/); S14 [UW-Madison, heat-set inserts](https://medesignlab.me.wisc.edu/?p=162), [CNC Kitchen](https://www.cnckitchen.com/blog/tipps-amp-tricks-fr-gewindeeinstze-im-3d-druck-3awey).
+- **Fits and openings:** S16 [TR Fastenings, thread engagement](https://www.trfastenings.com/Knowledge-Base/Fasteners-for-Plastic/Plas-Fix-45-installation), [and boss size](https://trfastenings.com/knowledge-base/fasteners-for-plastic/plas-tech-30-20-technical-information); S17 [Qidi, printed knobs](https://qidi3d.com/blogs/print-lab/3d-printed-knob-fit-problems-solutions); S18 [USB-C](https://en.wikipedia.org/wiki/USB-C).
 - **Moulding:** S15 [Protolabs, moulding](https://www.protolabs.com/services/injection-molding/plastic-injection-molding/design-guidelines/), [Hubs, moulding](https://www.hubs.com/guides/injection-molding/).

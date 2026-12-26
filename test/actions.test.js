@@ -21,6 +21,15 @@ function setup(extra = '') {
   return { window, doc, gd };
 }
 
+/** Waits of the page take no time, and the clock moves on by them: a wait for something that never comes is over at once. */
+let clockNow = 0;
+function instant(window) {
+  clockNow = Math.max(clockNow, Date.now());
+  vi.spyOn(Date, 'now').mockImplementation(() => clockNow);
+  window.setTimeout = (fn, ms) => { clockNow += ms || 0; fn(); };
+}
+afterEach(() => vi.restoreAllMocks());
+
 /** Onshape-like list rows: a press on a row label toggles its "selected" class. */
 function selectableRows(doc) {
   for (const label of doc.querySelectorAll(SEL.listItemLabel)) {
@@ -280,7 +289,7 @@ describe('pointAt', () => {
       out.textContent = presses % 2 ? 'Point:0.000mm-51.462mm-31.187mm' : '';
     });
     const vp = { el: canvas, cx: 500, cy: 200 };
-    window.setTimeout = (fn) => fn();
+    instant(window);
     expect(await gd.pointAt(vp, 10, 10)).toEqual([0, -51.462, -31.187]);
     expect(presses).toBe(2);
     // On the view cube, upper right, nothing is pressed: that would turn the view.
@@ -309,7 +318,7 @@ describe('describeDialog and fill', () => {
 
   it('fills a number, a checkbox and an unlabelled choice', async () => {
     const { window, doc, gd } = setup(dialogHtml);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     // A dispatched click toggles a checkbox by itself, as in a browser
     const chosen = [];
     for (const o of doc.querySelectorAll('.option')) o.addEventListener('click', () => {
@@ -343,7 +352,7 @@ describe('sketch names', () => {
 describe('feature actions on failure (Loopy review)', () => {
   it('cancel the dialog they opened when a field is missing, and report ok: false', async () => {
     const { window, doc, gd } = setup();
-    window.setTimeout = (fn) => fn();
+    instant(window);
     // Pressing Boolean opens a dialog that has no "Tools" field; its Cancel closes it
     gd.findTool('Boolean').addEventListener('click', () => {
       doc.body.insertAdjacentHTML('beforeend', '<div class="feature-dialog">Boolean 1'
@@ -386,7 +395,7 @@ describe('drop-down fields', () => {
       + '<div class="os-parameter-list-item"><osx-select data-display-tooltip="Plane type">'
       + '<span class="os-select-toggle"><span class="os-select-match-text">Offset</span></span></osx-select></div>'
       + '<ul><li class="os-select-choices-row">Offset</li><li class="os-select-choices-row">Mid plane</li></ul></div>');
-    window.setTimeout = (fn) => fn();
+    instant(window);
     for (const li of doc.querySelectorAll('li')) {
       li.addEventListener('click', () => { doc.querySelector('.os-select-match-text').textContent = li.textContent; });
     }
@@ -400,7 +409,7 @@ describe('constraint icons (Loopy review)', () => {
     const { window, doc, gd } = setup('<div class="feature-dialog">Sketch 3 Sketch plane Top plane'
       + '<div class="os-parameter-list-item"><label><input type="checkbox" checked>'
       + '<span class="os-param-checkbox-label">Show constraints</span></label></div></div>');
-    window.setTimeout = (fn) => fn();
+    instant(window);
     // Unchecking re-renders the row without its label, so restoring cannot find it
     doc.querySelector('input[type="checkbox"]').addEventListener('click', () => {
       doc.querySelector('.os-param-checkbox-label').remove();
@@ -413,13 +422,13 @@ describe('chooseOption (Loopy review)', () => {
   it('fails when the choice is never seen active', async () => {
     const { window, gd } = setup('<div class="feature-dialog">Extrude 1<div class="os-param-tabs">'
       + '<div class="option os-active">Add</div><div class="option">New</div></div></div>');
-    window.setTimeout = (fn) => fn();
+    instant(window);
     await expect(gd.chooseOption('New')).rejects.toThrow(/did not stay chosen/);
   });
   it('succeeds once the option is active', async () => {
     const { window, doc, gd } = setup('<div class="feature-dialog">Extrude 1<div class="os-param-tabs">'
       + '<div class="option os-active">Add</div><div class="option">New</div></div></div>');
-    window.setTimeout = (fn) => fn();
+    instant(window);
     const [add, nw] = doc.querySelectorAll('.option');
     nw.addEventListener('click', () => { add.classList.remove('os-active'); nw.classList.add('os-active'); });
     expect(await gd.chooseOption('New')).toBe('New');
@@ -428,7 +437,7 @@ describe('chooseOption (Loopy review)', () => {
 
 it('does not treat two missing part counts as proof the count stayed the same', async () => {
   const { window, doc, gd } = setup();
-  window.setTimeout = (fn) => fn();
+  instant(window);
   doc.querySelector('.os-parts-heading-item').remove();
   gd.findTool('Extrude').addEventListener('click', () => {
     doc.body.insertAdjacentHTML('beforeend', '<div class="feature-dialog"><button class="ns-dialog-button-ok"></button></div>');
@@ -454,7 +463,7 @@ describe('selection integrity', () => {
 
   it('refuses an unfocused field without selecting a row', async () => {
     const { window, gd } = setup(mirrorDialog);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     const click = vi.fn();
     gd.rowLabel('Top').addEventListener('click', click);
     await expect(gd.pickInto('Mirror plane', 'Top')).rejects.toThrow(/focus/);
@@ -463,7 +472,7 @@ describe('selection integrity', () => {
 
   it('detects an unwanted selection that survived removal', async () => {
     const { window, doc, gd } = setup(mirrorDialog);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     selectionFields(doc);
     doc.querySelector(SEL.selectionEntryDelete).addEventListener('click', (e) => e.stopPropagation());
     await expect(gd.pickInto('Entities to mirror', 'Part 1')).rejects.toThrow(/Unexpected selections: Part 2/);
@@ -471,7 +480,7 @@ describe('selection integrity', () => {
 
   it('detects a previous pick displaced by a later one', async () => {
     const { window, doc, gd } = setup(mirrorDialog);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     selectionFields(doc);
     gd.rowLabel('Right').addEventListener('click', () => {
       gd.dialogParam('Mirror plane').querySelector(SEL.selectionEntry).remove();
@@ -483,7 +492,7 @@ describe('selection integrity', () => {
 describe('generic dialog read-back', () => {
   it('rejects inactive choices, ignored checkbox changes and nonboolean input', async () => {
     const { window, doc, gd } = setup(dialogHtml);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     await expect(gd.fill('type', 'Edge')).rejects.toThrow(/did not retain/);
     doc.querySelector(SEL.checkboxInput).addEventListener('click', (e) => e.preventDefault());
     await expect(gd.fill('Tangent propagation', true)).rejects.toThrow(/did not retain/);
@@ -519,7 +528,7 @@ describe('numeric dialog read-back', () => {
     ['#thickness / 2', 'Radius: #thickness / 2'], ['2', '2 mm'], ['2', 'Radius: 2 in'],
   ])('accepts %s when the committed value is %s', async (requested, actual) => {
     const { doc, window, gd } = setup(dialogHtml);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     doc.querySelector(SEL.numberField).setAttribute(SEL.automationText, actual);
     expect(await gd.setNumber('Radius', requested)).toBe(actual);
   });
@@ -529,7 +538,7 @@ describe('numeric dialog read-back', () => {
     [2, 'Other: 2 mm'], [1, '1 mm extra'], ['#width', '#height'],
   ])('refuses %s when the page shows %s', async (requested, actual) => {
     const { doc, window, gd } = setup(dialogHtml);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     doc.querySelector(SEL.numberField).setAttribute(SEL.automationText, actual);
     await expect(gd.fill('Radius', requested)).rejects.toThrow(/did not retain/);
   });
@@ -544,7 +553,7 @@ describe('numeric dialog read-back', () => {
 
   it('reads a replacement input instead of the detached original', async () => {
     const { doc, window, gd } = setup(dialogHtml);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     const input = doc.querySelector(SEL.numberField);
     input.addEventListener('change', () => {
       const copy = input.cloneNode();
@@ -556,7 +565,7 @@ describe('numeric dialog read-back', () => {
 
   it.each([['focused', true], ['not the active window', false]])('focuses and blurs the box once when the page is %s', async (_, active) => {
     const { doc, window, gd } = setup(dialogHtml);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     const input = doc.querySelector(SEL.numberField);
     // A browser sends no focus or blur event while another window is active.
     if (!active) input.focus = input.blur = () => {};
@@ -599,7 +608,7 @@ describe('stale selection preflight', () => {
     ['feature', 'Extrude'], ['editFeature', 'Sketch 1'], ['massProperties', 'Part 1'],
   ])('stops %s when a previous row stays selected', async (action, arg) => {
     const { doc, window, gd } = setup();
-    window.setTimeout = (fn) => fn();
+    instant(window);
     const stale = gd.findFeature('Right');
     stale.classList.add('selected');
     const clicks = [];
@@ -613,7 +622,7 @@ describe('stale selection preflight', () => {
 
   it('does not measure a combined volume if a viewport selection survives Escape', async () => {
     const { doc, window, gd } = setup('<div class="primary-measurements">Edge selected</div>');
-    window.setTimeout = (fn) => fn();
+    instant(window);
     const click = vi.fn();
     doc.addEventListener('click', click);
     const result = await gd.massProperties('Part 1');
@@ -753,7 +762,7 @@ describe('ambiguous dialog controls', () => {
   it('fills an unlabelled option group outside a parameter row', async () => {
     const { doc, gd, window } = setup('<div class="feature-dialog"><div class="os-param-tabs">' +
       '<div class="option">New</div></div></div>');
-    window.setTimeout = (fn) => fn();
+    instant(window);
     const option = doc.querySelector(SEL.paramOption);
     option.onclick = () => option.classList.add(SEL.activeOptionClass);
     expect(await gd.fill('operation', 'New')).toBe('New');
@@ -764,7 +773,7 @@ describe('generic viewport selection checks', () => {
   function page() {
     const { doc, window, gd } = setup(mirrorDialog + '<canvas></canvas>');
     selectionFields(doc);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     const canvas = doc.querySelector('canvas');
     canvas.getBoundingClientRect = () => ({ left: 10, top: 20, width: 400, height: 200 });
     const list = gd.dialogParam('Entities to mirror').querySelector(SEL.selectionList);
@@ -865,7 +874,7 @@ describe('dialog numbers and placement (0.18.0)', () => {
 
   it('commits a dialog number by leaving the field, never with Enter', async () => {
     const { doc, window, gd } = setup(dialogHtml);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     const input = doc.querySelector(SEL.numberField);
     const keys = [];
     input.addEventListener('keydown', (e) => keys.push(e.key));
@@ -897,7 +906,7 @@ describe('value boxes (Loopy review)', () => {
     const page = '<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>' +
       '<div class="tool" data-bs-original-title="Dimension (d)"></div><canvas></canvas>';
     const { doc, window, gd } = setup(page);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     const undone = [];
     gd.findTool('Undo').addEventListener('click', () => undone.push(1));
     const typed = [];
@@ -920,7 +929,7 @@ describe('value boxes (Loopy review)', () => {
     const page = '<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>' +
       '<div class="tool" data-bs-original-title="Dimension (d)"></div><canvas></canvas>';
     const { doc, window, gd } = setup(page);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     const undone = [];
     gd.findTool('Undo').addEventListener('click', () => undone.push(1));
     let reads = 0;
@@ -952,7 +961,7 @@ describe('sketchFrame calibration', () => {
     const page = '<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>' +
       '<div class="tool" data-bs-original-title="Line (l)"></div><canvas></canvas>';
     const { doc, window, gd } = setup(page);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     const undo = gd.findTool('Undo');
     const undone = [];
     undo.addEventListener('click', () => undone.push(1));
@@ -970,7 +979,7 @@ describe('sketchFrame calibration', () => {
       '<div class="tool" data-bs-original-title="Line (l)"></div><canvas></canvas>' +
       '<div class="primary-measurements"></div>';
     const { doc, window, gd } = setup(page);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     const canvas = doc.querySelector('canvas');
     canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 500, right: 1000, bottom: 500 });
     const readout = doc.querySelector('.primary-measurements');
@@ -1059,7 +1068,7 @@ describe('sketch on faces and offset planes (0.20.0)', () => {
   it('cancels the calibration sketch when reading the view throws (Loopy review)', async () => {
     // No canvas: sketchFrame throws "No 3D viewport found" inside the throwaway sketch.
     const { doc, window, gd } = setup('<div class="tool" data-bs-original-title="Create new sketch"></div>');
-    window.setTimeout = (fn) => fn();
+    instant(window);
     for (const c of doc.querySelectorAll('canvas')) c.remove();
     doc.querySelector('[data-bs-original-title="Create new sketch"]').addEventListener('click', () => {
       const d = doc.createElement('div');
@@ -1092,7 +1101,7 @@ describe('sketch on faces and offset planes (0.20.0)', () => {
     const page = '<div class="feature-dialog"><span class="os-icon-button" id="arrow"><svg><use href="' +
       SEL.oppositeDirectionIcon + '"></use></svg></span></div>';
     const { doc, window, gd } = setup(page);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     const pressed = [];
     doc.getElementById('arrow').addEventListener('click', () => pressed.push(1));
     await gd.flipDirection();
@@ -1190,7 +1199,7 @@ describe('draft (0.29.0)', () => {
     const page = '<div class="feature-dialog"><osc-svg-icon class="os-param-icon-button" id="flip"><svg><use href="' +
       off + '"></use></svg></osc-svg-icon></div>';
     const { doc, window, gd } = setup(page);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     doc.getElementById('flip').addEventListener('click', () => doc.querySelector('#flip use').setAttribute('href', on));
     expect(await gd.flipDirection()).toEqual({ from: off, to: on });
   });
@@ -1202,7 +1211,7 @@ describe('draft (0.29.0)', () => {
     const at = (icon, presses = true) => {
       const { doc, window, gd } = setup('<div class="feature-dialog"><osc-svg-icon class="os-param-icon-button" id="flip">' +
         '<svg><use href="' + icon + '"></use></svg></osc-svg-icon></div>');
-      window.setTimeout = (fn) => fn();
+      instant(window);
       const use = doc.querySelector('#flip use');
       if (presses) doc.getElementById('flip').addEventListener('click', () => use.setAttribute('href', use.getAttribute('href') === start ? turned : start));
       return { gd, now: () => use.getAttribute('href') };
@@ -1761,7 +1770,7 @@ describe('showOnly, showAgain and assignMaterial (0.47.0)', () => {
   const crowd = (names) => {
     const { doc, window, gd } = setup('<div id="crowd"><div class="os-list-item ns-list-item-not-selectable os-parts-heading-item">' +
       '<div class="os-list-item-label"><span class="os-list-item-name">Parts</span></div></div>' + names.map(([n, h]) => row(n, h)).join('') + '</div>');
-    window.setTimeout = (fn) => fn();
+    instant(window);
     // Only this page's own rows count: the fixture's list is taken out.
     for (const el of doc.querySelectorAll(SEL.listItem)) if (!el.closest('#crowd')) el.remove();
     for (const el of doc.querySelectorAll('#crowd .ns-visibility-icon')) {
@@ -1955,6 +1964,29 @@ describe('zoomTo (0.45.0)', () => {
     expect((await open.zoomTo({ from: [0], to: [9, 9] })).reason).toMatch(/two opposite corners/);
   });
 
+  it('makes room for a slot as Onshape draws it first, 20 mm wide (0.86.0)', () => {
+    const { gd } = setup();
+    const at = (pxPerMm, origin = [0, 0]) => ({ origin, sx: pxPerMm, sy: -pxPerMm, pxPerMm, size: [1054, 526] });
+    // Read live 2026-12-26: a 6 x 2 slot at 46 px per mm, where 20 mm is 916 px.
+    expect(gd.slotRoom(at(45.8, [333, -14]), [-11, 0], [-5, 0])).toEqual({ from: [-21, -10], to: [5, 10] });
+    expect(gd.slotRoom(at(10), [-11, 0], [-5, 0])).toBe(null);
+    // Upright: 10 mm to each side, and past each end.
+    expect(gd.slotRoom(at(30), [4, 8], [4, 2])).toEqual({ from: [-6, -8], to: [14, 18] });
+  });
+
+  it('puts a dimension\'s label nearer when 8 mm is off the canvas (0.86.0)', () => {
+    const { gd } = setup();
+    const at = (pxPerMm) => ({ origin: [333, -14], sx: pxPerMm, sy: -pxPerMm, pxPerMm, size: [1054, 526] });
+    const slot = { kind: 'horizontal', from: [-11, 0], to: [-5, 0], value: 6 };
+    const near = gd.dimensionTries(at(45.8), slot).map((t) => t.place[1] * 45.8);
+    expect(near.map(Math.round)).toEqual([-35, 35]);
+    // On the canvas, 8 mm stays the first choice, and a place asked for goes before it.
+    expect(gd.dimensionTries(at(10), slot).map((t) => t.place[1])).toEqual([-8, 8, -3.5, 3.5]);
+    expect(gd.dimensionTries(at(10), { ...slot, place: [-8, 5] })[0].place).toEqual([-8, 5]);
+    // Far out, 35 px is the more.
+    expect(gd.dimensionTries(at(2), { ...slot, from: [-110, 0], to: [-50, 0] }).map((t) => t.place[1])).toEqual([-17.5, 17.5]);
+  });
+
   it('frames the area and the Origin, with room for labels, and stays on the canvas', () => {
     const { gd } = setup();
     // Read live: the crowded Top view, 2.38 px per mm, the Origin 30 px right of and 38 px below the centre.
@@ -1987,27 +2019,32 @@ describe('zoomTo aims by the last whole view (0.72.0)', () => {
   /** Onshape as far as zoomTo needs it, looking at Top: a line that can be drawn, read and undone, and zoom to window. */
   function topView() {
     const { window, doc, gd } = setup('<div class="tool" data-bs-original-title="Line (l)"></div><canvas></canvas><div class="primary-measurements"></div>');
-    window.setTimeout = (fn) => fn();
+    instant(window);
     const canvas = doc.querySelector('canvas');
     canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 500, right: 1000, bottom: 500 });
     const readout = doc.querySelector('.primary-measurements');
-    const live = { whole: 3, view: null, lines: 0, sketches: 0 };
+    const live = { whole: 3, view: null, lines: 0, sketches: 0, plane: 'Top' };
     let ends = [];
     let drawing = false;
     let corner = null;
     let zooming = false;
-    const mm = (e) => [live.view.at[0] + (e.clientX - 500) / live.view.k, live.view.at[1] - (e.clientY - 250) / live.view.k];
+    // turn: how the view lies, [1, 1] upright, [-1, -1] upside down.
+    const mm = (e) => {
+      const [tx, ty] = live.view.turn || [1, 1];
+      return [live.view.at[0] + (tx * (e.clientX - 500)) / live.view.k, live.view.at[1] - (ty * (e.clientY - 250)) / live.view.k];
+    };
     gd.findTool('Line').addEventListener('click', () => { drawing = true; live.lines += 1; });
     gd.findTool('Undo').addEventListener('click', () => { ends = []; });
     gd.findTool(SEL.tools.newSketch).addEventListener('click', () => {
       live.sketches += 1;
       const d = doc.createElement('div');
       d.className = 'feature-dialog';
-      d.textContent = 'Sketch ' + (40 + live.sketches) + ' Sketch plane Top plane';
+      d.textContent = 'Sketch ' + (40 + live.sketches) + ' Sketch plane ' + live.plane + ' plane';
       doc.body.appendChild(d);
     });
     doc.addEventListener('keydown', (e) => {
       if (e.key === '%') live.view = { k: live.whole, at: [0, 0] };
+      if (e.key === 'n') live.view = { k: live.whole, at: [0, 0], turn: live.turn };
       if (e.key === 'w') zooming = true;
       if (e.key === 'z') {
         live.view = { k: live.view.k / 1.75, at: live.view.at };
@@ -2043,13 +2080,46 @@ describe('zoomTo aims by the last whole view (0.72.0)', () => {
     return { live, zoom, gd, doc };
   }
 
+  it('puts a plane that comes up turned upright, and knows its view from then on (0.86.0)', async () => {
+    for (const turn of [[-1, -1], [-1, 1], [1.6, 1]]) {
+      const { live, gd, doc } = topView();
+      const label = Array.from(doc.querySelectorAll('.os-list-item-name')).find((e) => e.textContent.trim() === 'Top');
+      label.textContent = 'Roof';
+      Object.assign(live, { plane: 'Roof', turn });
+      const pressed = [];
+      doc.addEventListener('keydown', (e) => { if ('n%'.includes(e.key)) pressed.push(e.key); });
+      expect((await gd.newSketch('Roof')).ok).toBe(true);
+      expect(await gd.sketchFrame()).toMatchObject({ ok: true, axes: [0, 1], pxPerMm: expect.closeTo(3, 1), sx: expect.closeTo(3, 1), sy: expect.closeTo(-3, 1) });
+      expect(pressed).toEqual(['n', '%']);
+      expect(live.lines).toBe(2);
+      doc.querySelector('.feature-dialog').remove();
+      expect((await gd.newSketch('Roof')).ok).toBe(true);
+      expect(await gd.sketchFrame()).toMatchObject({ ok: true, sx: expect.closeTo(3, 1), sy: expect.closeTo(-3, 1) });
+      expect(pressed).toEqual(['n', '%', '%']);
+      expect(live.lines).toBe(3);
+    }
+  }, 20000);
+
+  it('leaves a plane that comes up upright, and a view that was asked for (0.86.0)', async () => {
+    const { live, gd, doc } = topView();
+    Array.from(doc.querySelectorAll('.os-list-item-name')).find((e) => e.textContent.trim() === 'Top').textContent = 'Roof';
+    live.plane = 'Roof';
+    expect((await gd.newSketch('Roof')).ok).toBe(true);
+    expect(await gd.sketchFrame()).toMatchObject({ ok: true, sx: expect.closeTo(3, 1), sy: expect.closeTo(-3, 1) });
+    expect(live.lines).toBe(1);
+    // Looked at from below on purpose.
+    live.view = { k: 3, at: [0, 0], turn: [1, -1] };
+    expect(await gd.sketchFrame()).toMatchObject({ ok: true, sx: expect.closeTo(3, 1), sy: expect.closeTo(3, 1) });
+    expect(live.lines).toBe(2);
+  }, 20000);
+
   it('draws with the view the zoom measured, until somebody moves it (0.74.0)', async () => {
     const { live, zoom, gd } = topView();
     await zoom(() => {}, false);
     live.lines = 0;
     // Refused for its size on screen, which takes the view and draws nothing.
     const small = { diameter: 0.2, center: [0, 0] };
-    expect((await gd.circle(small)).reason).toMatch(/Too small on screen/);
+    expect((await gd.circle(small)).reason).toMatch(/Too small on screen to pick: \d+\.\d px across, 18 are needed/);
     expect((await gd.shapes([{ circle: small }])).reason).toMatch(/Too small on screen/);
     expect(live.lines).toBe(0);
     // Its own events are not a person's.
@@ -2316,7 +2386,7 @@ describe('small rounded corners (0.53.0)', () => {
     const page = setup('<div class="tool" data-bs-original-title="Line (l)"></div>' +
       '<div class="tool" data-bs-original-title="Sketch fillet (shift+f)"></div><canvas></canvas><div class="primary-measurements"></div>');
     const { window, doc, gd } = page;
-    window.setTimeout = (fn) => fn();
+    instant(window);
     const canvas = doc.querySelector('canvas');
     canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 400, right: 1000, bottom: 400 });
     const out = doc.querySelector('.primary-measurements');
@@ -3221,6 +3291,16 @@ describe('circles lined up with earlier ones (0.60.0)', () => {
     const ring = (p) => Math.abs(Math.hypot(...p) - 100);
     expect(places(ring)[0]).toEqual([88, -88]);
     expect(gd.diameterSpots(0, 0, 60, ring)[0].at.map(Math.round)).toEqual([42, -42]);
+    // A small circle is pressed outside its edge, clear of the 8 px square in which a press takes the centre (0.86.0).
+    const clearOfCentre = ([x, y]) => Math.max(Math.abs(x), Math.abs(y));
+    expect(clearOfCentre(gd.diameterSpots(0, 0, 9, () => Infinity)[0].at)).toBeCloseTo(9, 6);
+    const holes = { cornerCircles: { width: 44, height: 24, diameter: 2.25, center: [0, 0] } };
+    const rims = (px) => gd.shapeGeometry(holes, px).circles.map((c) => [0, 1].map((n) => c.rim[n] - c.center[n]));
+    for (const rim of rims(8.1)) {
+      expect(clearOfCentre(rim) * 8.1).toBeGreaterThan(8.9);
+      expect(Math.hypot(...rim) * 8.1).toBeLessThan(1.125 * 8.1 + 4);
+    }
+    for (const rim of rims().concat(rims(20))) expect(Math.hypot(...rim)).toBeCloseTo(1.125, 6);
     // A line above only: below, as close as ever.
     expect(places((p) => (p[1] < 0 ? 3 : 50))[0]).toEqual([-71, 71]);
   });
@@ -3293,7 +3373,7 @@ describe('faster in a crowded Part Studio (0.58.0)', () => {
   /** 60 parts in a list that keeps only some rows in the page: `above` and `below` the five that show. */
   function longList(above, below) {
     const { window, doc, gd } = setup();
-    window.setTimeout = (fn) => fn();
+    instant(window);
     const heading = doc.querySelector('.os-parts-heading-item');
     while (heading.nextElementSibling) heading.nextElementSibling.remove();
     const box = doc.createElement('div');
@@ -3326,7 +3406,7 @@ describe('faster in a crowded Part Studio (0.58.0)', () => {
     };
     box.addEventListener('scroll', draw);
     draw();
-    return { gd, hidden, presses, steps: () => visits };
+    return { gd, doc, hidden, presses, steps: () => visits };
   }
 
   it.each([[5, 6], [0, 6], [0, 1]])('reaches every row of a long list (%i rows kept above, %i below)', async (above, below) => {
@@ -3340,6 +3420,29 @@ describe('faster in a crowded Part Studio (0.58.0)', () => {
     const again = await gd.showAgain();
     expect(again.shown).toHaveLength(58);
     // The part the user hid stays hidden.
+    expect(Array.from(hidden)).toEqual(['Part 7']);
+  });
+
+  it('hides the other parts with one press of the heading\'s eye (0.86.0)', async () => {
+    const { gd, hidden, presses, doc } = longList(5, 6);
+    const heading = doc.querySelector('.os-parts-heading-item');
+    heading.insertAdjacentHTML('beforeend', '<span class="ns-visibility-icon" data-bs-original-title="' + SEL.menu.hideAllParts + '"></span>');
+    const eye = doc.querySelector(SEL.partsHeadingEye);
+    let turns = 0;
+    eye.addEventListener('click', () => {
+      turns += 1;
+      for (let i = 1; i <= 60; i++) hidden.add('Part ' + i);
+      eye.setAttribute('data-bs-original-title', SEL.menu.showAllParts);
+      for (const row of doc.querySelectorAll('.os-list-item')) if (row !== heading && row.querySelector('.ns-visibility-icon')) row.classList.add(SEL.hiddenRowClass);
+    });
+    const only = await gd.showOnly('Part 30');
+    expect(only).toMatchObject({ ok: true, showing: ['Part 30'] });
+    expect(only.hidden).toHaveLength(58);
+    expect(hidden.size).toBe(59);
+    expect(turns).toBe(1);
+    expect(presses).toEqual(['Part 30']);
+    // Only what showed before comes back: not the part the user hid.
+    expect((await gd.showAgain()).shown).toHaveLength(58);
     expect(Array.from(hidden)).toEqual(['Part 7']);
   });
 
@@ -3468,11 +3571,11 @@ describe('rows found faster, and nothing left selected out of the page (0.62.0)'
    * A feature list and a parts list of 60 rows each, every one in its own box that keeps `spare` rows in the page above
    * and below the five that show. Selected rows are remembered when they leave the page, as Onshape does.
    */
-  function twoLists({ spare = 6, space = true, native = false, names = {} } = {}) {
+  function twoLists({ spare = 6, space = true, native = false, names = {}, parts = {} } = {}) {
     const H = 26;
     const page = '<button data-bs-original-title="Display mass and section properties"></button>';
     const { window, doc, gd } = setup(page);
-    window.setTimeout = (fn) => fn();
+    instant(window);
     let clock = 0;
     vi.spyOn(Date, 'now').mockImplementation(() => (clock += 50));
     const rows = doc.querySelectorAll(SEL.listItem);
@@ -3493,7 +3596,7 @@ describe('rows found faster, and nothing left selected out of the page (0.62.0)'
         const first = Math.floor(box.scrollTop / H);
         box.replaceChildren();
         for (let i = Math.max(0, first - spare); i < Math.min(60, first + 5 + spare); i++) {
-          const name = (kind === 'Sketch' && names[i + 1]) || kind + ' ' + (i + 1);
+          const name = (kind === 'Sketch' ? names : parts)[i + 1] || kind + ' ' + (i + 1);
           const row = doc.createElement('div');
           row.className = 'os-list-item' + (kind === 'Sketch' ? ' ' + SEL.userFeatureClass : '') + (selected.has(name) ? ' selected' : '');
           row.innerHTML = '<div class="os-list-item-label"><span class="os-list-item-name">' + name + '</span></div>';
@@ -3533,7 +3636,7 @@ describe('rows found faster, and nothing left selected out of the page (0.62.0)'
         lists.forEach((l) => l.draw());
       });
     }
-    const volume = (name) => 100 + Number(name.split(' ')[1]);
+    const volume = (name) => 100 + Number(name.split(' ')[1] || Object.keys(parts).find((n) => parts[n] === name));
     doc.querySelector('button').addEventListener('click', () => {
       const names = Array.from(selected);
       doc.body.insertAdjacentHTML('beforeend', '<div class="mass-property-dialog"><div class="ns-dialog-button-cancel"></div>' +
@@ -3550,6 +3653,24 @@ describe('rows found faster, and nothing left selected out of the page (0.62.0)'
     const { gd, scrolls } = twoLists();
     expect(nameOf(await gd.revealRow('Part 60'))).toBe('Part 60');
     expect(scrolls.Sketch).toEqual([]);
+  });
+
+  it('looks for a renamed part in the parts list too, when told that it is a part (0.86.0)', async () => {
+    const { gd, scrolls, selected } = twoLists({ names: {}, parts: { 60: 'Bracket' } });
+    expect(await gd.massProperties('Bracket')).toMatchObject({ ok: true, volume: '160 mm³' });
+    expect(scrolls.Sketch).toEqual([]);
+    expect(Array.from(selected)).toEqual(['Bracket']);
+    // Not told, it could be a feature: that list is gone through first.
+    await gd.revealRow('Part 1');
+    expect(nameOf(await gd.revealRow('Bracket'))).toBe('Bracket');
+    expect(scrolls.Sketch.length).toBeGreaterThan(1);
+  });
+
+  it('refuses a name that is taken, by a part or a feature (0.86.0)', async () => {
+    const { gd, selected } = twoLists();
+    expect((await gd.renameFeature('Sketch 2', 'Part 1')).reason).toMatch(/already a "Part 1" in the list/);
+    expect((await gd.renameFeature('Part 2', 'Sketch 1')).reason).toMatch(/already a "Sketch 1"/);
+    expect(selected.size).toBe(0);
   });
 
   it('looks for a feature from the end of the list', async () => {
@@ -3613,7 +3734,7 @@ describe('parts hidden while sketching (0.35.0)', () => {
     '</span></div></div><span class="ns-visibility-icon"></span></div>';
   function studio({ hidden = [], sketch = true, names = ['Part 2', 'Part 3'] } = {}) {
     const { window, doc, gd } = setup(sketch ? '<div class="feature-dialog">Sketch 9 Sketch plane Right plane</div>' : '');
-    window.setTimeout = (fn) => fn();
+    instant(window);
     // The fixture's own parts list, given two more parts.
     const heading = doc.querySelector('.os-parts-heading-item');
     heading.insertAdjacentHTML('afterend', names.map((n, i) => row(n, hidden.includes(n) || hidden.includes(i))).join(''));

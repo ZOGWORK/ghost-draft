@@ -361,8 +361,10 @@ function createActions(doc, win, SEL, reader) {
    * the visible part exist. Steps through the list until the row appears: a part's in the parts list first, and a
    * feature's from the end, where the ones being worked with are (Onshape's own planes from the top). A test function
    * with last: true (see variableRow) finds the last row it fits, so a row that happens to be in the page is not enough.
+   * part: true says that it is a part's (or a surface's) row, whose own name does not tell: one named "Bracket" was
+   * looked for through all 280 features first, 12 s each time (read live 2026-12-26).
    */
-  async function revealRow(name) {
+  async function revealRow(name, { part = false } = {}) {
     const last = !!(name && name.last);
     try {
       if (last && listScroller()) throw new Error('No row ' + name.label + ' in the feature list');
@@ -373,7 +375,7 @@ function createActions(doc, win, SEL, reader) {
       const features = listScroller();
       const boxes = [features, partsScroller()].filter(Boolean);
       if (!boxes.length) throw missing;
-      if (SEL.bodyNamePattern.test(name)) boxes.reverse();
+      if (part || SEL.bodyNamePattern.test(name)) boxes.reverse();
       const fromEnd = last || typeof name === 'string' && name !== SEL.origin && !SEL.planes.includes(name);
       // A second, slower pass: a busy page can render the rows at a scroll position later than 300 ms
       // (seen live twice: "Top" and a just-renamed plane were missed by one pass).
@@ -747,6 +749,8 @@ function createActions(doc, win, SEL, reader) {
 
   // Planes made by offsetPlane in this page, by name, with the default plane each is parallel to.
   const planeViews = new Map();
+  // The plane of a sketch opened with "n", whose view sketchFrame still has to check; null for a named view.
+  let unsureOf = null;
 
   /**
    * Start a sketch on a plane picked by name from the feature list (Top, Front, Right or any plane).
@@ -770,6 +774,7 @@ function createActions(doc, win, SEL, reader) {
     const look = view || planeViews.get(plane) || plane;
     if (!onPlane) await cancelSketch(count);
     else viewFor(look);
+    unsureOf = onPlane && !lookFrom(look) ? plane : null;
     await sleep(900);
     openedOn = onPlane && SEL.namedViews[look] ? { sketch: openSketchName(), view: look } : null;
     return { ok: onPlane, dialog: txt };
@@ -836,6 +841,7 @@ function createActions(doc, win, SEL, reader) {
    */
   function viewFor(plane) {
     forgetView();
+    unsureOf = null;
     const v = lookFrom(plane);
     if (!v) {
       key('n');
@@ -1230,6 +1236,24 @@ function createActions(doc, win, SEL, reader) {
    */
   async function sketchFrame() {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    const plane = unsureOf;
+    const seen = await frameAsSeen();
+    if (plane === null || unsureOf !== plane || !Number.isInteger(seen.across)) return seen;
+    // "n" keeps whatever turn the camera had: seen live 2026-12-26, one plane came up straight, upside down, from below
+    // or not turned at all, after the views Top, Bottom, Top again and isometric. The points read tell which default
+    // plane it is parallel to, so that one's named view is used, now and for the next sketch on the plane.
+    const view = ['Right', 'Front', 'Top'][seen.across];
+    unsureOf = null;
+    planeViews.set(plane, view);
+    if (seen.ok && seen.sx > 0 && seen.sy < 0) return seen;
+    viewFor(view);
+    await sleep(900);
+    openedOn = { sketch: openSketchName(), view };
+    return frameAsSeen();
+  }
+
+  /** The view as it is. `across` is the world axis (0, 1, 2 for X, Y, Z) the sketch plane lies across, where it could be read. */
+  async function frameAsSeen() {
     const vp = viewport();
     const r = vp.el.getBoundingClientRect();
     // An end that lands on drawn or shown geometry snaps to it (seen live: a hole's centre under the
@@ -1238,7 +1262,7 @@ function createActions(doc, win, SEL, reader) {
     let last = null;
     for (const [p, q] of FRAME_SPOTS) {
       last = await frameFrom(vp, r, [p[0] * r.width, p[1] * r.height], [q[0] * r.width, q[1] * r.height]);
-      if (last.ok || !last.retry) break;
+      if (last.ok || !last.retry || (unsureOf !== null && Number.isInteger(last.across))) break;
     }
     if (last.retry) delete last.retry;
     return last;
@@ -1288,11 +1312,11 @@ function createActions(doc, win, SEL, reader) {
     const sx = (q[0] - p[0]) / (b[hu] - a[hu]);
     const sy = (q[1] - p[1]) / (b[hv] - a[hv]);
     if (!(Math.abs(Math.abs(sx) - Math.abs(sy)) <= 0.02 * Math.abs(sx))) {
-      return { ok: false, retry: true, reason: 'The view is not straight onto the sketch plane' };
+      return { ok: false, retry: true, reason: 'The view is not straight onto the sketch plane', across: 3 - hu - hv };
     }
     const ox = p[0] - a[hu] * sx;
     const oy = p[1] - a[hv] * sy;
-    return { ok: true, origin: [ox, oy], sx, sy, pxPerMm: Math.abs(sx), axes: [hu, hv], fixed: a[3 - hu - hv],
+    return { ok: true, origin: [ox, oy], sx, sy, pxPerMm: Math.abs(sx), axes: [hu, hv], fixed: a[3 - hu - hv], across: 3 - hu - hv,
       size: [r.width, r.height] };
   }
 
@@ -1691,6 +1715,16 @@ function createActions(doc, win, SEL, reader) {
     };
   }
 
+  // A press within about 8 px of a circle's centre, across and up, takes the centre: a square, so 11 px out on a diagonal still
+  // does. One up to 4 px outside the circle takes the circle (read live 2026-12-26 with radii of 5 to 12 px). So a small
+  // circle is pressed a little outside, as far as its angle (radians) needs, and one under 9 px in radius is refused. (The
+  // least was 12 px until 0.86.0: a screw hole on a wide part could not be drawn.)
+  const LEAST_RADIUS = 9;
+  /** The refusal for something `px` across on screen where `least` px are needed. */
+  const tooSmall = (px, least) => ({ ok: false, reason: 'Too small on screen to pick: ' + px.toFixed(1) + ' px across, ' + least +
+    ' are needed: zoom in (zoomTo)' });
+  const gripPx = (radiusPx, angle) => Math.max(radiusPx, 9 / Math.max(Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))));
+
   /**
    * Where to press a circle for its diameter and where its label goes, at 45 degrees: 40 px further out, as one close to a
    * small circle lands back on it and the value box never opens. clear(p): px from p to what else is drawn. A label on
@@ -1701,7 +1735,7 @@ function createActions(doc, win, SEL, reader) {
     const tries = [40, 65, 90, 120].flatMap((off) => [[1, -1], [-1, -1], [-1, 1], [1, 1]].map(([sx, sy]) => {
       const at = (r) => [x + sx * r * Math.SQRT1_2, y + sy * r * Math.SQRT1_2];
       const place = at(radiusPx + off);
-      return { at: at(radiusPx), place, gap: Math.min(14, clear(place)) };
+      return { at: at(gripPx(radiusPx, Math.PI / 4)), place, gap: Math.min(14, clear(place)) };
     }));
     return tries.sort((a, b) => b.gap - a.gap).slice(0, 4);
   }
@@ -1793,7 +1827,7 @@ function createActions(doc, win, SEL, reader) {
     const b = toPx(frame, hi);
     const at = [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
     const size = [Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])];
-    if (Math.min(...size) < 24) return { ok: false, reason: 'Too small on screen to pick: zoom in (zoomTo)', frame };
+    if (Math.min(...size) < 24) return { ...tooSmall(Math.min(...size), 24), frame };
     if (!onCanvas(frame, [a, b, frame.origin])) return { ok: false, reason: 'Shape or Origin off screen: zoom out (zoomTo)', frame };
     const drawn = await drawRectangle({ width, height, at, size, typed });
     if (!drawn.ok) return Object.assign(drawn, { frame });
@@ -2027,7 +2061,7 @@ function createActions(doc, win, SEL, reader) {
     const c = toPx(frame, center);
     const radiusPx = (diameter / 2) * frame.pxPerMm;
     const clear = clearOf(frame, near);
-    if (radiusPx < 12) return { ok: false, reason: 'Too small on screen to pick: zoom in (zoomTo)', frame };
+    if (radiusPx < LEAST_RADIUS) return { ...tooSmall(2 * radiusPx, 2 * LEAST_RADIUS), frame };
     if (!onCanvas(frame, [[c[0] - radiusPx, c[1] - radiusPx], [c[0] + radiusPx, c[1] + radiusPx], frame.origin])) {
       return { ok: false, reason: 'Shape or Origin off screen: zoom out (zoomTo)', frame };
     }
@@ -2369,11 +2403,22 @@ function createActions(doc, win, SEL, reader) {
     const away = names.filter((n) => seen.get(n));
     if (away.length) return { ok: false, reason: away.join(', ') + ' is hidden, and not by showOnly: ask the user before showing it' };
     const others = Array.from(seen).filter(([n, hidden]) => !hidden && !names.includes(n)).map(([n]) => n);
+    // Noted before any press, the named ones too while the heading's eye hides them: showAgain() then puts right what is
+    // cut short. That eye takes one press for all; one by one took 20 to 30 s for 54 parts (read live 2026-12-26).
     hiddenByShowOnly().push(...others);
-    const { left } = await setPartsShown(others, false);
+    let left = [];
+    const atOnce = others.length > names.length + 2;
+    if (atOnce) {
+      hiddenByShowOnly().push(...names);
+      await setAllParts(false);
+      left = (await setPartsShown(names, true)).left;
+      if (!left.length) win[HIDDEN_KEY] = others.slice();
+    }
+    // The rest, and all of them when that press did not take: only parts that still show are pressed.
+    if (!left.length) left = (await setPartsShown(others, false)).left;
     if (left.length) {
       const back = await showAgain();
-      return { ok: false, reason: 'Could not hide ' + left.join(', ') + (back.ok ? '; the others are shown again' : '; ' + back.reason) };
+      return { ok: false, reason: 'Could not hide or show ' + left.join(', ') + (back.ok ? '; the others are shown again' : '; ' + back.reason) };
     }
     return { ok: true, showing: names, hidden: others };
   }
@@ -3407,19 +3452,21 @@ function createActions(doc, win, SEL, reader) {
    * the points that pin it down for a read-back, all in the plane's mm. A circle's rim is where its copy is read: off
    * the level and the upright line through its centre, since a pattern's own line runs from the original's centre to the
    * first copy's and took the press at the lowest point (seen live 2026-12-26). Pure geometry, for mirrors and patterns.
+   * pxPerMm, when given, is for the presses: see gripPx.
    */
-  function shapeGeometry(item) {
+  function shapeGeometry(item, pxPerMm = Infinity) {
     const [kind] = Object.keys(item);
     const o = item[kind];
+    const pressed = (p, deg) => polar(p, Math.max(o.diameter / 2, gripPx(0, (deg * Math.PI) / 180) / pxPerMm), deg);
     if (kind === 'circle') {
       const [cu, cv] = o.center;
-      return { picks: [[cu, cv - o.diameter / 2]], points: [o.center], circles: [{ center: o.center, diameter: o.diameter, rim: polar(o.center, o.diameter / 2, -65) }], segments: [] };
+      return { picks: [[cu, cv - o.diameter / 2]], points: [o.center], circles: [{ center: o.center, diameter: o.diameter, rim: pressed(o.center, -65) }], segments: [] };
     }
     if (kind === 'cornerCircles' || kind === 'boltCircle') {
       const points = kind === 'boltCircle' ? boltHoles(o) : cornersOf(o);
       // On the side away from the middle, a little off the straight line out: the construction lines and circle these are
       // drawn on cross the rest of the rim, and took the press at the lowest point (seen live 2026-12-26).
-      const outer = (p) => polar(p, o.diameter / 2, (Math.atan2(p[1] - o.center[1], p[0] - o.center[0]) * 180) / Math.PI + 25);
+      const outer = (p) => pressed(p, (Math.atan2(p[1] - o.center[1], p[0] - o.center[0]) * 180) / Math.PI + 25);
       return { picks: points.map(outer), points, circles: points.map((center) => ({ center, diameter: o.diameter, rim: outer(center) })), segments: [] };
     }
     const plan = planProfile(kind === 'slot' ? slotOutline(slotEnds(o)) : kind === 'polygon' ? { points: polygonCorners(o) } : kind === 'profile' ? o : o.cornerRadius !== undefined ? roundedRectangle(o)
@@ -3923,7 +3970,7 @@ function createActions(doc, win, SEL, reader) {
    * read back is undone (one undo step) and tried once more with the sides pressed elsewhere.
    */
   async function patternShapes(frame, items, { count, spacing, along, typed = {} }, avoid) {
-    const geo = items.map(shapeGeometry);
+    const geo = items.map((item) => shapeGeometry(item, frame.pxPerMm));
     const anchor = patternAnchor(geo);
     if (!anchor) return { ok: false, reason: 'A pattern needs a circle or a straight side among its shapes' };
     const vp = viewport();
@@ -4102,11 +4149,11 @@ function createActions(doc, win, SEL, reader) {
    * circle touches each one's middle and takes the press (seen live the same day), so its copy is drawn as a polygon.
    */
   async function mirrorShapes(frame, items, about) {
-    const extent = items.map(shapeGeometry).flatMap((g) => g.points.concat(g.picks, g.circles.flatMap((c) => [-1, 1].map((d) => c.center.map((n) => n + (d * c.diameter) / 2)))));
+    const extent = items.map((item) => shapeGeometry(item)).flatMap((g) => g.points.concat(g.picks, g.circles.flatMap((c) => [-1, 1].map((d) => c.center.map((n) => n + (d * c.diameter) / 2)))));
     if (!onCanvas(frame, extent.map((p) => toPx(frame, reflect(about, p))))) return { ok: false, reason: 'Mirror copies off screen: zoom out (zoomTo)' };
     const plane = zeroPlane(frame, about === 'u' ? 0 : 1);
     const toolItems = items.filter((item) => !item.polygon);
-    const result = toolItems.length ? await mirrorByTool(frame, toolItems.map(shapeGeometry), about, plane) : { ok: true, plane, read: [] };
+    const result = toolItems.length ? await mirrorByTool(frame, toolItems.map((item) => shapeGeometry(item, frame.pxPerMm)), about, plane) : { ok: true, plane, read: [] };
     for (const { polygon: o } of result.ok ? items.filter((item) => item.polygon) : []) {
       const r = await polygonSketch({
         center: reflect(about, o.center), sides: o.sides, diameter: o.diameter, typed: { diameter: o.typed && o.typed.diameter },
@@ -4246,7 +4293,7 @@ function createActions(doc, win, SEL, reader) {
    */
   async function placedCornerCircles({ width, height, center, diameter, related, around, typed = {} }, frame) {
     const r = (diameter / 2) * frame.pxPerMm;
-    if (r < 12) return { ok: false, reason: 'Too small on screen to pick: zoom in (zoomTo)' };
+    if (r < LEAST_RADIUS) return tooSmall(2 * r, 2 * LEAST_RADIUS);
     // The upper right one on screen first: circleDiameter puts its label up and to the right, off the rectangle.
     const corners = cornersOf({ width, height, center }).sort((a, b) => upperRight(toPx(frame, b)) - upperRight(toPx(frame, a)));
     const px = corners.map((p) => toPx(frame, p));
@@ -4260,7 +4307,7 @@ function createActions(doc, win, SEL, reader) {
     const construction = !!picked && io.on() === true;
     const released = !picked || (await io.release(picked));
     if (!construction || !released) return Object.assign({}, box, { ok: false, reason: 'The rectangle under the circles does not read as construction' });
-    return equalCircles(frame, { centers: corners, px, rims: cornerRims(px, r), diameter, text: typed.diameter }, box);
+    return equalCircles(frame, { centers: corners, px, rims: cornerRims(px, gripPx(r, Math.PI / 4)), diameter, text: typed.diameter }, box);
   }
 
   /**
@@ -4311,7 +4358,8 @@ function createActions(doc, win, SEL, reader) {
       const out = Math.atan2(y - c[1], x - c[0]);
       const fromLabel = (a) => Math.abs(Math.atan2(Math.sin(a + Math.PI / 4), Math.cos(a + Math.PI / 4)));
       const a = [out - Math.PI / 4, out + Math.PI / 4].sort((p, q) => fromLabel(q) - fromLabel(p))[0];
-      return [x + r * Math.cos(a), y + r * Math.sin(a)];
+      const k = gripPx(r, a);
+      return [x + k * Math.cos(a), y + k * Math.sin(a)];
     });
   }
 
@@ -4354,7 +4402,7 @@ function createActions(doc, win, SEL, reader) {
     const { count, pitchDiameter, diameter, center, related = [], typed = {} } = options;
     const vp = viewport();
     const r = (diameter / 2) * frame.pxPerMm;
-    if (r < 12) return { ok: false, reason: 'Too small on screen to pick: zoom in (zoomTo)' };
+    if (r < LEAST_RADIUS) return tooSmall(2 * r, 2 * LEAST_RADIUS);
     const R = pitchDiameter / 2;
     const c = toPx(frame, center);
     const reach = R * frame.pxPerMm + r;
@@ -4837,6 +4885,10 @@ function createActions(doc, win, SEL, reader) {
     return Array.from(param.querySelectorAll(SEL.selectionEntry)).map((e) => reader.text(e).replace(/\s*×$/, ''));
   }
 
+  // Fields that take parts or surfaces, never features: their rows are looked for in the parts list first.
+  const BODY_FIELDS = ['mergeScope', 'upToPart', 'entitiesToMirror', 'partsToSplit', 'booleanTools', 'booleanTargets', 'partsToHollow',
+    'ribParts', 'thickenFaces'].map((k) => SEL.labels[k]);
+
   /**
    * Put feature-list or part-list rows into a dialog's selection field, and only those rows.
    * - The field is pressed until Onshape marks it as the one receiving picks.
@@ -4846,6 +4898,7 @@ function createActions(doc, win, SEL, reader) {
    */
   async function pickInto(label, rows) {
     const want = [].concat(rows);
+    const part = BODY_FIELDS.includes(label);
     if (want.some((r) => typeof r !== 'string' || !r.trim()) || new Set(want).size !== want.length) {
       throw new Error('Expected distinct nonempty row names');
     }
@@ -4867,7 +4920,7 @@ function createActions(doc, win, SEL, reader) {
       const has = () => entries(param).some((e) => sameEntry(e, r));
       if (has()) continue;
       if (!focused()) throw new Error('Selection field did not receive focus');
-      const target = await revealRow(r);
+      const target = await revealRow(r, { part });
       if (!focused() || !param.isConnected) throw new Error('Selection field lost focus');
       press(target);
       if (!(await waitFor(has, 3000))) throw new Error('Picking "' + r + '" into ' + [].concat(label).join(' / ') + ' did not land');
@@ -6141,6 +6194,9 @@ function createActions(doc, win, SEL, reader) {
 
   /** Rename a feature through its row's context menu. */
   async function renameFeature(from, to) {
+    if (from !== to && Array.from(doc.querySelectorAll(SEL.listItemName)).some((e) => reader.text(e) === to)) {
+      return { ok: false, reason: 'There is already a "' + to + '" in the list: rows are found by name, so give another one' };
+    }
     const label = await revealRow(from);
     const row = label.closest(SEL.listItem);
     press(label, { button: 2 });
@@ -6164,7 +6220,13 @@ function createActions(doc, win, SEL, reader) {
       return tree.features.map((f) => f.name).concat(tree.parts);
     };
     const done = await waitFor(() => names().includes(to));
-    return { ok: !!done && !names().includes(from), snapshot: reader.snapshot() };
+    const ok = !!done && !names().includes(from);
+    // A renamed plane still looks the way it did.
+    if (ok && planeViews.has(from)) {
+      planeViews.set(to, planeViews.get(from));
+      planeViews.delete(from);
+    }
+    return { ok, snapshot: reader.snapshot() };
   }
 
   // ---------- any feature ----------
@@ -7209,6 +7271,21 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
+   * The area { from, to } (mm) to zoom to so that a slot between these ends shows at the 20 mm that Onshape draws it wide,
+   * with 50 px round it, or null when the view shows that already. Exported for tests.
+   */
+  function slotRoom(frame, from, to) {
+    const r = SEL.slotWidth / 2;
+    const [du, dv] = unit([to[0] - from[0], to[1] - from[1]]);
+    const mid = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+    const rim = [[mid[0] - r * dv, mid[1] + r * du], [mid[0] + r * dv, mid[1] - r * du],
+      [from[0] - r * du, from[1] - r * dv], [to[0] + r * du, to[1] + r * dv]];
+    if (rim.every((p) => toPx(frame, p).every((x, i) => Math.abs(x) < frame.size[i] / 2 - 50))) return null;
+    const corner = (pick) => [0, 1].map((i) => pick(...rim.map((p) => p[i])));
+    return { from: corner(Math.min), to: corner(Math.max) };
+  }
+
+  /**
    * A straight slot from `from` to `to` ([u, v] mm, the centres of its round ends) of `width` mm, fully
    * defined. The centre line is drawn and Onshape's Slot tool placed round it; Onshape draws it at its own
    * width (worked out from the line's length and the slot's area) with its own width dimension. The line
@@ -7240,6 +7317,8 @@ function createActions(doc, win, SEL, reader) {
     }
     let frame = await openSketchView();
     if (!frame.ok) return frame;
+    // The view the caller had, to go back to when this leaves it.
+    let asked = null;
     const dir = [(to[0] - from[0]) / len, (to[1] - from[1]) / len];
     const n = [-dir[1], dir[0]];
     const r = width / 2;
@@ -7248,7 +7327,18 @@ function createActions(doc, win, SEL, reader) {
     if (!onCanvas(frame, [...ends, along(0.5, r), along(0.5, -r)].map((p) => toPx(frame, p)))) {
       return { ok: false, reason: 'The slot would be off screen: zoom out (zoomTo)' };
     }
-    if (r * frame.pxPerMm < 8) return { ok: false, reason: 'Too small on screen to pick: zoom in (zoomTo)' };
+    if (r * frame.pxPerMm < 8) return tooSmall(2 * r * frame.pxPerMm, 16);
+    // Onshape draws it 20 mm wide first, so that has to fit, with room for its labels: zoomed in on a slot of 6 x 2 mm
+    // it did not (seen live 2026-12-26 at 46 px/mm), and no side of it could be read or placed.
+    const drawnBox = slotRoom(frame, from, to);
+    if (drawnBox) {
+      const back = seenBox(frame);
+      const out = await zoomTo(drawnBox);
+      const seen = await openSketchView();
+      if (!out.ok || !seen.ok) return { ok: false, reason: 'The view could not be zoomed out for the slot: ' + (out.reason || seen.reason) };
+      asked = back;
+      frame = seen;
+    }
     await hidePartsForSketch();
     const vp = viewport();
     const a = toPx(frame, from);
@@ -7285,7 +7375,8 @@ function createActions(doc, win, SEL, reader) {
       await hoverCanvas(vp, pick[0], pick[1]);
       press(vp.el, { x: vp.cx + pick[0], y: vp.cy + pick[1], target: vp.el, hovered: true });
       await sleep(500);
-      const side = toPx(frame, along(t, d * r));
+      // Wherever it is placed, the slot gets Onshape's own width: only clear of the line, for a narrow one seen from afar.
+      const side = toPx(frame, along(t, d * Math.max(r, 12 / frame.pxPerMm)));
       // Unsnapped, as the line was, so the placing press takes no constraint to nearby geometry.
       await unsnapped(async () => {
         for (let i = 1; i <= 8; i++) {
@@ -7327,8 +7418,11 @@ function createActions(doc, win, SEL, reader) {
     const A = await readArea(SEL.slotWidth);
     if (alone && A === null) return left({ reason: 'The slot was not found after placing it: no region reads inside it' });
     const L = drawnLen;
-    // Else Onshape's usual width: the width label has to read it before anything is typed there.
-    const placedWidth = A === null ? SEL.slotWidth : (-L + Math.sqrt(L * L + Math.PI * A)) / (Math.PI / 2);
+    // Else Onshape's usual width: the width label has to read it before anything is typed there. So too for less than
+    // that: the outline of the face the sketch is on, or another shape, cuts the region (seen live 2026-12-26 on the
+    // round top of a knob: 16.4 worked out for 20).
+    const workedOut = A === null ? 0 : (-L + Math.sqrt(L * L + Math.PI * A)) / (Math.PI / 2);
+    const placedWidth = workedOut < SEL.slotWidth ? SEL.slotWidth : workedOut;
     measuredView = { sketch: openSketchName(), frame };
     const kind = Math.abs(dir[1]) < 1e-9 ? 'horizontal' : Math.abs(dir[0]) < 1e-9 ? 'vertical' : 'aligned';
     // A sloping slot between ends that follow variables is held by its run along u instead of its length.
@@ -7379,7 +7473,7 @@ function createActions(doc, win, SEL, reader) {
     // Zoomed in, that is off the top of the canvas (seen live 2026-12-25 at 9.7 px/mm): the view goes out for it.
     const seen = await zoomOutFor(frame, [[to[0], to[1] + 2 * placedWidth + 14 / frame.pxPerMm]]);
     if (!seen.ok) return left({ placedWidth, length, placed, reason: 'The view could not be measured again: ' + seen.reason });
-    const before = seen === frame ? null : seenBox(frame);
+    if (seen !== frame && !asked) asked = seenBox(frame);
     frame = seen;
     const out = (px) => 2 * placedWidth + px / frame.pxPerMm;
     const spots = [[0, 1], n].flatMap((d) => [0, 4, 9, -4, 14].map((px) => toPx(frame, [to[0] + d[0] * out(px), to[1] + d[1] * out(px)])));
@@ -7390,8 +7484,8 @@ function createActions(doc, win, SEL, reader) {
     widthSet.label = toMm(frame, widthSet.spot).map((n, i) => to[i] + ((n - to[i]) * width) / placedWidth);
     // Back to the view the caller had, to read the ends and for the next shape: from far off, a narrow slot's side
     // is picked for its centre (seen live 2026-12-25: a 4 mm slot at 2.4 px/mm was exact, and refused).
-    if (before) {
-      await zoomTo(before);
+    if (asked) {
+      await zoomTo(asked);
       const near = await openSketchView();
       if (near.ok) frame = near;
     }
@@ -7447,7 +7541,7 @@ function createActions(doc, win, SEL, reader) {
       return { ok: false, reason: 'The polygon or the Origin would be off screen: zoom out (zoomTo)' };
     }
     // Corners closer than this on screen would be pressed as one.
-    if (2 * halfEdge * frame.pxPerMm < 12) return { ok: false, reason: 'Too small on screen to pick: zoom in (zoomTo)' };
+    if (2 * halfEdge * frame.pxPerMm < 12) return tooSmall(2 * halfEdge * frame.pxPerMm, 12);
     await hidePartsForSketch();
     const vp = viewport();
     const c = toPx(frame, center);
@@ -7707,6 +7801,20 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
+   * The presses for one dimension that are on the canvas, in the order to try them: [{ picks, place }], in mm. The label
+   * goes 8 mm out, or 35 px where that is more. Zoomed in, 8 mm is a long way: 366 px at 46 px/mm put every label off the
+   * canvas (seen live 2026-12-26 with a slot), so the same spots 35 px out follow. A place asked for goes first, with the
+   * first picks. Exported for tests.
+   */
+  function dimensionTries(frame, options) {
+    const px35 = 35 / frame.pxPerMm;
+    const plans = [Math.max(8, px35), ...(px35 < 8 ? [px35] : [])].map((off) => dimensionPlan(options, off));
+    const own = plans.flatMap((p) => p.tries || [p.place, ...(p.others || [])].map((place) => ({ picks: p.picks, place })));
+    return [...(isUV(options.place) ? [{ picks: plans[0].picks, place: options.place }] : []), ...own]
+      .filter((t) => onCanvas(frame, [...t.picks, t.place].map((p) => toPx(frame, p))));
+  }
+
+  /**
    * A dimension between sketch entities in the open sketch, at points given in the plane's mm (the view
    * is measured first): see dimensionPlan for the kinds. Before anything is typed, the value Onshape
    * measures must match what the picks describe (within 3 %, at least 0.5 mm or 0.5 degrees), so a press
@@ -7721,12 +7829,8 @@ function createActions(doc, win, SEL, reader) {
     if (first.problem) return { ok: false, reason: first.problem };
     const frame = view || (await openSketchView());
     if (!frame.ok) return frame;
-    const plan = dimensionPlan(options, Math.max(8, 35 / frame.pxPerMm));
-    const places = [...(isUV(options.place) ? [options.place] : []), plan.place, ...(plan.others || [])];
-    // A diameter's or radius's place goes with its first pick; the other angles follow.
-    const asked = plan.tries && isUV(options.place) ? [{ picks: plan.picks, place: options.place }, ...plan.tries] : plan.tries;
-    const tries = (asked || [plan.picks].flatMap((picks) => places.map((place) => ({ picks, place }))))
-      .filter((t) => onCanvas(frame, [...t.picks, t.place].map((p) => toPx(frame, p))));
+    const plan = dimensionPlan(options);
+    const tries = dimensionTries(frame, options);
     if (!tries.length) return { ok: false, reason: 'The picks or the label are off screen: zoom out (zoomTo)' };
     await hidePartsForSketch();
     const vp = viewport();
@@ -7914,7 +8018,7 @@ function createActions(doc, win, SEL, reader) {
     const panelError = () => ({ ok: false, part, reason: 'Could not close the mass properties panel' });
     if (!(await close())) return panelError();
     if (!(await clearSelection())) return { ...selectionFailure(), part };
-    const target = await revealRow(part);
+    const target = await revealRow(part, { part: true });
     if (!isPartRow(target && target.closest(SEL.listItem))) return blocked('Requested row is not a rendered part');
     press(target);
     await sleep(300);
@@ -7977,7 +8081,7 @@ function createActions(doc, win, SEL, reader) {
     if (typeof material !== 'string' || !material.trim()) return { ok: false, reason: 'material needs a name from the Onshape Material Library, such as "ABS" or "Aluminum - 6061"' };
     if (openDialog()) return { ok: false, reason: 'Close the open dialog or sketch first' };
     if (!(await clearSelection())) return selectionFailure();
-    const row = await revealRow(part);
+    const row = await revealRow(part, { part: true });
     if (!isPartRow(row.closest(SEL.listItem))) return { ok: false, reason: part + ' is not a part' };
     press(row, { button: 2 });
     const item = await waitFor(() => Array.from(doc.querySelectorAll(SEL.contextMenuItem))
@@ -8314,7 +8418,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, shapeGeometry, patternAnchor, patternLabels, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, plainText, sumText, placingEdge, slotTwin, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, shapeGeometry, patternAnchor, patternLabels, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, plainText, sumText, placingEdge, slotTwin, slotRoom, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),
@@ -8329,7 +8433,7 @@ function createActions(doc, win, SEL, reader) {
     // Any feature or sketch tool
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(withMm(draw, false)), dimensionAt: inDialog(dimensionAt),
-    trim: inDialog(trim), offset: inDialog(offset), slot: inDialog(slot), polygon: inDialog(polygon), sketchFillet: inDialog(sketchFillet), zoomTo: inDialog(zoomTo), zoomWindow, windowShows, furtherOut, offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
+    trim: inDialog(trim), offset: inDialog(offset), slot: inDialog(slot), polygon: inDialog(polygon), sketchFillet: inDialog(sketchFillet), zoomTo: inDialog(zoomTo), zoomWindow, windowShows, furtherOut, offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan, dimensionTries,
     placingTries, pickRow, lastParts, byHand, setAllParts, hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };
 }

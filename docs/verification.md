@@ -16,6 +16,35 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Two more models, small circles and turned views (0.86.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), with up to 86 parts in it. Two models with
+only `skill/SKILL.md` and `skill/designing-parts.md` as they were in 0.85.0 each wrote a plan and a script, without being able to run it.
+Both scripts were stopped by limits of Ghost Draft and went on from there after a fix, so neither ran in one go.
+
+| Request | Result |
+| --- | --- |
+| a printed knob for a potentiometer with a D-shaft (Sonnet) | 19 features of 30: 7 variables, 12 others. Every sketch `defined`. Final volume 6754.00401, computed 6754.009. Stopped once, at the pointer's 6 × 2 slot: seen at 46 px/mm neither its first 20 mm width nor its label fitted on screen. With the fix `defined`, 104 s. `flexTest` of the diameter to 33, 27 and 45, the height and the shaft's flat: all `ok`, centred on y |
+| a printed box with a screwed lid for a 50 × 30 circuit board (Opus) | 29 features of 30, two parts. Base 17934.64735, computed 17934.6473; lid 9634.56974, computed 9634.5697; every volume on the way as computed. Stopped at the pilot holes, Ø2.25 at the corners of 44 × 24 (18.6 px, 24 were needed), and at the lid's holes, Ø3.15 (17.9 px, 18 are needed), where the script's zoom was set tighter by hand. The script's own check for 24 px was lowered to 16. `flexTest` of the board's length to 55 and 48, its width to 36 and 28, the hole spacing, the height and the wall: all `ok`, volumes as computed |
+
+| Check | Before | After |
+| --- | --- | --- |
+| two `cornerCircles` of Ø2.25, 18.6 px across | refused; with presses 11 px from the centre in every direction the third circle did not read its diameter | both `defined`, 146 s |
+| sketch on a named plane after a reload, last view Bottom | sx −2.93, sy +2.95: upside down | upright; opening and zooming 37 s, against 17 s when the view is known |
+| the same on another plane, last view Top | seen from below (sx −2.93, sy −2.95) | upright, 29 s for opening and measuring |
+| the same, last view isometric | not turned to the plane, refused | upright, 27 s for opening and measuring |
+| `showOnly`, 85 parts of which 30 hidden by hand | 20 to 30 s | 10 to 11 s; the same 30 hidden afterwards |
+| volume of a renamed part, 309 features | 14.7 s | 4.4 s |
+| cut into a renamed part | 26 s | 13 to 16 s |
+
+`chamfer` from `'Bottom'` worked, two edges in one feature, and one `chamfer` took an edge of each of two parts. A cut from a sketch on
+the box's rim went down into the box by itself (`flipped: false`). Mechanical judgement was the models' own; nothing was printed.
+
+A name that was taken by a part out of sight in the list was not refused by `renameFeature` (a feature was renamed to it, and back): it
+checks the rows in the page only. With both rows in view it was refused.
+
+Not run live: a renamed plane keeping its view, and faces picked from behind.
+
 ## Two models design from the skill alone, and views from behind (0.85.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), with 81 parts in it. Two models that had
