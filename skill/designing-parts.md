@@ -112,6 +112,7 @@ A drawn rectangle has 4 left: width, height and two for position. A person spend
 | Bolt circle | `boltCircle` in `shapes`: a pitch circle with a Ø, one hole Ø, Equal. After the part is made: one hole, then `circularPattern` | X and Y of every hole |
 | Four corner holes | `cornerCircles` in `shapes`: one Ø, Equal, and two spacings on a construction rectangle | Eight position dimensions |
 | Hole that must clear an edge | Dimension from that edge: `center: [{ of: 0, edge: 'right', by: 8 }, …]` in `shapes` | From an unrelated plane |
+| Pocket or window in a plate | The gap to the nearest edges: `{ of: 0, edge: 'top', by: 6 }` in its `center` | The distance from a plane to its centre |
 | Hole that must match another part | Spacing between the holes, matching that part: one hole placed, the next `{ of: 1, by: 20 }` from it | Every hole from the part's edge |
 | Overall length, width, thickness | Dimension, usually a variable | Fix |
 | Slope or bend | Angle dimension | Two offsets that happen to make it |
