@@ -1283,7 +1283,8 @@ function createActions(doc, win, SEL, reader) {
    */
   function labelsOf(frame, rows) {
     return rows.filter(([, d]) => d && d.ok && (d.spot || d.label))
-      .map(([of, d, mm]) => ({ of, value: d.value, mm: Math.round((d.mm === undefined ? mm : d.mm) * 1e6) / 1e6, label: (d.label || toMm(frame, d.spot)).map((n) => Math.round(n * 100) / 100) }));
+      .map(([of, d, mm]) => ({ of, value: d.value, ...(d.deg === undefined ? { mm: Math.round((d.mm === undefined ? mm : d.mm) * 1e6) / 1e6 }
+        : { deg: Math.round(d.deg * 1e6) / 1e6 }), label: (d.label || toMm(frame, d.spot)).map((n) => Math.round(n * 100) / 100) }));
   }
 
   function onCanvas(frame, pts, margin = 20) {
@@ -2456,9 +2457,16 @@ function createActions(doc, win, SEL, reader) {
     if (!Array.isArray(points) || points.length < (open ? 2 : 3)) return { ok: false, reason: open ? 'An open profile needs at least 2 points' : 'A profile needs at least 3 points' };
     const verts = [];
     const kinds = [];
+    const slopes = [];
     for (const [i, p] of points.entries()) {
-      const to = Array.isArray(p) ? p : p && p.to;
+      let to = Array.isArray(p) ? p : p && p.to;
       const arc = !Array.isArray(p) && p && p.arc;
+      if (!Array.isArray(p) && p && p.angle !== undefined) {
+        const r = i === 0 ? { problem: 'the first point has no line before it' } : arc ? { problem: 'an arc takes no angle' } : slopeEnd(verts[i - 1], to, p.angle);
+        if (r.problem) return { ok: false, reason: 'Point ' + i + ': ' + r.problem };
+        to = r.to;
+        slopes[i - 1] = { deg: p.angle, free: p.free === undefined ? r.free : p.free };
+      }
       if (!Array.isArray(to) || to.length !== 2 || !finiteMm(...to)) return { ok: false, reason: 'Point ' + i + ' needs [u, v] in mm' };
       if (arc && arc !== 'tangent') return { ok: false, reason: 'Point ' + i + ': arc must be "tangent"' };
       if (i === 0 && arc) return { ok: false, reason: 'The first point starts the profile: it cannot end an arc' };
@@ -2483,7 +2491,7 @@ function createActions(doc, win, SEL, reader) {
       area += (S[0] * E[1] - E[0] * S[1]) / 2;
       if (kinds[i] === 'line') {
         dir = unit(d);
-        segs.push({ kind: 'line', from: S, to: E, endDir: dir });
+        segs.push(Object.assign({ kind: 'line', from: S, to: E, endDir: dir }, slopes[i] ? { slope: slopes[i] } : {}));
         continue;
       }
       if (!dir) return { ok: false, reason: 'A tangent arc needs a segment before it' };
@@ -2504,6 +2512,53 @@ function createActions(doc, win, SEL, reader) {
       segs.push({ kind: 'tangent', from: S, to: E, center: C, radius: Math.abs(r), sweep, endDir: dir });
     }
     return { ok: true, vertices: verts, segments: segs, area: open ? null : Math.abs(area) };
+  }
+
+  /**
+   * Where a line from `from` ends that leans angle degrees (from level, counter-clockwise, more than 0 and less than 180)
+   * and is given with one coordinate null: { to, free } with that one worked out. With both given they have to be on
+   * the line. Or { problem }.
+   */
+  function slopeEnd(from, to, angle) {
+    if (!(Number.isFinite(angle) && angle > 0 && angle < 180 && Math.abs(angle - 90) > 1e-9)) {
+      return { problem: 'angle must be degrees from level, more than 0 and less than 180 (a level or upright line needs none)' };
+    }
+    if (!Array.isArray(to) || to.length !== 2 || !to.every((c) => c === null || finiteMm(c)) || (to[0] === null && to[1] === null)) {
+      return { problem: 'needs to: [u, v] in mm, one of them null to have it worked out from the angle' };
+    }
+    const lean = Math.tan((angle * Math.PI) / 180);
+    const u = to[1] === null ? NaN : from[0] + (to[1] - from[1]) / lean;
+    const v = to[0] === null ? NaN : from[1] + (to[0] - from[0]) * lean;
+    if (to[0] === null) return { to: [u, to[1]], free: 0 };
+    if (to[1] === null) return { to: [to[0], v], free: 1 };
+    if (Math.min(Math.abs(u - to[0]), Math.abs(v - to[1])) > 1e-3) {
+      return { problem: 'the line there does not lean ' + angle + ' degrees: at v = ' + to[1] + ' that is u = ' + Number(u.toFixed(4)) + '. Give null for the coordinate that follows from the angle' };
+    }
+    return { to };
+  }
+
+  /**
+   * How to dimension a leaning line of a plan: against a level or upright line of the same outline, the ones beside it
+   * first (for an angle with a variable, level ones first: their text stays the variable alone). Each is { lines, value }
+   * for dimensionBetween. Onshape measures the angle between the pressed points, so its text may have to be the rest of 180.
+   */
+  function slopeDimensions(plan, k, text) {
+    const n = plan.segments.length;
+    const { from, to, slope } = plan.segments[k];
+    const axis = (sg) => (sg.kind !== 'line' ? -1 : [1, 0].find((w) => Math.abs(sg.from[w] - sg.to[w]) < 1e-9));
+    const refs = plan.segments.map((sg, i) => ({ sg, i, keeps: axis(sg) })).filter((r) => r.keeps >= 0);
+    const near = (r) => Math.min((r.i - k + n) % n, (k - r.i + n) % n);
+    refs.sort((a, b) => (text ? b.keeps - a.keeps : 0) || near(a) - near(b));
+    const round = (x) => Number(x.toFixed(9));
+    return refs.map(({ sg, keeps }) => {
+      const lines = [[sg.from, sg.to], [from, to]];
+      const { expected } = dimensionPlan({ kind: 'angle', lines, value: 1 });
+      // The angle from the line it is measured against, as turn * deg + add, and the rest of 180 when that is what is open.
+      let [turn, add] = keeps === 1 ? [1, 0] : slope.deg > 90 ? [1, -90] : [-1, 90];
+      if (Math.abs(turn * slope.deg + add - expected) > 1e-3) [turn, add] = [-turn, 180 - add];
+      const named = turn > 0 ? text + (add ? (add < 0 ? ' - ' : ' + ') + Math.abs(add) + ' deg' : '') : add + ' deg - ' + text;
+      return { lines, value: text ? named : round(turn * slope.deg + add) };
+    });
   }
 
   /** Twice a length given as text: '#w / 2' is half of a size that has a name, so that size. */
@@ -2572,9 +2627,10 @@ function createActions(doc, win, SEL, reader) {
    * only by its dimensions. Each is { arc, line } (indexes of segments) with turn: 'half' between two level or two upright
    * lines (its ends then share the coordinate along them, axis), 'quarter' between a level and an upright one (its ends
    * are the radius apart on both axes: { radius: { mm, text } }), or null otherwise. broken: it is smooth only at the
-   * values the variables have now, or that cannot be told, so Tangent would go against the points as given.
+   * values the variables have now, or that cannot be told, so Tangent would go against the points as given (turning: a
+   * line leans by a variable).
    */
-  async function smoothJoins(plan, typed = []) {
+  async function smoothJoins(plan, typed = [], turning = false) {
     const joins = [];
     const n = plan.segments.length;
     const at = (i, w) => ({ mm: plan.vertices[i][w], text: typed[i] && typed[i][w] });
@@ -2591,7 +2647,7 @@ function createActions(doc, win, SEL, reader) {
         return { mm: ends[0].mm - ends[1].mm, text: ends[1].text || (ends[0].text && ends[1].mm) ? sumText(...ends) : ends[0].text };
       });
       if (before === undefined || after === undefined) {
-        join.broken = typed.some((t) => t && t.some(Boolean));
+        join.broken = turning || typed.some((t) => t && t.some(Boolean));
       } else if (before === after) {
         // along() gives the coordinate a line keeps: the arc's ends share the other one.
         join.turn = 'half';
@@ -2623,6 +2679,30 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
+   * The mirror twin of a coordinate that waits waits too: once the first is settled, Symmetric gives the second (seen live
+   * 2026-12-26: the other corner of a dovetail was dimensioned by itself first). Changes waits ([of u, of v] by vertex).
+   */
+  function waitTogether(groups, pairs, waits) {
+    for (const w of [0, 1]) {
+      for (const { i, j } of pairs[w]) {
+        if (waits[w][i] === waits[w][j]) continue;
+        for (const n of waits[w].keys()) if ([i, j].some((m) => rootOf(groups[w], m) === rootOf(groups[w], n))) waits[w][n] = true;
+      }
+    }
+  }
+
+  /**
+   * Which coordinate of a leaning line's end follows from its angle, 0 for u or 1 for v, when none was given as null: one
+   * given as a number, not shared with a level or upright line if there is a choice, and not on a plane. null for none.
+   */
+  function freeEnd(plan, groups, typed, i) {
+    const shared = (w) => plan.vertices.some((_, n) => n !== i && rootOf(groups[w], n) === rootOf(groups[w], i));
+    const cost = (w) => 2 * shared(w) + (Math.abs(plan.vertices[i][w]) < 1e-9);
+    const options = [0, 1].filter((w) => !(typed[i] && typed[i][w])).sort((a, b) => cost(a) - cost(b));
+    return options.length ? options[0] : null;
+  }
+
+  /**
    * The order to dimension items in, and to stack their labels in (outward). Onshape scales the whole sketch by the first
    * value typed over what it measured, so a pixel's error on a small size moves everything far from it (seen live
    * 2026-12-25: 5 mm typed first moved a corner 75 mm away by 6 px, and the next presses missed it). A sketch without a
@@ -2649,21 +2729,29 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * What follows from what is placed: a quarter turn's ends are its radius apart on both axes, so of an end on one axis,
-   * the other end there and the radius, any two give the third. Adds to held ([vertices of u, of v]) and radii (a Set of
-   * joins) until nothing more follows. A coordinate that follows takes no dimension: it would be redundant.
+   * the other end there and the radius, any two give the third. A leaning line's angle and three of the coordinates of its
+   * ends give the fourth. Adds to held ([vertices of u, of v]) and known (a Set of the joins and slopes whose size is
+   * settled) until nothing more follows. A coordinate that follows takes no dimension: it would be redundant.
    */
-  function whatFollows(groups, quarters, held, radii) {
+  function whatFollows(groups, quarters, held, known, slopes = []) {
     const has = (w, i) => held[w].some((h) => rootOf(groups[w], h) === rootOf(groups[w], i));
     for (let more = true; more;) {
       more = false;
       for (const q of quarters) {
         for (const w of [0, 1]) {
           const [a, b] = [has(w, q.from), has(w, q.to)];
-          if (a && b && !radii.has(q)) radii.add(q);
-          else if (a !== b && radii.has(q)) held[w].push(a ? q.to : q.from);
+          if (a && b && !known.has(q)) known.add(q);
+          else if (a !== b && known.has(q)) held[w].push(a ? q.to : q.from);
           else continue;
           more = true;
         }
+      }
+      for (const s of slopes) {
+        const open = [[0, s.from], [0, s.to], [1, s.from], [1, s.to]].filter(([w, i]) => !has(w, i));
+        if (!open.length && !known.has(s)) known.add(s);
+        else if (open.length === 1 && known.has(s)) held[open[0][0]].push(open[0][1]);
+        else continue;
+        more = true;
       }
     }
   }
@@ -2690,7 +2778,16 @@ function createActions(doc, win, SEL, reader) {
     const typed = (options.typed && options.typed.points) || [];
     const ties = await profileTies(plan, typed);
     if (ties.problem) return { ok: false, reason: ties.problem };
-    const joins = await smoothJoins(plan, typed);
+    const angles = (options.typed && options.typed.angles) || [];
+    const slopes = [];
+    for (const [k, sg] of plan.segments.entries()) {
+      if (!sg.slope) continue;
+      const slope = { from: k, to: (k + 1) % plan.vertices.length, deg: sg.slope.deg, text: angles[k + 1] };
+      slope.follows = sg.slope.free !== undefined ? sg.slope.free : freeEnd(plan, ties.groups, typed, slope.to);
+      if (slope.follows === null) return { ok: false, reason: 'Point ' + slope.to + ': with an angle, one coordinate has to follow from it: give null for that one' };
+      slopes.push(slope);
+    }
+    const joins = await smoothJoins(plan, typed, angles.some(Boolean));
     const frame = measured || (await sketchFrame());
     if (!frame.ok) return frame;
     const vp = viewport();
@@ -2822,15 +2919,34 @@ function createActions(doc, win, SEL, reader) {
       .some(([end, line]) => Math.abs(line.from[w] - line.to[w]) >= 1e-9 && rootOf(groups[w], end) === rootOf(groups[w], i)));
     const lined = (w, i) => plan.segments.some((sg, n) => sg.kind === 'line' && Math.abs(sg.from[w] - sg.to[w]) < 1e-9 &&
       rootOf(groups[w], n) === rootOf(groups[w], i));
-    const waits = [0, 1].map((w) => plan.vertices.map((_, i) => rounds(w, i) && !lined(w, i)));
+    // So does the coordinate that follows from a leaning line's angle.
+    const leans = (w, i) => slopes.some((s) => s.follows === w && rootOf(groups[w], s.to) === rootOf(groups[w], i));
+    const waits = [0, 1].map((w) => plan.vertices.map((_, i) => leans(w, i) || (rounds(w, i) && !lined(w, i))));
+    waitTogether(groups, pairs, waits);
     // Labels stack outward, below for u and to the right for v: each side starts close to the outline.
     const stack = [0, 0];
     // Stop at the first moment the sketch is defined: anything placed after that is redundant.
-    placing: for (const [which, late] of quarters.length ? [[0, false], [1, false], [2, true], [0, true], [1, true]] : [[0, false], [1, false]]) {
+    placing: for (const [which, late] of quarters.length || slopes.length ? [[0, false], [1, false], [2, true], [0, true], [1, true]] : [[0, false], [1, false]]) {
       if (which === 2) {
+        for (const s of slopes) {
+          whatFollows(groups, quarters, held, radii, slopes);
+          if (radii.has(s)) continue;
+          let d = { ok: false, reason: 'No level or upright line in the outline to measure the angle from' };
+          for (const { lines, value } of slopeDimensions(plan, s.from, s.text).slice(0, 3)) {
+            d = await dimensionBetween({ kind: 'angle', lines, value }, frame);
+            if (d.ok || d.left) break;
+          }
+          if (!d.ok && !d.left) {
+            skipped.push({ slope: s.to, reason: d.reason });
+            continue;
+          }
+          radii.add(s);
+          placed.push({ slope: s.to, ok: d.ok, value: d.value, measured: d.measured, label: d.label, deg: d.expected });
+          if (d.state === 'defined') break placing;
+        }
         const sized = [];
         for (const q of quarters) {
-          whatFollows(groups, quarters, held, radii);
+          whatFollows(groups, quarters, held, radii, slopes);
           const sg = plan.segments[q.arc];
           const twin = sized.find((o) => Math.abs(o.radius.mm - q.radius.mm) < 1e-9 && o.radius.text === q.radius.text);
           sized.push(q);
@@ -2856,7 +2972,7 @@ function createActions(doc, win, SEL, reader) {
           placed.push({ arc: q.to, ok: d.ok, value: d.value, measured: d.measured, label: d.label });
           if (d.state === 'defined') break placing;
         }
-        whatFollows(groups, quarters, held, radii);
+        whatFollows(groups, quarters, held, radii, slopes);
         continue;
       }
       const undimensioned = !placed.some((d) => d.value);
@@ -2864,7 +2980,7 @@ function createActions(doc, win, SEL, reader) {
         ({ i }) => 2 * plan.vertices[i][which], undimensioned);
       for (const pair of twins.order) {
         const { i, j, value } = pair;
-        if (late) whatFollows(groups, quarters, held, radii);
+        if (late) whatFollows(groups, quarters, held, radii, slopes);
         if (late && isHeld(which, i) && isHeld(which, j)) continue;
         const twinned = await centreAbout(frame, [P[i], P[j]], which);
         if (!twinned.ok) {
@@ -2898,7 +3014,7 @@ function createActions(doc, win, SEL, reader) {
         if (d.state === 'defined') break placing;
       }
       stack[which] += twins.order.length;
-      if (late) whatFollows(groups, quarters, held, radii);
+      if (late) whatFollows(groups, quarters, held, radii, slopes);
       // One vertex of each group that has no place on this axis yet.
       const todo = [...plan.vertices.keys()].filter((i, _, all) => !isHeld(which, i) && (late || !waits[which][i]) &&
         all.findIndex((n) => rootOf(groups[which], n) === rootOf(groups[which], i)) === i);
@@ -2907,7 +3023,7 @@ function createActions(doc, win, SEL, reader) {
       const singles = largestFirst(todo.filter((i) => !onPlane.includes(i)), (i) => Math.abs(plan.vertices[i][which]), !placed.some((d) => d.value));
       const labelled = singles.stacked;
       for (const i of [...onPlane, ...singles.order]) {
-        if (late) whatFollows(groups, quarters, held, radii);
+        if (late) whatFollows(groups, quarters, held, radii, slopes);
         if (isHeld(which, i)) continue;
         held[which].push(i);
         const uv = plan.vertices[i];
@@ -2942,6 +3058,7 @@ function createActions(doc, win, SEL, reader) {
     return {
       ok: vertices.every((v) => v.ok) && state === 'defined',
       labels: labelsOf(frame, placed.map((d) => {
+        if (d.slope !== undefined) return ['angle of the line to point ' + d.slope, d];
         if (d.arc !== undefined) return ['radius at point ' + d.arc, d, quarters.find((q) => q.to === d.arc).radius.mm];
         const name = 'uv'[d.axis] + ' of point ' + d.vertex;
         return d.with === undefined ? [name, d] : [name + ' to ' + d.with, d, Math.abs(plan.vertices[d.vertex][d.axis] - plan.vertices[d.with][d.axis])];
@@ -2954,8 +3071,17 @@ function createActions(doc, win, SEL, reader) {
   async function resolveProfile(options) {
     if (!options || !Array.isArray(options.points)) return { options };
     const typed = [];
+    const angles = [];
     const points = [];
-    for (const [i, p] of options.points.entries()) {
+    for (const [i, given] of options.points.entries()) {
+      let p = given;
+      if (p && typeof p.angle === 'string') {
+        const m = /^#([A-Za-z_][A-Za-z0-9_]*)$/.exec(p.angle.trim());
+        const q = m && (await variableValues([m[1]])).get(m[1]);
+        if (!q || q.kind !== 'angle') return { problem: 'Point ' + i + ': angle must be a number of degrees or an angle variable such as "#lean"' + (m ? ', and there is no angle ' + p.angle.trim() : '') };
+        angles[i] = p.angle.trim();
+        p = Object.assign({}, p, { angle: q.amount });
+      }
       const to = Array.isArray(p) ? p : p && p.to;
       if (!Array.isArray(to)) {
         points.push(p);
@@ -2968,7 +3094,10 @@ function createActions(doc, win, SEL, reader) {
     }
     const out = Object.assign({}, options, { points });
     delete out.typed;
-    if (typed.length) out.typed = { points: typed };
+    if (typed.length || angles.length) out.typed = Object.assign({ points: typed }, angles.length ? { angles } : {});
+    // The coordinates that follow from an angle, for everything that reads the points.
+    const plan = points.some((p) => p && p.angle !== undefined) ? planProfile(out) : { ok: false };
+    if (plan.ok) out.points = points.map((p, i) => (p.angle === undefined ? p : Object.assign({}, p, { to: plan.vertices[i] }, plan.segments[i - 1].slope.free === undefined ? {} : { free: plan.segments[i - 1].slope.free })));
     return { options: out };
   }
 
@@ -7773,7 +7902,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, sumText, placingEdge, slotTwin, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, sumText, placingEdge, slotTwin, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),

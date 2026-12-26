@@ -2,6 +2,16 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.70.0
+
+- A sloped line in `profile` can be given by its angle: `{ to: [null, 25], angle: 120 }` leans 120 degrees from level and ends at
+  v = 25, and the coordinate left as `null` is worked out. In the sketch it takes one angle dimension, measured from a level or upright
+  line of the same outline, and nothing holds the coordinate that follows. `angle` can be an angle variable (`'#lean'`).
+  With both coordinates given they have to agree with the angle; the reason says where the line would end.
+- The mirror image of a corner that follows from an angle or a radius is held by Symmetric alone. One angle then shapes both sides of
+  a dovetail.
+- The `labels` of `profile` hold the angle too, as `deg`, for `editDimension`.
+
 ## 0.69.0
 
 - Sketching is faster again, after measuring where the time goes: a bracket outline takes 73 s instead of 88, a slot 56 s instead
