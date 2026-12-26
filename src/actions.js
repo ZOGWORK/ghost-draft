@@ -2017,31 +2017,33 @@ function createActions(doc, win, SEL, reader) {
   /**
    * Hide or show every part with the eye on the "Parts (n)" heading, which reads "Hide all parts" while
    * any part shows and "Show all parts" once all are hidden (read live 2026-12-22, also inside a sketch).
-   * One press, no menu, and nothing gets selected. True once every part row in the page is as asked
-   * (also when there are no parts).
+   * One press, no menu, and nothing gets selected. True once the eye reads the other way round and every part row in the
+   * page is as asked. The rows alone do not tell: those out of the page can be otherwise (seen live 2026-12-25: the
+   * first ones hidden by hand, and nothing was pressed for the 35 below them).
    */
   async function setAllParts(show) {
     // partVisibility, always read first, leaves the parts list at its top, where the heading is.
-    const done = () => partRowsInPage().every((r) => r.classList.contains(SEL.hiddenRowClass) !== show);
-    const want = show ? SEL.menu.showAllParts : SEL.menu.hideAllParts;
-    // Some parts hidden and some shown, the eye reads "Hide all parts": to show them all it is pressed
-    // twice, hiding the rest first.
-    for (let i = 0; i < (show ? 2 : 1) && !done(); i++) {
+    const title = () => {
       const eye = doc.querySelector(SEL.partsHeadingEye);
-      const title = eye && (eye.getAttribute('data-bs-original-title') || eye.getAttribute('title'));
-      if (title !== want && !(show && title === SEL.menu.hideAllParts)) return false;
-      press(eye);
-      await waitFor(() => done() || (title !== want && eye.getAttribute('data-bs-original-title') !== title), 3000);
-    }
-    return done();
+      return eye && (eye.getAttribute('data-bs-original-title') || eye.getAttribute('title'));
+    };
+    const turn = async (from, to, shown) => {
+      if (title() !== from) return false;
+      press(doc.querySelector(SEL.partsHeadingEye));
+      return !!(await waitFor(() => title() === to && partRowsInPage().every((r) => isHidden(r) !== shown), 3000));
+    };
+    const { hideAllParts, showAllParts } = SEL.menu;
+    // Some parts hidden and some shown, the eye reads "Hide all parts": to show them all, the rest are hidden first.
+    if (title() !== showAllParts && !(await turn(hideAllParts, showAllParts, false))) return false;
+    return !show || turn(showAllParts, hideAllParts, true);
   }
 
   /**
    * Hide every part for the rest of the open sketch, tried once per sketch. In a crowded Part Studio a
    * press meant for the sketch can take a part's edge that lies under it on screen, and the Dimension
    * tool then waits for a third pick and opens no value box (seen live 2026-12-22: a rectangle's side on
-   * a part's edge). With parts hidden already, by the user or by showOnly, only the others are hidden, one by one, and
-   * only those are shown again later. True once no part shows.
+   * a part's edge). With parts hidden already, by the user or by showOnly, those are noted first, and only the others
+   * are shown again later. True once no part shows.
    */
   async function hidePartsForSketch() {
     const name = openSketchName();
@@ -2060,7 +2062,10 @@ function createActions(doc, win, SEL, reader) {
     const all = before ? before.names === null : showing.length === parts.size;
     win[SKETCH_KEY] = { sketch: name, names: all ? null : Array.from(new Set([...(before ? before.names : []), ...showing])) };
     if (!showing.length) return true;
-    if (showing.length === parts.size) return setAllParts(false);
+    // The heading's eye hides what still shows in one press, whatever was hidden before. One by one took 13 s for 35 parts
+    // (read live 2026-12-25), so that is only for when the press does not take.
+    const done = await setAllParts(false);
+    if (done || showing.length === parts.size) return done;
     return !(await setPartsShown(showing, false)).left.length;
   }
 
@@ -2128,28 +2133,48 @@ function createActions(doc, win, SEL, reader) {
     return Object.assign((text) => text.indexOf(prefix) === 0, { label: '"' + prefix + ' …"', last: true });
   }
 
+  // The variables read while a sketch is open, for the rest of it: a variable cannot be edited meanwhile, and looking
+  // for one goes through the feature list, 3 to 4 s in a long one. Six points with variables took 21 s (read live
+  // 2026-12-25). A sketch has its own dialog element, so another one, also under the same name, starts anew.
+  let variablesRead = { dialog: null, values: new Map() };
+
   /**
-   * The value of #name as { kind, amount } (a length in mm), read from its row in the feature list ("#w = 12 mm"; an
-   * expression shows worked out), or null when there is no such row. The list is virtualized, so the row is revealed,
-   * not only looked for among the rows in the page.
+   * The values of variables by name, as { kind, amount } (a length in mm), read from their rows in the feature list
+   * ("#w = 12 mm"; an expression shows worked out); null for one with no such row. In one walk up from the end, so the
+   * first row met with a name is its last definition, the one that counts (see variableRow).
    */
-  async function variableScalar(name) {
-    const test = variableRow(name);
-    let text;
-    try {
-      const row = await revealRow(test);
-      text = reader.text((row.closest(SEL.listItem) || row).querySelector(SEL.listItemName) || row);
-    } catch {
-      return null;
+  async function variableValues(names) {
+    const dialog = openSketchName() ? openDialog() : null;
+    if (!dialog || variablesRead.dialog !== dialog) variablesRead = { dialog, values: new Map() };
+    const { values } = variablesRead;
+    const missing = () => names.some((n) => !values.has(n));
+    const collect = () => {
+      for (const row of Array.from(doc.querySelectorAll(SEL.listItem)).reverse()) {
+        const m = /^#([A-Za-z_][A-Za-z0-9_]*) =(.*)$/.exec(reader.text(row.querySelector(SEL.listItemName)));
+        if (!m || values.has(m[1])) continue;
+        let q = null;
+        try {
+          q = scalar(m[2]);
+        } catch {
+          q = null;
+        }
+        values.set(m[1], q);
+      }
+    };
+    const box = missing() ? listScroller() : null;
+    if (missing() && !box) collect();
+    // A second, slower pass, as in revealRow: a busy page can render rows late.
+    for (const wait of box ? [300, 900] : []) {
+      if (!missing()) break;
+      await scrollBox(box, box.scrollHeight, wait);
+      collect();
+      while (missing() && (await stepList(box, { up: true, wait }))) collect();
     }
-    let q = null;
-    try {
-      q = scalar(text.slice(text.indexOf('=') + 1));
-    } catch {
-      q = null;
-    }
-    return q;
+    return new Map(names.map((n) => [n, values.get(n) || null]));
   }
+
+  /** The variables an expression uses, with their values. */
+  const variablesIn = (text) => variableValues(Array.from(new Set(Array.from(text.matchAll(/#([A-Za-z_][A-Za-z0-9_]*)/g), (m) => m[1]))));
 
   /**
    * Work out an expression as Onshape would, to know where to draw: numbers with or without a unit, variables,
@@ -2223,8 +2248,7 @@ function createActions(doc, win, SEL, reader) {
 
   /** lengthOf with the variables read from the feature list. */
   async function lengthNow(text) {
-    const values = new Map();
-    for (const [, name] of text.matchAll(/#([A-Za-z_][A-Za-z0-9_]*)/g)) if (!values.has(name)) values.set(name, await variableScalar(name));
+    const values = await variablesIn(text);
     return lengthOf(text, (name) => values.get(name));
   }
 
@@ -2233,8 +2257,7 @@ function createActions(doc, win, SEL, reader) {
    * happens to be 0 at today's ('10 mm - #w / 2'). Each variable is tried at its own other value.
    */
   async function staysZero(text) {
-    const values = new Map();
-    for (const [, name] of text.matchAll(/#([A-Za-z_][A-Za-z0-9_]*)/g)) if (!values.has(name)) values.set(name, await variableScalar(name));
+    const values = await variablesIn(text);
     const at = (factor) => {
       const tried = new Map(Array.from(values, ([name, q], i) => [name, q && { kind: q.kind, amount: q.amount * factor(i) }]));
       const r = lengthOf(text, (name) => tried.get(name));
@@ -7500,7 +7523,7 @@ function createActions(doc, win, SEL, reader) {
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(withMm(draw, false)), dimensionAt: inDialog(dimensionAt),
     trim: inDialog(trim), offset: inDialog(offset), slot: inDialog(slot), polygon: inDialog(polygon), sketchFillet: inDialog(sketchFillet), zoomTo: inDialog(zoomTo), zoomWindow, offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
-    placingTries, hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
+    placingTries, setAllParts, hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };
 }
 
