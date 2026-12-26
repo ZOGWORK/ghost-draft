@@ -569,7 +569,7 @@ function createActions(doc, win, SEL, reader) {
     const closed = !openDialog();
     if (closed) partsTriedIn = null;
     // Onshape shows the parts again by itself; this only makes sure.
-    if (closed && partsHiddenIn) await restoreParts();
+    if (closed && sketchParts()) await restoreParts();
     return closed && gone;
   }
 
@@ -643,6 +643,7 @@ function createActions(doc, win, SEL, reader) {
     if (view !== undefined && !SEL.namedViews[view]) return { ok: false, reason: 'view must be Top, Front or Right' };
     if (!(await clearSelection())) return selectionFailure();
     press(await revealRow(plane));
+    notePlanes();
     await sleep(300);
     const count = reader.featureCount();
     await activate(SEL.tools.newSketch);
@@ -952,25 +953,41 @@ function createActions(doc, win, SEL, reader) {
     return typeof v === 'number' ? v + ' mm' : String(v);
   }
 
+  const readout = () => reader.text(doc.querySelector(SEL.selectionReadout));
+
+  // Whether Escape dropped the selection the last time. In some browsers it never does (read live 2026-12-25), and a
+  // full second's wait for it at every read made up a fifth of the time a slot took.
+  let escapeDrops = true;
+
+  /**
+   * Drop what a press at (x, y) selected. Escape first: a second press on the same spot within half a second is a
+   * double press, which can leave a selection behind and spoil the next read (seen live: one corner in a row of
+   * profile corners read nothing). A press is the fallback where Escape leaves the readout showing (seen live: a
+   * circle left selected blocked the next extrude's selection check).
+   */
+  async function deselect(vp, x, y) {
+    key('Escape');
+    escapeDrops = !!(await waitFor(() => !readout(), escapeDrops ? 1000 : 200));
+    if (!escapeDrops) {
+      await sleep(400);
+      if (readout()) {
+        await pressCanvas(vp, x, y);
+        await waitFor(() => !readout(), 1000);
+      }
+    }
+    await sleep(200);
+  }
+
   /**
    * Model coordinates [x, y, z] in mm of the sketch point under a viewport press, read from Onshape's
    * selection readout ("Point: 0.000mm 19.060mm -24.919mm"). Presses the point again afterwards to
    * deselect it, since selections in a sketch accumulate. null when the press did not select exactly one
    * point.
    */
-  async function pointAt(vp, x, y) {
-    const readout = () => reader.text(doc.querySelector(SEL.selectionReadout));
+  async function pointAt(vp, x, y, wait = 2500) {
     await pressCanvas(vp, x, y);
-    const text = await waitFor(() => (/^Point:/.test(readout()) ? readout() : null), 2500);
-    // Deselect with Escape: a second press on the same spot within half a second is a double press,
-    // which can leave a selection behind and spoil the next read (seen live: one corner in a row of
-    // profile corners read nothing). A press is the fallback where Escape leaves the readout showing.
-    key('Escape');
-    if (!(await waitFor(() => !readout(), 1000))) {
-      await sleep(400);
-      await pressCanvas(vp, x, y);
-    }
-    await sleep(200);
+    const text = await waitFor(() => (/^Point:/.test(readout()) ? readout() : null), wait);
+    await deselect(vp, x, y);
     if (!text) return null;
     const nums = (text.match(/-?[\d.]+(?=\s*mm)/g) || []).map(Number);
     return nums.length === 3 ? nums : null;
@@ -988,18 +1005,9 @@ function createActions(doc, win, SEL, reader) {
 
   /** The selection readout for a press at (x, y) once it matches pattern (any text when none), or null. */
   async function readoutAt(vp, x, y, pattern, wait = 2500) {
-    const readout = () => reader.text(doc.querySelector(SEL.selectionReadout));
     await pressCanvas(vp, x, y);
     const text = await waitFor(() => (readout() && (!pattern || pattern.test(readout())) ? readout() : null), wait);
-    // As in pointAt: Escape first, a second press where Escape leaves the circle selected (seen live:
-    // a circle left selected blocked the next extrude's selection check).
-    key('Escape');
-    if (!(await waitFor(() => !readout(), 1000))) {
-      await sleep(400);
-      await pressCanvas(vp, x, y);
-      await waitFor(() => !readout(), 1000);
-    }
-    await sleep(200);
+    await deselect(vp, x, y);
     return text;
   }
 
@@ -1077,14 +1085,17 @@ function createActions(doc, win, SEL, reader) {
     });
     key('Escape');
     await sleep(300);
+    const started = Date.now();
     const a = await pointAt(vp, p[0], p[1]);
     const b = await pointAt(vp, q[0], q[1]);
+    // How long to wait below for a point that should be gone: as long as one end took to read, deselecting included.
+    const patience = Math.max(1000, Math.min(2500, (Date.now() - started) / 2));
     // Undo only a line that is known to exist: with nothing drawn, Undo would remove the user's
     // previous edit instead.
     if (!a && !b) return { ok: false, reason: 'Could not read the calibration line; nothing was undone' };
     await activate(SEL.tools.undo);
     await sleep(900);
-    const left = [await pointAt(vp, p[0], p[1]), await pointAt(vp, q[0], q[1])];
+    const left = [await pointAt(vp, p[0], p[1], patience), await pointAt(vp, q[0], q[1], patience)];
     if (left[0] || left[1]) {
       // A point is still there: the line's own end, or a corner of a part that was there all along (seen live
       // 2026-12-25). The line itself tells them apart.
@@ -1280,6 +1291,26 @@ function createActions(doc, win, SEL, reader) {
   let workedRef = { sketch: null, refs: [null, null] };
   const sameSpot = (a, b) => Number(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1);
 
+  // Whether each default plane is hidden, as last seen: name -> true or false. The feature list is virtualized, so this
+  // is read whenever those rows are in the page, as they are when newSketch picks a plane.
+  const planesHidden = new Map();
+  function notePlanes() {
+    for (const r of doc.querySelectorAll(SEL.listItem + '.' + SEL.defaultFeatureClass)) {
+      planesHidden.set(reader.text(r.querySelector(SEL.listItemName)), r.classList.contains(SEL.hiddenRowClass));
+    }
+  }
+
+  /**
+   * What a placement is measured from, in the order to try: the spots on the plane's line that are on the canvas, then
+   * the Origin. A hidden plane has no line to press (seen live 2026-12-25: four presses wasted for each distance). Then
+   * the Origin is all there is, so it gets a second try. Exported for tests.
+   */
+  function placingTries(frame, plane, spots, hidden) {
+    const atOrigin = { ref: frame.origin, via: SEL.origin };
+    if (hidden) return [atOrigin, atOrigin];
+    return [...spots.filter((ref) => onCanvas(frame, [ref])).map((ref) => ({ ref, via: plane })), atOrigin];
+  }
+
   // text: what to type instead of the number, an expression for the coordinate itself (so turned round when that is
   // negative: a dimension is never less than 0).
   async function placeFrom(frame, at, label, distance, which, landed, text) {
@@ -1297,10 +1328,8 @@ function createActions(doc, win, SEL, reader) {
     // dimension to a part's edge, whose typed value never landed). So the line is tried at several
     // reaches, the side away from the shape first, then the Origin.
     const onLine = (reach) => (which ? [ox + reach, oy] : [ox, oy + reach]);
-    const tries = [160 * side, -160 * side, 320 * side, -320 * side]
-      .map((r) => ({ ref: onLine(r), via: plane }))
-      .filter((t) => onCanvas(frame, [t.ref]))
-      .concat([{ ref: frame.origin, via: SEL.origin }]);
+    notePlanes();
+    const tries = placingTries(frame, plane, [160 * side, -160 * side, 320 * side, -320 * side].map(onLine), planesHidden.get(plane));
     // Where parts cover the plane's line, each try costs seconds: the reference that worked last in this sketch first.
     const known = workedRef.sketch === openSketchName() ? workedRef.refs[which] : null;
     if (known) tries.sort((a, b) => sameSpot(b.ref, known) - sameSpot(a.ref, known));
@@ -1654,9 +1683,11 @@ function createActions(doc, win, SEL, reader) {
     return result;
   }
 
-  // The sketch Ghost Draft hid the parts in. A cancelled sketch brings them back by itself, a closed one
-  // leaves them hidden (both seen live 2026-12-22), so closeSketch shows them again.
-  let partsHiddenIn = null;
+  // The sketch Ghost Draft hid the parts in, and which: { sketch, names }, names null for all of them. A cancelled
+  // sketch brings them back by itself, a closed one leaves them hidden (both seen live 2026-12-22), so closeSketch
+  // shows them again. Kept on the page like HIDDEN_KEY: forgotten, they could not be told from parts the user hid.
+  const SKETCH_KEY = '__ghostDraftSketchParts';
+  const sketchParts = () => win[SKETCH_KEY] || null;
   let partsTriedIn = null;
   // The open sketch's measured view, kept for later dimensions in it: the camera does not move while
   // sketching, and each measurement draws and undoes a line. Forgotten when a sketch opens or closes.
@@ -1679,12 +1710,12 @@ function createActions(doc, win, SEL, reader) {
     return rows;
   }
 
-  /** Every part as name -> hidden, read through the whole virtualized parts list. */
-  async function partVisibility() {
-    const seen = new Map();
-    const take = () => {
-      for (const r of partRowsInPage()) seen.set(reader.text(r), r.classList.contains(SEL.hiddenRowClass));
-    };
+  /**
+   * Run visit() with every stretch of the virtualized parts list in the page, from the top, and end at the top. Onshape
+   * keeps rows above and below the visible ones in the page, so each step brings the last row in the page to the top.
+   * That row has to be in the page again after the step, else rows between could have been missed: then a short step.
+   */
+  async function walkParts(visit) {
     const box = partsScroller();
     const scrollTo = async (top) => {
       box.scrollTop = top;
@@ -1692,16 +1723,64 @@ function createActions(doc, win, SEL, reader) {
       await sleep(250);
     };
     if (box && box.scrollTop) await scrollTo(0);
-    take();
+    await visit();
     if (box) {
       for (let i = 0; i < 200 && box.scrollTop + box.clientHeight < box.scrollHeight - 2; i++) {
-        await scrollTo(box.scrollTop + Math.max(60, box.clientHeight - 40));
-        take();
+        const from = box.scrollTop;
+        const short = Math.max(60, box.clientHeight - 40);
+        const last = partRowsInPage().pop();
+        const name = last && reader.text(last);
+        const far = last ? last.getBoundingClientRect().top - box.getBoundingClientRect().top : 0;
+        await scrollTo(from + Math.max(short, far));
+        if (far > short && !(await waitFor(() => partRowsInPage().some((r) => reader.text(r) === name), 1000))) {
+          await scrollTo(from + short);
+        }
+        await visit();
       }
       // Back to the top, where the Parts heading and its eye are.
       if (box.scrollTop) await scrollTo(0);
     }
+  }
+
+  const isHidden = (row) => row.classList.contains(SEL.hiddenRowClass);
+
+  /** Every part as name -> hidden. Two parts of one name, one hidden and one not: the name reads null. */
+  async function partVisibility() {
+    const seen = new Map();
+    await walkParts(() => {
+      for (const r of partRowsInPage()) {
+        const n = reader.text(r);
+        seen.set(n, seen.has(n) && seen.get(n) !== isHidden(r) ? null : isHidden(r));
+      }
+    });
     return seen;
+  }
+
+  /**
+   * Hide or show the named parts with each row's own eye, which selects nothing, in one walk through the list (a
+   * second one for a press that was lost). Returns { done, left }: names no longer in the list are in neither.
+   */
+  async function setPartsShown(names, show) {
+    const wanted = new Set(names);
+    const rows = () => partRowsInPage().filter((r) => wanted.has(reader.text(r)));
+    const wrong = () => rows().filter((r) => isHidden(r) === show);
+    const seen = new Set();
+    let left = new Set();
+    for (let i = 0; i < 2 && (!i || left.size); i++) {
+      left = new Set();
+      await walkParts(async () => {
+        for (const row of wrong()) {
+          const eye = row.querySelector(SEL.rowEye);
+          if (eye) press(eye);
+        }
+        await waitFor(() => !wrong().length, 3000);
+        // Read here, with the rows in the page, rather than in a walk of its own.
+        for (const r of rows()) seen.add(reader.text(r));
+        for (const r of wrong()) left.add(reader.text(r));
+      });
+    }
+    const there = names.filter((n) => seen.has(n));
+    return { done: there.filter((n) => !left.has(n)), left: there.filter((n) => left.has(n)) };
   }
 
   /**
@@ -1730,39 +1809,34 @@ function createActions(doc, win, SEL, reader) {
    * Hide every part for the rest of the open sketch, tried once per sketch. In a crowded Part Studio a
    * press meant for the sketch can take a part's edge that lies under it on screen, and the Dimension
    * tool then waits for a third pick and opens no value box (seen live 2026-12-22: a rectangle's side on
-   * a part's edge). Parts the user hid already mean a view they chose: then nothing is hidden, so
-   * showing all parts again later cannot undo their choice.
+   * a part's edge). With parts hidden already, by the user or by showOnly, only the others are hidden, one by one, and
+   * only those are shown again later. True once no part shows.
    */
   async function hidePartsForSketch() {
     const name = openSketchName();
     if (!name) return false;
-    if (partsTriedIn === name) return partsHiddenIn === name;
+    const before = sketchParts();
+    if (partsTriedIn === name) return !!before && before.sketch === name;
     partsTriedIn = name;
     const parts = await partVisibility();
     if (!parts.size) return true;
-    if (Array.from(parts.values()).some((hidden) => hidden)) return false;
-    // Recorded before the press: a hide that takes longer than the wait still has to be undone by
-    // closeSketch. No part was hidden before, so showing them all again is always right.
-    partsHiddenIn = name;
-    return setAllParts(false);
+    const states = Array.from(parts);
+    // Which of two parts with one name the user hid cannot be told afterwards.
+    if (states.some(([, hidden]) => hidden === null)) return false;
+    const showing = states.filter(([, hidden]) => !hidden).map(([n]) => n);
+    // Recorded before the press: a hide that takes longer than the wait still has to be undone by closeSketch. What an
+    // earlier sketch left hidden (one the user closed by hand) is still to be shown again too.
+    const all = before ? before.names === null : showing.length === parts.size;
+    win[SKETCH_KEY] = { sketch: name, names: all ? null : Array.from(new Set([...(before ? before.names : []), ...showing])) };
+    if (!showing.length) return true;
+    if (showing.length === parts.size) return setAllParts(false);
+    return !(await setPartsShown(showing, false)).left.length;
   }
 
   // Kept on the page, not in this closure: Ghost Draft can be injected again before showAgain() is called, and
   // the parts would then stay hidden with nothing knowing of it.
   const HIDDEN_KEY = '__ghostDraftHiddenParts';
   const hiddenByShowOnly = () => win[HIDDEN_KEY] || (win[HIDDEN_KEY] = []);
-
-  /** Press one part row's own eye until the row is hidden or shown as asked. Nothing gets selected. */
-  async function setPartShown(name, show) {
-    const row = (await revealRow(name)).closest(SEL.listItem);
-    if (!isPartRow(row)) return false;
-    const done = () => row.classList.contains(SEL.hiddenRowClass) !== show;
-    if (done()) return true;
-    const eye = row.querySelector(SEL.rowEye);
-    if (!eye) return false;
-    press(eye);
-    return !!(await waitFor(done, 3000));
-  }
 
   /**
    * Hide every other part, so that a face or an edge of the named part(s) can be picked in a crowded Part
@@ -1781,43 +1855,36 @@ function createActions(doc, win, SEL, reader) {
     const seen = await partVisibility();
     const missing = names.filter((n) => !seen.has(n));
     if (missing.length) return { ok: false, reason: 'No part named ' + missing.join(', ') };
+    const twins = Array.from(seen).filter(([, hidden]) => hidden === null).map(([n]) => n);
+    if (twins.length) return { ok: false, reason: 'Two parts are named ' + twins.join(', ') + ', one hidden and one not: rename one first' };
     const away = names.filter((n) => seen.get(n));
     if (away.length) return { ok: false, reason: away.join(', ') + ' is hidden, and not by showOnly: ask the user before showing it' };
     const others = Array.from(seen).filter(([n, hidden]) => !hidden && !names.includes(n)).map(([n]) => n);
-    for (const n of others) {
-      if (!(await setPartShown(n, false))) {
-        const back = await showAgain();
-        return { ok: false, reason: 'Could not hide ' + n + (back.ok ? '; the others are shown again' : '; ' + back.reason) };
-      }
-      hiddenByShowOnly().push(n);
+    hiddenByShowOnly().push(...others);
+    const { left } = await setPartsShown(others, false);
+    if (left.length) {
+      const back = await showAgain();
+      return { ok: false, reason: 'Could not hide ' + left.join(', ') + (back.ok ? '; the others are shown again' : '; ' + back.reason) };
     }
     return { ok: true, showing: names, hidden: others };
   }
 
   /** Show the parts showOnly hid, and only those. */
   async function showAgain() {
-    const left = [];
-    const shown = [];
-    for (const n of hiddenByShowOnly()) {
-      let ok;
-      try {
-        ok = await setPartShown(n, true);
-      } catch {
-        // Gone from the list since (merged into another part, or undone): nothing to show.
-        continue;
-      }
-      (ok ? shown : left).push(n);
-    }
+    // A part gone from the list since (merged into another, or undone) has nothing to show.
+    const { done: shown, left } = hiddenByShowOnly().length ? await setPartsShown(hiddenByShowOnly(), true) : { done: [], left: [] };
     win[HIDDEN_KEY] = left;
     return { ok: !left.length, shown, reason: left.length ? 'Still hidden: ' + left.join(', ') : undefined };
   }
 
   /** Show the parts this session hid for a sketch again, once the sketch is closed or cancelled. */
   async function restoreParts() {
-    if (!partsHiddenIn) return null;
-    const parts = await partVisibility();
-    const ok = !Array.from(parts.values()).some((hidden) => hidden) || (await setAllParts(true));
-    if (ok) partsHiddenIn = null;
+    const { names } = sketchParts() || {};
+    if (names === undefined) return null;
+    let ok;
+    if (names) ok = !(await setPartsShown(names, true)).left.length;
+    else ok = !Array.from((await partVisibility()).values()).some((hidden) => hidden !== false) || (await setAllParts(true));
+    if (ok) win[SKETCH_KEY] = null;
     return ok;
   }
 
@@ -5840,7 +5907,7 @@ function createActions(doc, win, SEL, reader) {
     // Inside the slot but clear of the centre line's pick zone: step out a few px at a time.
     // Only with every part hidden: a part in view under the slot answers with its own face's area at every spot
     // (seen live 2026-12-25: a 20 mm slot worked out as 47.5).
-    const alone = partsHiddenIn === openSketchName();
+    const alone = !!sketchParts() && sketchParts().sketch === openSketchName();
     const readArea = async () => {
       if (!alone) return null;
       // The middle first, then nearer the ends: the length's label and line can sit over the middle.
@@ -6798,7 +6865,7 @@ function createActions(doc, win, SEL, reader) {
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(withMm(draw, false)), dimensionAt: inDialog(dimensionAt),
     trim: inDialog(trim), offset: inDialog(offset), slot: inDialog(slot), polygon: inDialog(polygon), sketchFillet: inDialog(sketchFillet), zoomTo: inDialog(zoomTo), zoomWindow, offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
-    hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
+    placingTries, hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };
 }
 

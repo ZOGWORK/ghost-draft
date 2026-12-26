@@ -171,7 +171,7 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 - Press lines about 30% along. The middle can sit on a plane's line, and the wrong thing gets picked.
 - `constrain` returning `ok` doesn't prove that it took the right thing. Read `took`: the length or point should be the one you meant. Then the state, then the flex test.
 - Circles under 24 px across are refused. Zoom in first: `await G.zoomTo({ from: [0, -20], to: [50, 20] })` right after `newSketch`, with two corners of the area you will draw in. The Origin always stays in view.
-- `draw` snaps to what is near, which often adds the Horizontal, Vertical or Coincident that you want. In a tab with other parts it can also snap to them: use `showOnly` before `newSketch`.
+- `draw` snaps to what is near, which often adds the Horizontal, Vertical or Coincident that you want. In a tab with other parts it can also snap to them: call `hideParts()` after `newSketch` (shapes do that by themselves).
 - `fillet` and `chamfer` take edges from one view, or from a list of views, in one feature. Put edges of the same size in one feature. Edges seen end-on or hidden can't be picked. If another part is in the way, use `showOnly`.
 - `hole`, `fillet` and `chamfer` sizes take a number or text with a variable in it, such as `'#hole_d'` or `'#thk / 4'`.
 - `hole` goes the way that an extrude from the same sketch goes. When the part is on the other side, give `opposite: true` and `scope`.

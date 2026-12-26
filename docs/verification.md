@@ -16,6 +16,32 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Sketching with some parts hidden, and faster (0.58.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, 56 parts of which 30
+were hidden by hand, and the default planes Top, Front and Right hidden too.
+
+| Check | Result |
+| --- | --- |
+| `showOnly('Part 56')`, then `showAgain()` | the 25 parts that showed are hidden, then shown |
+| `newSketch('Top')`, `zoomTo`, `slot` from [-4, 7] to [3, 7], width 4 (`Sketch 64`) | all parts hidden while drawing, area 40.566, fully defined |
+| `closeSketch()` | `partsShown: true` |
+| `Extrude 65`, 3 mm Remove through Part 56 | 2569.90835 mm³, computed 2569.90835 (2691.60746 before) |
+| the parts that show after closing that sketch, and after cancelling three others | the same 25 |
+
+Times, from a recording of every press during the same slot:
+
+| Step | Before | After |
+| --- | --- | --- |
+| `showOnly`, 25 parts to hide | 60 s (0.57.0, 24 parts) | 7.5 s |
+| `showAgain` | not timed | 12 s |
+| hiding the parts for a sketch | 31 s (first version of this change; 0.57.0 hid none here) | 12.5 s |
+| the slot without that | 90 s | 81 s |
+
+Escape never dropped a selection in this browser: every read waited a second for it and then pressed again.
+
+Not run live: a placement with the default planes showing (its order is as before), and two parts of one name.
+
 ## Labels of every size, and equal: false (0.57.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, 7.7 to 8.8 px/mm
@@ -43,8 +69,8 @@ Found on the way and fixed:
 - `zoomTo` called twice with the same area said that the view did not zoom.
 
 One failure without a known cause: of four slots drawn like this one, one stopped with "The slot's place was not set" and was
-cancelled. Old parts cover the planes there, so all four were placed from the Origin, the last thing tried. The reason now
-says what was measured.
+cancelled. The default planes are hidden in that tab (found with 0.58.0), so all four were placed from the Origin, the last
+thing tried. The reason now says what was measured.
 
 Not run live: the labels of `cornerCircles` and of a sloping slot, and planes other than Top. The radius of rounded corners
 has no label.
