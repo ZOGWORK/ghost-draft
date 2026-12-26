@@ -2745,6 +2745,7 @@ describe('rows found faster, and nothing left selected out of the page (0.62.0)'
       expect(nameOf(await gd.revealRow('Part ' + n))).toBe('Part ' + n);
     }
     await expect(gd.revealRow('Sketch 99')).rejects.toThrow(/Sketch 99/);
+    await expect(gd.revealRow(undefined)).rejects.toThrow(/No row named "undefined"/);
   });
 
   it('takes the last row of a variable that is defined twice', async () => {

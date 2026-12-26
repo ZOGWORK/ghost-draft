@@ -325,7 +325,7 @@ function createActions(doc, win, SEL, reader) {
    * with last: true (see variableRow) finds the last row it fits, so a row that happens to be in the page is not enough.
    */
   async function revealRow(name) {
-    const last = !!name.last;
+    const last = !!(name && name.last);
     try {
       if (last && listScroller()) throw new Error('No row ' + name.label + ' in the feature list');
       return rowLabel(name);
