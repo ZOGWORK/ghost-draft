@@ -3181,12 +3181,14 @@ function createActions(doc, win, SEL, reader) {
    * How a person keeps a bolt circle from turning: a hole level with the centre or upright from it ({ holes: [k],
    * axis }), else two holes level with or upright from each other ({ holes: [i, j], axis }). axis is the coordinate
    * that is the same: 1 for level (Horizontal), 0 for upright (Vertical). null when the angle allows neither.
+   * crowded: another circle on the centre is dimensioned already. Its lines run to the right and up from there, over a
+   * hole at 0 or 90 degrees, so those two come last.
    */
-  function boltHold(o) {
+  function boltHold(o, crowded = false) {
     const angles = boltAngles(o);
     const multiple = (a, of) => Math.abs(a / of - Math.round(a / of)) * of < 1e-6;
-    for (const [off, axis] of [[0, 1], [90, 0]]) {
-      const k = angles.findIndex((a) => multiple(a - off, 180));
+    for (const [off, axis] of crowded ? [[180, 1], [270, 0]] : [[0, 1], [90, 0]]) {
+      const k = angles.findIndex((a) => multiple(a - off, crowded ? 360 : 180));
       if (k >= 0) return { holes: [k], axis };
     }
     for (const [off, axis] of [[180, 1], [0, 0]]) {
@@ -3195,7 +3197,7 @@ function createActions(doc, win, SEL, reader) {
         if (j > 0) return { holes: [i, j], axis };
       }
     }
-    return null;
+    return crowded ? boltHold(o) : null;
   }
 
   function boltProblem(o) {
@@ -4143,15 +4145,30 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
+   * Concentric between the pitch circle and an earlier circle on the same centre (with), or null: the pitch circle is
+   * pressed between two holes, down and to the left, where neither the polygon nor a dimension of that centre runs.
+   */
+  async function boltConcentric(frame, { count, pitchDiameter, center, angle = 0 }, earlier, landed) {
+    const R = pitchDiameter / 2;
+    if (!earlier || R * (1 - Math.cos(Math.PI / count)) * frame.pxPerMm < 7) return null;
+    if (Math.abs(earlier.diameter / 2 - R) * frame.pxPerMm < 8) return null;
+    const off = (a) => Math.abs(((((a - 225) % 360) + 540) % 360) - 180);
+    const between = boltAngles({ count, angle }).map((a) => a + 180 / count).sort((a, b) => off(a) - off(b))[0];
+    const at = (r, deg) => toPx(frame, [center[0] + r * Math.cos((deg * Math.PI) / 180), center[1] + r * Math.sin((deg * Math.PI) / 180)]);
+    return tieCircle('Concentric', [at(R, between), at(earlier.diameter / 2, 270)], async () => (await landed[0]()) && landed[1]());
+  }
+
+  /**
    * A bolt circle the way a person draws one: count equal holes evenly round a construction pitch circle. Onshape's
    * Circumscribed polygon gives that circle with a regular polygon in it, whose corners are the hole centres, so the
    * spacing takes no angle and no dimension. The centre is placed like any circle's, one constraint keeps it from
    * turning (see boltHold), and there are two sizes: the pitch circle's and one hole's. angle: where the first hole is,
    * in degrees from +u towards +v. drawn: the geometry already in the sketch, which the pitch circle's label keeps off (a
-   * press for a label on another curve picks that curve instead).
+   * press for a label on another curve picks that curve instead). ties, around and options.related: as in placedCircle,
+   * so that the holes belong to the flange or the bore they go round, and move with it.
    */
-  async function placedBoltCircle(options, frame, drawn = []) {
-    const { count, pitchDiameter, diameter, center, typed = {} } = options;
+  async function placedBoltCircle(options, frame, { drawn = [], ties = {}, around } = {}) {
+    const { count, pitchDiameter, diameter, center, related = [], typed = {} } = options;
     const vp = viewport();
     const r = (diameter / 2) * frame.pxPerMm;
     if (r < 12) return { ok: false, reason: 'Too small on screen to pick: zoom in (zoomTo)' };
@@ -4160,7 +4177,7 @@ function createActions(doc, win, SEL, reader) {
     const reach = R * frame.pxPerMm + r;
     if (!onCanvas(frame, [[c[0] - reach, c[1] - reach], [c[0] + reach, c[1] + reach], frame.origin])) return { ok: false, reason: 'Shape or Origin off screen: zoom out' };
     const holes = boltHoles(options);
-    const hold = boltHold(options);
+    const hold = boltHold(options, !!ties.both);
     const io = constructionPicks(frame);
     const angles = boltAngles(options);
     const { result: ring, problem } = await asConstruction(io, async () => {
@@ -4180,20 +4197,28 @@ function createActions(doc, win, SEL, reader) {
       key('Escape');
       await sleep(300);
       const held = hold.holes.map((k) => toPx(frame, holes[k]));
-      const keep = () => held.length === 1 && center[hold.axis] === 0
+      const onPlane = held.length === 1 && center[hold.axis] === 0 && !related[hold.axis];
+      const landed = [landedAt(frame, center, 0), landedAt(frame, center, 1)];
+      const concentric = await boltConcentric(frame, options, ties.both, landed);
+      const keep = () => onPlane
         ? constrain('Coincident', [held[0], zeroPlane(frame, hold.axis)])
         : constrain(hold.axis ? 'Horizontal' : 'Vertical', held.length === 1 ? [c, held[0]] : held);
       // Before the centre's dimensions where it has any: their lines run from it through a hole level with it or upright
       // from it, and take the press (seen live 2026-12-25). A hole held on a plane needs the centre there first.
-      const early = center.some((x) => x !== 0) && !(held.length === 1 && center[hold.axis] === 0);
+      const early = !concentric && (center.some((x) => x !== 0) || related.some(Boolean)) && !onPlane;
       let turn = early ? await keep() : null;
       const placed = [];
-      if (center[0] === 0 && center[1] === 0) placed.push(await constrain('Coincident', [c, SEL.origin]));
+      if (concentric) placed.push(concentric);
+      else if (center[0] === 0 && center[1] === 0 && !related.some(Boolean)) placed.push(await constrain('Coincident', [c, SEL.origin]));
       else {
         const above = Math.min(c[1] - reach, frame.origin[1]) - 45;
         const beside = Math.max(c[0] + reach, frame.origin[0]) + 45;
-        placed.push(await placeFrom(frame, c, [(c[0] + frame.origin[0]) / 2, above], center[0], 0, landedAt(frame, center, 0), typed.center && typed.center[0]));
-        placed.push(await placeFrom(frame, c, [beside, (c[1] + frame.origin[1]) / 2], center[1], 1, landedAt(frame, center, 1), typed.center && typed.center[1]));
+        const labels = [[(c[0] + frame.origin[0]) / 2, above], [beside, (c[1] + frame.origin[1]) / 2]];
+        for (const [i, [tie, name]] of [[ties.u, 'Vertical'], [ties.v, 'Horizontal']].entries()) {
+          placed.push((tie && (await tieCircle(name, [c, toPx(frame, tie.center)], landed[i]))) ||
+            (related[i] ? await placeRelated(frame, { center, diameter: pitchDiameter + diameter }, i, related[i], around, landed[i])
+              : await placeFrom(frame, c, labels[i], center[i], i, landed[i], typed.center && typed.center[i])));
+        }
       }
       if (!placed.every((d) => d && d.ok)) return { ok: false, placed, reason: 'The centre of the bolt circle was not placed' };
       if (!turn) turn = await keep();
@@ -4225,7 +4250,8 @@ function createActions(doc, win, SEL, reader) {
       const ok = found && state === 'defined';
       return {
         ok, placed, turn, size, read, state,
-        labels: labelsOf(frame, [[size.kind === 'diameter' ? 'pitchDiameter' : 'half the pitchDiameter', size, size.expected], ['u', placed[0]], ['v', placed[1]]]),
+        labels: labelsOf(frame, [[size.kind === 'diameter' ? 'pitchDiameter' : 'half the pitchDiameter', size, size.expected],
+          ...[0, 1].map((i) => [related[i] ? related[i].name : 'uv'[i], placed[i]])]),
         reason: ok ? undefined : found ? 'The pitch circle is in place but the sketch reads ' + state : 'The pitch circle or a hole centre is not where it should be',
       };
     });
@@ -4281,8 +4307,9 @@ function createActions(doc, win, SEL, reader) {
    * cornerRadius rounds all four corners with one radius (see placedRounded).
    * equal: false on a circle gives it its own diameter, and no later circle is made Equal to it.
    * A circle level with an earlier one, upright from it or on its centre is tied to it instead of getting the same
-   * distance again (see circleTies); align: false on a circle keeps it out of that, both ways.
-   * A coordinate of a circle's or rectangle's center can be { of, edge, by } or { of, by }, measured from an earlier shape (see relatedTo).
+   * distance again (see circleTies); align: false on a circle keeps it out of that, both ways. A bolt circle's centre is
+   * tied to an earlier circle the same way.
+   * A coordinate of a circle's, bolt circle's or rectangle's center can be { of, edge, by } or { of, by }, measured from an earlier shape (see relatedTo).
    * A circle with the same diameter as an earlier one gets an Equal constraint to it instead of its own
    * diameter. Drawing stops at the first shape that fails; ok needs every shape drawn, placed and read
    * back, and the sketch fully defined.
@@ -4363,8 +4390,8 @@ function createActions(doc, win, SEL, reader) {
       if (o.equal !== undefined && (kinds[0] !== 'circle' || typeof o.equal !== 'boolean')) {
         return { ok: false, reason: 'Shape ' + i + ': equal is for a circle, and true or false' };
       }
-      if (o.align !== undefined && (kinds[0] !== 'circle' || typeof o.align !== 'boolean')) {
-        return { ok: false, reason: 'Shape ' + i + ': align is for a circle, and true or false' };
+      if (o.align !== undefined && (!['circle', 'boltCircle'].includes(kinds[0]) || typeof o.align !== 'boolean')) {
+        return { ok: false, reason: 'Shape ' + i + ': align is for a circle or a boltCircle, and true or false' };
       }
       const at = Array.isArray(o.center) && o.center.length === 2 ? o.center : null;
       if (kinds[0] === 'circle' && !(at && finiteMm(o.diameter, ...at) && o.diameter > 0)) {
@@ -4398,7 +4425,11 @@ function createActions(doc, win, SEL, reader) {
       }
       if (kind === 'profile') r = await drawProfile(options, frame);
       if (kind === 'cornerCircles') r = await placedCornerCircles(options, frame);
-      if (kind === 'boltCircle') r = await placedBoltCircle(options, frame, drawnBefore(list, list.indexOf(item)));
+      // The same for the centre of a circle and of a bolt circle: how each coordinate is given, and what it lines up with.
+      const related = options.related || [];
+      const where = [0, 1].map((k) => (related[k] ? related[k].key : options.typed && options.typed.center && options.typed.center[k]));
+      const ties = options.align !== false && ['circle', 'boltCircle'].includes(kind) ? circleTies(options.center, where, lined) : {};
+      if (kind === 'boltCircle') r = await placedBoltCircle(options, frame, { drawn: drawnBefore(list, list.indexOf(item)), ties, around });
       if (kind === 'mirror') r = await mirrorShapes(frame, [].concat(options.of).map((k) => list[k]), options.about);
       if (kind === 'pattern') {
         const avoid = drawnBefore(list, list.indexOf(item)).flatMap((g) => g.points);
@@ -4411,9 +4442,6 @@ function createActions(doc, win, SEL, reader) {
         // equal: false keeps a circle out of it: the same size today, for another purpose.
         const alone = options.equal === false;
         const twin = alone ? undefined : circles.find((c) => c.diameter === options.diameter && c.text === text);
-        const related = options.related || [];
-        const where = [0, 1].map((k) => (related[k] ? related[k].key : options.typed && options.typed.center && options.typed.center[k]));
-        const ties = options.align === false ? {} : circleTies(options.center, where, lined);
         r = await placedCircle({ diameter: options.diameter, center: options.center, equalTo: twin && twin.center, ties, related, around, typed: options.typed }, frame);
         if (r.ok && !twin && !alone) circles.push({ diameter: options.diameter, center: options.center, text });
         if (r.ok && options.align !== false) lined.push({ diameter: options.diameter, center: options.center, text: where });
@@ -4429,7 +4457,7 @@ function createActions(doc, win, SEL, reader) {
       const detail = r.ok ? undefined : Object.fromEntries(Object.entries(r).filter(([k]) => !['ok', 'reason', 'state', 'frame'].includes(k)));
       done.push({
         kind, ok: !!r.ok, reason: r.reason, state: r.state, labels: r.labels, equal: r.equal ? !!r.equal.ok : undefined,
-        tied: kind === 'circle' && r.placed ? r.placed.map((d) => d && d.constraint).filter(Boolean) : undefined,
+        tied: ['circle', 'boltCircle'].includes(kind) && r.placed ? r.placed.map((d) => d && d.constraint).filter(Boolean) : undefined,
         construction: options.construction ? !!(construction && construction.ok) : undefined, detail,
       });
       if (!r.ok) break;
@@ -4487,7 +4515,7 @@ function createActions(doc, win, SEL, reader) {
         resolved.push(item);
         continue;
       }
-      const own = kind === 'circle' || kind === 'rectangle' ? await resolveRelated(item[kind], resolved) : { options: item[kind] };
+      const own = ['circle', 'rectangle', 'boltCircle'].includes(kind) ? await resolveRelated(item[kind], resolved) : { options: item[kind] };
       if (own.problem) return { ok: false, reason: 'Shape ' + i + ': ' + own.problem };
       const r = kind === 'profile' ? await resolveProfile(item[kind]) : await resolveSizes(own.options, keys);
       if (r.problem) return { ok: false, reason: 'Shape ' + i + ': ' + r.problem };

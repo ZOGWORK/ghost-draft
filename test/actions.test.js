@@ -3087,6 +3087,24 @@ describe('bolt circle (0.63.0)', () => {
     }
   });
 
+  it('keeps off the lines of a circle dimensioned on the same centre (0.73.0)', () => {
+    // They run to the right and up from the centre: the hole on the left, below, or a pair that mirrors itself.
+    expect(gd.boltHold(bolt(), true)).toEqual({ holes: [2], axis: 1 });
+    expect(gd.boltHold(bolt({ count: 3, angle: -90 }), true)).toEqual({ holes: [0], axis: 0 });
+    expect(gd.boltHold(bolt({ count: 3 }), true)).toEqual({ holes: [1, 2], axis: 0 });
+    expect(gd.boltHold(bolt({ count: 3, angle: 90 }), true)).toEqual({ holes: [1, 2], axis: 1 });
+    expect(gd.boltHold(bolt({ angle: 10 }), true)).toBeNull();
+  });
+
+  it('takes a centre from an earlier shape, and says when it cannot (0.73.0)', async () => {
+    const { gd: open } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+    const plate = { rectangle: { width: 80, height: 50, center: [0, 0] } };
+    const why = async (center, o) => (await open.shapes([plate, { boltCircle: bolt({ center, ...o }) }])).reason;
+    expect(await why([{ of: 3, edge: 'right', by: 25 }, 0])).toMatch(/^Shape 1: center: of must be the index/);
+    expect(await why([{ of: 0, edge: 'top', by: 25 }, 0])).toMatch(/u needs edge: 'left' or 'right'/);
+    expect(await why([0, 0], { align: 'no' })).toMatch(/align is for a circle or a boltCircle/);
+  });
+
   it('refuses what cannot be drawn, before anything is', async () => {
     expect(gd.boltProblem(bolt())).toBeNull();
     expect(gd.boltProblem(bolt({ count: 2 }))).toMatch(/3 to 36/);
