@@ -16,6 +16,30 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Faster read-backs, and the fillet's helper line (0.64.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505). All sketches were cancelled after.
+
+| Check | Before | After |
+| --- | --- | --- |
+| `zoomTo` on Front, [0, 0] to [50, 50], 4.93 px/mm | 33 s | 21 s |
+| L-bracket outline on Front from `#base_len`, `#wall_len` and `#thk` twice | 181 s | 120, 122 and 126 s; `ok: true`, `defined`, area 564 mm² each time (computed 564) |
+| `slot` from [-4, 7] to [3, 7], width 4, on Top | 81 s | 73 s; `defined`, area 40.566 |
+| Ø 60 outline with a bolt circle of 4 holes | 96 s | 78 s; `defined` |
+| `sketchFillet` 6 mm in the bracket's inner corner, radius known from before | 14 s | 10 s; `defined` |
+| the same in a page where no radius was typed yet | 23 s, helper line left | 37 s; four steps undone, `defined` |
+
+Found on the way, and changed:
+
+- The first faster version read nothing at the bracket's corner [50, 6], five times out of five, right after [50, 0]. A press shows
+  the constraint icons of that corner about 40 px from it, there on the next corner, 30 px away. A press 1.2 s after the last one still
+  met the icon and one after 1.3 s did not, wherever the pointer was. With the wait all six corners read, four rounds out of four.
+- `sketchFillet` returned `ok: true` with `primed.undone: 0` and `underdefined`: its helper line was still there. The spot where it
+  looked for the line had a point of another sketch, twice out of two. The same code was in earlier versions.
+
+Not run live: a helper line for which no empty spot is found, and one that cannot be read once drawn (the second is in the unit
+tests).
+
 ## Bolt circles, and variables defined twice (0.63.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows, Top plane at 3.86 px/mm. Onshape's Circumscribed polygon
