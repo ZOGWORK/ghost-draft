@@ -2,6 +2,17 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.69.0
+
+- Sketching is faster again, after measuring where the time goes: a bracket outline takes 73 s instead of 88, a slot 56 s instead
+  of 66, with the same constraints and dimensions.
+  - A press that is read no longer waits a fixed time first; the readout itself is waited for.
+  - A dimension no longer looks for an older one under its label before it is placed (2 s each). That is looked at only when it has to
+    be undone, and Redo takes back an Undo that hit something else.
+  - A corner between two lines or arcs that are read anyway is not read on its own as well.
+- Coincident, Horizontal, Vertical, Parallel, Perpendicular, Tangent, Equal and Midpoint are turned on with Onshape's own keys when the
+  toolbar is too narrow to show them. The tool that comes up is checked, and the tool search is still used when it is another one.
+
 ## 0.68.0
 
 - `profile` constrains arcs as a person does. An arc that runs smoothly into the line after it gets Tangent there too, where only

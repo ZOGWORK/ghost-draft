@@ -158,10 +158,39 @@ function createActions(doc, win, SEL, reader) {
     return el;
   }
 
+  // Keys that did not bring their tool up, so not tried again: a user can give a key to something else.
+  const deadKeys = new Set();
+
+  /**
+   * Turn on a sketch tool that is not showing with its key, as a person does. The toolbar then shows it as the active
+   * one, which is the check that the key belongs to it here. Returns its element, or null for the tool search.
+   */
+  async function byKey(name) {
+    const stroke = SEL.toolKeys[name];
+    if (!stroke || deadKeys.has(name) || !openSketchName()) return null;
+    checkTab();
+    // Sent to a focused field the key would be typed into it.
+    if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.blur) doc.activeElement.blur();
+    key(...stroke);
+    const on = await waitFor(() => {
+      try {
+        const el = tool(name);
+        return el.classList.contains(SEL.activeToolClass) ? el : null;
+      } catch {
+        return null;
+      }
+    }, 600, 25);
+    if (on) return on;
+    deadKeys.add(name);
+    key('Escape');
+    await sleep(300);
+    return null;
+  }
+
   /**
    * Make a toolbar tool the active one. A narrow window folds the tools that do not fit out of the page
-   * entirely, so when the tool is not showing it is opened through Onshape's own "Search tools" box
-   * (Alt+C), which lists every tool by name.
+   * entirely, so when the tool is not showing it is turned on with its key, or else through Onshape's own
+   * "Search tools" box (Alt+C), which lists every tool by name but takes seconds.
    */
   async function activate(name) {
     let el = null;
@@ -174,6 +203,11 @@ function createActions(doc, win, SEL, reader) {
       if (!el.classList.contains(SEL.activeToolClass)) press(el);
       await sleep(250);
       return el;
+    }
+    const keyed = await byKey(name);
+    if (keyed) {
+      await sleep(100);
+      return keyed;
     }
     const trigger = doc.querySelector(SEL.toolSearchTrigger);
     if (!trigger) throw new Error('No toolbar tool named "' + name + '" is showing, and there is no tool search');
@@ -438,7 +472,7 @@ function createActions(doc, win, SEL, reader) {
   let lastPress = { at: 0, x: NaN, y: NaN };
 
   /** Press the viewport at a point given in px from its centre, moving the pointer there first. */
-  async function pressCanvas(vp, dx, dy, beforePress, double = false) {
+  async function pressCanvas(vp, dx, dy, beforePress, double = false, { hover = 120, settle = 250 } = {}) {
     // Never on the view cube: that turns the view, and every press after it is in the wrong place. The caller finds
     // that its press took nothing, as with any other miss.
     const box = vp.el.getBoundingClientRect();
@@ -446,14 +480,17 @@ function createActions(doc, win, SEL, reader) {
     const x = vp.cx + dx;
     const y = vp.cy + dy;
     move(vp, x, y);
-    await sleep(120);
+    await sleep(hover);
     const since = Date.now() - lastPress.at;
     if (since < 550 && Math.hypot(x - lastPress.x, y - lastPress.y) < 8) await sleep(550 - since);
     lastPress = { at: Date.now(), x, y };
     if (beforePress) beforePress();
     press(vp.el, { x, y, target: vp.el, double, shift: shiftHeld });
-    await sleep(250);
+    if (settle) await sleep(settle);
   }
+
+  // A press whose readout is waited for next: that wait is the settling, so a fixed one on top is lost time.
+  const READING = { hover: 60, settle: 0 };
 
   /**
    * Wait until the constraint icons of the last press are gone, before a press beside it that is read. Onshape shows a
@@ -1079,7 +1116,7 @@ function createActions(doc, win, SEL, reader) {
    */
   async function pointAt(vp, x, y, wait = 2500) {
     await iconsGone(vp, x, y);
-    await pressCanvas(vp, x, y);
+    await pressCanvas(vp, x, y, null, false, READING);
     const text = await readoutFor((t) => /^Point:/.test(t), wait);
     await deselect(vp, x, y);
     if (!text) return null;
@@ -1100,7 +1137,7 @@ function createActions(doc, win, SEL, reader) {
   /** The selection readout for a press at (x, y) once it matches pattern (any text when none), or null. */
   async function readoutAt(vp, x, y, pattern, wait = 2500) {
     await iconsGone(vp, x, y);
-    await pressCanvas(vp, x, y);
+    await pressCanvas(vp, x, y, null, false, READING);
     const text = await readoutFor((t) => !pattern || pattern.test(t), wait);
     await deselect(vp, x, y);
     return text;
@@ -1431,9 +1468,6 @@ function createActions(doc, win, SEL, reader) {
     const want = Math.abs(distance);
     let stuck = false;
     let unsettled = false;
-    // A dimension already labelled where this one's label goes, holding the same value, would look like
-    // one this call left behind after an undo: then nothing is undone a second time on its say-so.
-    const taken = await dimensionLeftAt(vp, place, [want]);
     for (const t of tries) {
       key('Escape');
       // A row that stays selected would join this dimension's picks: never dimension with one.
@@ -1471,9 +1505,15 @@ function createActions(doc, win, SEL, reader) {
         await sleep(900);
         // Onshape can keep the dimension and undo only the typed value. Its label is still where it was
         // placed, holding the measured or the typed value: then it is undone too.
-        if (!taken && (await dimensionLeftAt(vp, place, [mm, want]))) {
+        if (await dimensionLeftAt(vp, place, [mm, want])) {
           await activate(SEL.tools.undo);
           await sleep(900);
+          // Still one there: it is an older dimension with the same value and label place, and the second undo took
+          // back something else. (Looking for one before every placement cost 2 s each; this comes up almost never.)
+          if (await dimensionLeftAt(vp, place, [mm, want])) {
+            await activate(SEL.tools.redo);
+            await sleep(900);
+          }
         }
         continue;
       }
@@ -2596,6 +2636,18 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
+   * The vertices of a drawn profile that no other reading proves: those with a segment beside them that is not read for a
+   * constraint. A level or upright line is, and so are the arc and the line of a smooth join.
+   */
+  function unreadVertices(plan, joins) {
+    const n = plan.segments.length;
+    const read = plan.segments.map((sg, k) => (sg.kind === 'line' && [0, 1].some((w) => Math.abs(sg.from[w] - sg.to[w]) < 1e-9)) ||
+      joins.some((j) => !j.broken && (j.arc === k || j.line === k)));
+    const open = plan.area === null;
+    return [...plan.vertices.keys()].filter((i) => ![...(open && i === 0 ? [] : [(i - 1 + n) % n]), ...(open && i === n ? [] : [i])].every((k) => read[k]));
+  }
+
+  /**
    * What follows from what is placed: a quarter turn's ends are its radius apart on both axes, so of an end on one axis,
    * the other end there and the radius, any two give the third. Adds to held ([vertices of u, of v]) and radii (a Set of
    * joins) until nothing more follows. A coordinate that follows takes no dimension: it would be redundant.
@@ -2693,12 +2745,22 @@ function createActions(doc, win, SEL, reader) {
     await sleep(300);
     key('Escape');
     await sleep(300);
-    // Read every vertex before placing anything: a missing one means the chain did not draw.
-    const drawn = [];
-    for (const uv of plan.vertices) drawn.push(await pointNear(vp, ...px(uv)));
-    if (drawn.some((d) => !d)) {
-      return { ok: false, reason: 'Some profile vertices did not draw', missing: plan.vertices.filter((_, i) => !drawn[i]), frame };
-    }
+    // Before anything is placed: a missing vertex means the chain did not draw. One between two segments that are read
+    // below, by their length or radius, needs no press of its own unless one of those reads nothing.
+    const undrawn = async (list) => {
+      const missing = [];
+      for (const i of list) if (!(await pointNear(vp, ...px(plan.vertices[i])))) missing.push(plan.vertices[i]);
+      return missing.length ? { ok: false, reason: 'Some profile vertices did not draw', missing, frame } : null;
+    };
+    const unread = unreadVertices(plan, joins);
+    const lost = await undrawn(unread);
+    if (lost) return lost;
+    let checked = false;
+    const missed = async () => {
+      if (checked) return null;
+      checked = true;
+      return undrawn([...plan.vertices.keys()].filter((i) => !unread.includes(i)));
+    };
     // Level and upright lines get Horizontal and Vertical constraints, as a drafter would add them:
     // Onshape infers some while drawing but not all (seen live: a five-sided profile stayed
     // underdefined until all three were added). Adding one it already has is harmless.
@@ -2710,6 +2772,8 @@ function createActions(doc, win, SEL, reader) {
       const constraint = w === 1 ? 'Horizontal' : 'Vertical';
       const pick = await lineSpot(sg, 4 / frame.pxPerMm, (uv) => readoutAt(vp, ...px(uv), null, 1200));
       if (!pick) {
+        const gone = await missed();
+        if (gone) return gone;
         relations.push({ constraint, from: sg.from, to: sg.to, ok: false, reason: 'No press on this line selected it: other geometry lies over it' });
         continue;
       }
@@ -2730,6 +2794,8 @@ function createActions(doc, win, SEL, reader) {
       }
       const picks = [await arcSpot(arcSeg), await lineSpot(line, 4 / frame.pxPerMm, (uv) => readoutAt(vp, ...px(uv), null, 1200))];
       if (!picks[0] || !picks[1]) {
+        const gone = await missed();
+        if (gone) return gone;
         relations.push(Object.assign(note, { ok: false, reason: 'No press on the arc or the line selected it: other geometry lies over it' }));
         continue;
       }
@@ -7707,7 +7773,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, sumText, placingEdge, slotTwin, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, whatFollows, largestFirst, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, sumText, placingEdge, slotTwin, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),

@@ -1446,6 +1446,43 @@ describe('rectangles and slots placed by variables (0.52.0)', () => {
     expect(run([[0, 3, 1], [0, 3]])).toEqual([[[0, 3, 1], [0, 3, 2]], 1]);
   });
 
+  it('checks only the drawn corners that no other reading proves (0.69.0)', async () => {
+    const { unreadVertices, smoothJoins, planProfile } = page();
+    const unread = async (o) => {
+      const plan = planProfile(o);
+      return unreadVertices(plan, await smoothJoins(plan));
+    };
+    const arc = (to) => ({ to, arc: 'tangent' });
+    expect(await unread({ points: [[0, 0], [40, 0], [40, 10], [0, 10]] })).toEqual([]);
+    expect(await unread({ points: [[10, 5], [50, 5], arc([50, 25]), [10, 25]], close: 'tangent' })).toEqual([]);
+    // A sloped line is not read, nor an arc that ends in a corner.
+    expect(await unread({ points: [[0, 0], [40, 0], [30, 10], [0, 10]] })).toEqual([1, 2]);
+    expect(await unread({ points: [[0, 0], [40, 0], arc([50, 10]), [0, 10]] })).toEqual([1, 2]);
+    // Open: an end has one segment.
+    expect(await unread({ points: [[0, 0], [40, 0], [50, 10]], open: true })).toEqual([1, 2]);
+  });
+
+  it('turns a hidden sketch tool on with its key, and searches for it when the key does something else (0.69.0)', async () => {
+    const run = async (bound) => {
+      const { gd, doc } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+      const heard = [];
+      doc.addEventListener('keydown', (e) => {
+        heard.push(e.key);
+        if (e.key !== 't' || !bound) return;
+        const el = doc.createElement('div');
+        el.className = 'tool is-activatable is-active';
+        el.setAttribute('data-original-title', 'Tangent (t)');
+        doc.body.append(el);
+      });
+      const r = await gd.activate('Tangent').then(() => 'on', (e) => e.message);
+      return [r, heard];
+    };
+    expect(await run(true)).toEqual(['on', ['t']]);
+    const [why, heard] = await run(false);
+    expect(why).toMatch(/there is no tool search/);
+    expect(heard).toEqual(['t', 'Escape']);
+  });
+
   it('dimensions the largest size first, its label outside the others', () => {
     const { largestFirst } = page();
     const size = (n) => Math.abs(n);

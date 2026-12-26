@@ -16,6 +16,32 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Less waiting in a sketch (0.69.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), 208 features and 66 parts. Each time is one
+`profile` call; both outlines ended `defined` with the same constraints and dimensions every time.
+
+| Step | Bracket from variables, Front | Slot, Top |
+| --- | --- | --- |
+| 0.68.0 | 88 s | 66 s |
+| tools by key instead of the tool search | 85 s | 68 s |
+| no fixed wait in reading presses, no look for older dimensions | 76 s | 57 s |
+| corners read once | 73 s | 56 s |
+
+Keys pressed in an open sketch, and how long until the toolbar showed the tool as active: i Coincident, h Horizontal, v Vertical, b Parallel,
+t Tangent, e Equal, Shift+L Perpendicular, Shift+M Midpoint, each 40 to 48 ms. Shift+C and Shift+Y brought up nothing.
+
+`shapes` with the same faster reads: a plate `#gd_w` (80) × 40 with corners of 5 and two holes of 6, one 10 mm from the right edge and one 30 mm
+from the first: `defined` in 85 s, extruded 4 mm (Sketch 78, Extrude 75, Part 67) 12487.96459 mm³, 12487.965 computed.
+
+Found on the way:
+
+- The tool search was thought to cost 3.5 s per constraint. It does not: using keys saved 3 s of 88 on the bracket and nothing on the slot.
+  Logging every wait with the function it belongs to showed what did: 40 % was the fixed 370 ms around each press on the canvas.
+- What is left is mostly Onshape: about 1 s before a dimension's value box opens, 1 s after a value is typed, 0.25 s for each readout.
+
+Not run live: the Redo after an Undo that hit an older dimension, and a key the user gave to another tool (in the unit tests).
+
 ## Arcs constrained as a person would (0.68.0)
 
 Run live 2026-12-25 and 26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633). `profile` on Top unless said otherwise;
@@ -51,7 +77,9 @@ Found on the way:
 The two plates ran before the largest size went first, the sloped outline and the car body before points on a plane did; the slot and the
 bracket ran on the final code.
 
-Not run live: an outline that is smooth only at the variables' values now (in the unit tests), and a radius given by a variable.
+Run a day later: a corner radius given by a variable is typed as `#gd_s` alone, though the points say `50 mm - #gd_s` and
+`5 mm + #gd_s`; an outline that is round only at today's value of `#gd_s` gets no Tangent, says so in `relations`, and ends `defined` by
+its dimensions.
 
 ## Variables read once, and parts hidden in one press (0.67.0)
 

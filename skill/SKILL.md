@@ -521,4 +521,4 @@ Onshape marks an underdefined sketch with an overlay on its row; Ghost Draft rea
   It cannot see whether the constraint icon appeared: if the geometry did not move as expected, the pick
   missed (a spline's through-point instead of the curve, for example).
 - Put a dimension's label at least 35 px from the geometry.
-- Tools a narrow window cannot fit are opened through Onshape's "Search tools" box automatically.
+- Tools a narrow window cannot fit are turned on with Onshape's own key, or through its "Search tools" box, automatically.

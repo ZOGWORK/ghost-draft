@@ -198,6 +198,12 @@ var GD_SELECTORS = {
   filletRadius: 20,
   // Taken as the last radius typed (mm) after no radius box opened: finite, so that the helper line still has a bend.
   unknownFilletRadius: 200,
+  // Onshape's own keys for sketch tools that a narrow toolbar folds away (each pressed live 2026-12-26: the tool was
+  // active 40 to 50 ms later, with the key in its tooltip). Symmetric, Concentric and the others have none.
+  toolKeys: {
+    Coincident: ['i'], Horizontal: ['h'], Vertical: ['v'], Parallel: ['b'], Tangent: ['t'], Equal: ['e'],
+    Perpendicular: ['L', { shiftKey: true }], Midpoint: ['M', { shiftKey: true }],
+  },
   toolSearchNames: { 'Sketch fillet': 'Fillet' },
   // Icon buttons inside dialogs (the direction arrow) are the nearest ancestor matching this
   iconButton: '[class*="button"]',
@@ -214,6 +220,7 @@ var GD_SELECTORS = {
   tools: {
     newSketch: 'Create new sketch',
     undo: 'Undo',
+    redo: 'Redo',
     extrude: 'Extrude',
     revolve: 'Revolve',
     mirror: 'Mirror',
