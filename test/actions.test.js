@@ -2515,6 +2515,20 @@ describe('trim (0.38.0)', () => {
     expect(doc).toBeTruthy();
   });
 
+  it('leaves what it pressed, so that no tooltip stays open, but not the canvas (0.83.0)', () => {
+    const { doc, gd } = setup();
+    const kinds = [];
+    const canvas = doc.createElement('canvas');
+    doc.body.appendChild(canvas);
+    const tool = gd.findTool('Boolean');
+    for (const el of [tool, canvas]) for (const t of ['mouseover', 'click', 'pointerout', 'mouseout']) el.addEventListener(t, () => kinds.push(t));
+    gd.press(tool);
+    expect(kinds).toEqual(['mouseover', 'click', 'pointerout', 'mouseout']);
+    kinds.length = 0;
+    gd.press(canvas);
+    expect(kinds).toEqual(['mouseover', 'click']);
+  });
+
   it('reads a region readout as no curve', () => {
     expect(SEL.regionReadout.test('Area:538.859mm2')).toBe(true);
     expect(SEL.regionReadout.test('Diameter:20.000mm')).toBe(false);

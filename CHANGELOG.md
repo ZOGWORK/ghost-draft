@@ -2,6 +2,12 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.83.0
+
+- Ghost Draft no longer slows the Onshape tab down. Every press opened the tooltip of what it pressed and never closed it, so each part
+  hidden or shown left one behind, placed anew at every scroll of the list. After hiding and showing the parts a few times the tab was
+  two to three times slower, until a reload. The pointer now leaves again after a press, as a hand's does.
+
 ## 0.82.0
 
 - `count` and `spacing` of a `pattern` in `shapes` can be a variable or an expression (`count: '#n'`, `spacing: '#pitch'`), typed into

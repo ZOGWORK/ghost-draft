@@ -93,6 +93,10 @@ function createActions(doc, win, SEL, reader) {
       for (const t of ['pointerup', 'mouseup', 'click']) dispatch(target, mouseEvent(t, Object.assign({}, up, { detail: 2 })));
       dispatch(target, mouseEvent('dblclick', Object.assign({}, up, { detail: 2 })));
     }
+    // The pointer leaves again, as a hand's does. Onshape opens a tooltip on a hover and closes it only then: one stayed
+    // for every eye pressed, each placed anew at every scroll, and hiding and showing the parts four times made the list
+    // ten times slower until a reload (read live 2026-12-26). On the canvas the hover is what sketch tools go by.
+    if (target.tagName !== 'CANVAS') for (const t of ['pointerout', 'mouseout']) dispatch(target, mouseEvent(t, up));
     return target;
   }
 
