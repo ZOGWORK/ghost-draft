@@ -2,6 +2,16 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.67.0
+
+- Sketching is faster in a tab with many features and parts. Variables are read once per sketch, all of them in one walk through
+  the feature list, where each point of a profile looked them up again. A bracket outline with eight variable coordinates takes
+  82 s where 0.66.0 takes 102 s in the same tab.
+- Parts are hidden for a sketch with one press on the list's heading, also when some were hidden before: 7.5 s instead of 21 s with
+  65 parts. Afterwards the same parts are hidden and shown as before.
+- Fixed: whether all parts are hidden or shown is read from the heading. The rows in the page alone say nothing of those
+  further down the list.
+
 ## 0.66.0
 
 - In `shapes`, a rectangle (a pocket or window in a plate) can be placed from an edge of an earlier rectangle too:

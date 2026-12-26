@@ -16,6 +16,28 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Variables read once, and parts hidden in one press (0.67.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), 206 features and 65 parts of which 30 are
+hidden by hand. All sketches were cancelled after.
+
+| Check | 0.66.0 | 0.67.0 |
+| --- | --- | --- |
+| `hideParts()` in a new sketch, tab open for hours | 21 s | 7.5 s; all 65 parts hidden, read by walking the whole list |
+| the sketch cancelled | 8 s | 8 s; the same 30 parts hidden as before |
+| L-bracket outline on Front from `#base_len`, `#wall_len` and `#thk` twice, 7.27 px/mm, one version after the other in a tab just reloaded | 102 s | 82 s; both `defined`, 564 mm² |
+
+Found on the way:
+
+- A first version hid nothing and said `true`: it looked at the rows in the page, which were hidden by hand, and pressed nothing for the
+  35 parts below them. The count of hidden parts inside the sketch showed it. The heading's title decides now.
+- Six points with variables went through the feature list again and again: 45 scrolls, 21 s before the first line was drawn.
+- A new sketch gets its own dialog element, also under the same name as a cancelled one. The variables read are kept by it.
+- After hours in one tab, `newSketch` was refused once: Onshape hung on "Preparing sketch…" and had made its tab bar anew. A reload put
+  it right. In the first sketch after that, `zoomTo` could not read its calibration line, once; it worked the next two times.
+
+Not run live: a variable changed between two sketches (in the unit tests).
+
 ## Pockets placed from an edge, and quicker edits (0.66.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, 64 parts of which some are

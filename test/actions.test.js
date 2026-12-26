@@ -1897,6 +1897,34 @@ describe('rectangles placed from an edge (0.66.0)', () => {
   });
 });
 
+describe('variables read once per sketch (0.67.0)', () => {
+  const variable = (text) => '<div class="os-list-item"><div class="os-list-item-label"><span class="os-list-item-name">' + text + '</span></div></div>';
+
+  it('takes the last definition, and reads the list once for a sketch', async () => {
+    const { doc, gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>' +
+      variable('#gd_w = 12 mm') + variable('#gd_t = 3 mm') + variable('#gd_w = 80 mm'));
+    expect(await gd.lengthNow('#gd_w / 2 + #gd_t')).toEqual({ mm: 43 });
+    const rows = Array.from(doc.querySelectorAll('.os-list-item-name')).filter((x) => /^#gd_/.test(x.textContent));
+    rows[2].textContent = '#gd_w = 90 mm';
+    expect(await gd.lengthNow('#gd_w')).toEqual({ mm: 80 });
+    // Another sketch, also under the same name, reads again.
+    const dialog = doc.querySelector('.feature-dialog');
+    dialog.replaceWith(dialog.cloneNode(true));
+    expect(await gd.lengthNow('#gd_w')).toEqual({ mm: 90 });
+    // Outside a sketch, every time.
+    doc.querySelector('.feature-dialog').remove();
+    rows[2].textContent = '#gd_w = 70 mm';
+    expect(await gd.lengthNow('#gd_w')).toEqual({ mm: 70 });
+    rows[2].textContent = '#gd_w = 60 mm';
+    expect(await gd.lengthNow('#gd_w')).toEqual({ mm: 60 });
+  });
+
+  it('says which variable is missing', async () => {
+    const { gd } = setup(variable('#gd_w = 12 mm'));
+    expect((await gd.lengthNow('#gd_w + #nope')).problem).toMatch(/#nope was found/);
+  });
+});
+
 describe('small rounded corners (0.53.0)', () => {
   it('bends a line so little that the fillet fits its legs', () => {
     const { gd } = setup();
@@ -3077,13 +3105,27 @@ describe('parts hidden while sketching (0.35.0)', () => {
     const others = partRows().map((x) => x.querySelector('.os-list-item-name').textContent.trim()).filter((n) => n !== 'Part 2');
     expect(await gd.hideParts()).toBe(true);
     expect(hiddenRows()).toBe(3);
-    // Never through the heading's eye, which would show Part 2 as well.
-    expect(presses).toEqual(others);
+    // One press on the heading's eye hides the rest.
+    expect(presses).toEqual([SEL.menu.hideAllParts]);
     doc.querySelector('.feature-dialog').remove();
     expect(await gd.restoreParts()).toBe(true);
-    expect(presses).toEqual([...others, ...others]);
+    // Shown again one by one: the heading's eye would show Part 2 as well.
+    expect(presses).toEqual([SEL.menu.hideAllParts, ...others]);
     expect(partRows().filter((x) => x.classList.contains(SEL.hiddenRowClass)).map((x) => x.querySelector('.os-list-item-name').textContent)).toEqual(['Part 2']);
     expect(await gd.restoreParts()).toBe(null);
+  });
+
+  it('goes by the heading, not only by the rows in the page (0.67.0)', async () => {
+    // Every row in the page is hidden, and the heading still says that some part shows: one further down the list.
+    const { doc, gd, presses } = studio({ hidden: ['Part 1', 'Part 2', 'Part 3'] });
+    doc.querySelectorAll('.os-list-item').forEach((x) => gd.isPartRow(x) && x.classList.add(SEL.hiddenRowClass));
+    const eye = doc.querySelector(SEL.partsHeadingEye);
+    eye.setAttribute('data-bs-original-title', SEL.menu.hideAllParts);
+    expect(await gd.setAllParts(false)).toBe(true);
+    expect(presses).toEqual([SEL.menu.hideAllParts]);
+    // Already all hidden: nothing to press.
+    expect(await gd.setAllParts(false)).toBe(true);
+    expect(presses).toHaveLength(1);
   });
 
   it('only hides parts inside an open sketch', async () => {
