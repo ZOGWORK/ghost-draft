@@ -2527,13 +2527,104 @@ function createActions(doc, win, SEL, reader) {
     return out;
   }
 
+  /**
+   * Where a tangent arc also runs smoothly into the line after it: a person puts Tangent there too, or the corner holds
+   * only by its dimensions. Each is { arc, line } (indexes of segments) with turn: 'half' between two level or two upright
+   * lines (its ends then share the coordinate along them, axis), 'quarter' between a level and an upright one (its ends
+   * are the radius apart on both axes: { radius: { mm, text } }), or null otherwise. broken: it is smooth only at the
+   * values the variables have now, or that cannot be told, so Tangent would go against the points as given.
+   */
+  async function smoothJoins(plan, typed = []) {
+    const joins = [];
+    const n = plan.segments.length;
+    const at = (i, w) => ({ mm: plan.vertices[i][w], text: typed[i] && typed[i][w] });
+    const along = (sg) => (sg.kind === 'line' ? [1, 0].find((w) => Math.abs(sg.from[w] - sg.to[w]) < 1e-9) : undefined);
+    for (const [k, sg] of plan.segments.entries()) {
+      const line = k + 1 < n ? k + 1 : plan.area === null ? -1 : 0;
+      const next = plan.segments[line];
+      if (sg.kind !== 'tangent' || !next || next.kind !== 'line') continue;
+      if (sg.endDir[0] * next.endDir[0] + sg.endDir[1] * next.endDir[1] < 1 - 1e-12) continue;
+      const join = { arc: k, line, from: k, to: (k + 1) % plan.vertices.length, turn: null };
+      const [before, after] = [along(plan.segments[k - 1]), along(next)];
+      const gaps = [0, 1].map((w) => {
+        const ends = [at(join.from, w), at(join.to, w)].sort((a, b) => b.mm - a.mm);
+        return { mm: ends[0].mm - ends[1].mm, text: ends[1].text || (ends[0].text && ends[1].mm) ? sumText(...ends) : ends[0].text };
+      });
+      if (before === undefined || after === undefined) {
+        join.broken = typed.some((t) => t && t.some(Boolean));
+      } else if (before === after) {
+        // along() gives the coordinate a line keeps: the arc's ends share the other one.
+        join.turn = 'half';
+        join.axis = 1 - after;
+        const gap = gaps[join.axis];
+        join.broken = !!gap.text && !(await staysZero(gap.text));
+      } else {
+        join.turn = 'quarter';
+        join.broken = !!(gaps[0].text || gaps[1].text) && !(await staysZero(sumText(...gaps)));
+        const named = gaps.find((g) => g.text);
+        join.radius = { mm: sg.radius, text: join.broken || !named ? undefined : await shortText(sg.radius, named.text) };
+      }
+      joins.push(join);
+    }
+    return joins;
+  }
+
+  /**
+   * A length that is mm now as a person would type it: undefined when it is the same number at any value of its variables
+   * ('#w - (#w - 5 mm)' is 5 mm), its variable alone when it always equals one ('#w - (#w - #r)' is '#r').
+   */
+  async function shortText(mm, text) {
+    if (await staysZero('(' + text + ') - ' + lengthText(mm, undefined, true))) return undefined;
+    for (const name of (await variablesIn(text)).keys()) {
+      const alone = '#' + name.replace(/^#/, '');
+      if (await staysZero('(' + text + ') - ' + alone)) return alone;
+    }
+    return text;
+  }
+
+  /**
+   * The order to dimension items in, and to stack their labels in (outward). Onshape scales the whole sketch by the first
+   * value typed over what it measured, so a pixel's error on a small size moves everything far from it (seen live
+   * 2026-12-25: 5 mm typed first moved a corner 75 mm away by 6 px, and the next presses missed it). A sketch without a
+   * dimension therefore gets its largest size first, whose label still goes outside the smaller ones.
+   */
+  function largestFirst(items, size, undimensioned) {
+    if (!undimensioned || items.length < 2) return { order: items, stacked: items };
+    const far = items.reduce((a, b) => (size(b) > size(a) + 1e-9 ? b : a));
+    const rest = items.filter((i) => i !== far);
+    return { order: [far, ...rest], stacked: [...rest, far] };
+  }
+
+  /**
+   * What follows from what is placed: a quarter turn's ends are its radius apart on both axes, so of an end on one axis,
+   * the other end there and the radius, any two give the third. Adds to held ([vertices of u, of v]) and radii (a Set of
+   * joins) until nothing more follows. A coordinate that follows takes no dimension: it would be redundant.
+   */
+  function whatFollows(groups, quarters, held, radii) {
+    const has = (w, i) => held[w].some((h) => rootOf(groups[w], h) === rootOf(groups[w], i));
+    for (let more = true; more;) {
+      more = false;
+      for (const q of quarters) {
+        for (const w of [0, 1]) {
+          const [a, b] = [has(w, q.from), has(w, q.to)];
+          if (a && b && !radii.has(q)) radii.add(q);
+          else if (a !== b && radii.has(q)) held[w].push(a ? q.to : q.from);
+          else continue;
+          more = true;
+        }
+      }
+    }
+  }
+
   // The group of vertex i in a list where each entry points to another of its group, or to itself.
   const rootOf = (g, i) => (g[i] === i ? i : (g[i] = rootOf(g, g[i])));
 
   /**
    * A profile of lines and tangent arcs (see planProfile for points, close and open), drawn as one chain
    * in the open sketch so its ends are coincident (with open: true it stays open: a rib's line, a sweep's path), then fully defined the way a drafter would: lines
-   * drawn level or upright keep Onshape's Horizontal and Vertical constraints, vertices in mirror image about a
+   * drawn level or upright keep Onshape's Horizontal and Vertical constraints, an arc is
+   * Tangent to the line after it where it runs smoothly into it (see smoothJoins), a corner rounded between a level and
+   * an upright line takes its radius, with Equal for the next of the same radius, vertices in mirror image about a
    * plane are held Symmetric with their whole distance as the dimension (see profileTies), and every other freedom
    * is taken by a dimension from a default plane to a vertex (or a Coincident constraint at 0), typed as the text its
    * coordinate was given as. A
@@ -2547,6 +2638,7 @@ function createActions(doc, win, SEL, reader) {
     const typed = (options.typed && options.typed.points) || [];
     const ties = await profileTies(plan, typed);
     if (ties.problem) return { ok: false, reason: ties.problem };
+    const joins = await smoothJoins(plan, typed);
     const frame = measured || (await sketchFrame());
     if (!frame.ok) return frame;
     const vp = viewport();
@@ -2625,33 +2717,109 @@ function createActions(doc, win, SEL, reader) {
       relations.push({ constraint, from: sg.from, to: sg.to, ok: c.ok || !!c.undone });
     }
     const { groups, pairs } = ties;
+    // The tangent arc tool ties an arc to the segment before it only (read live 2026-12-25: a slot drawn so took six
+    // dimensions): the line after it gets Tangent here.
+    const quarters = [];
+    const arcSpot = (sg) => bendSpot(sg, 4 / frame.pxPerMm, (uv) => readoutAt(vp, ...px(uv), null, 1200));
+    for (const join of joins) {
+      const [arcSeg, line] = [plan.segments[join.arc], plan.segments[join.line]];
+      const note = { constraint: 'Tangent', at: arcSeg.to };
+      if (join.broken) {
+        relations.push(Object.assign(note, { ok: false, reason: "Smooth only at the variables' values now: its dimensions hold it" }));
+        continue;
+      }
+      const picks = [await arcSpot(arcSeg), await lineSpot(line, 4 / frame.pxPerMm, (uv) => readoutAt(vp, ...px(uv), null, 1200))];
+      if (!picks[0] || !picks[1]) {
+        relations.push(Object.assign(note, { ok: false, reason: 'No press on the arc or the line selected it: other geometry lies over it' }));
+        continue;
+      }
+      const c = await constrain('Tangent', picks.map(px));
+      const ok = c.ok || !!c.undone;
+      relations.push(Object.assign(note, { ok }));
+      if (!ok) continue;
+      if (join.turn === 'half') groups[join.axis][rootOf(groups[join.axis], join.to)] = rootOf(groups[join.axis], join.from);
+      if (join.turn === 'quarter') quarters.push(join);
+    }
     const xs = P.map((q) => q[0]).concat(frame.origin[0]);
     const ys = P.map((q) => q[1]).concat(frame.origin[1]);
-    const below = Math.max(...ys) + 45;
-    const right = Math.max(...xs) + 45;
+    // A radius has its text just outside its corner, so the labels beside the outline start further out then.
+    const clear = quarters.length ? 80 : 45;
+    const below = Math.max(...ys) + clear;
+    const right = Math.max(...xs) + clear;
     const placed = [];
     const skipped = [];
+    const held = [[], []];
+    const radii = new Set();
+    const isHeld = (w, i) => held[w].some((h) => rootOf(groups[w], h) === rootOf(groups[w], i));
+    // Where a quarter turn meets its line, a person gives the radius, not the place: those points wait for it.
+    const rounds = (w, i) => quarters.some((q) => [[q.from, plan.segments[q.arc - 1]], [q.to, plan.segments[q.line]]]
+      .some(([end, line]) => Math.abs(line.from[w] - line.to[w]) >= 1e-9 && rootOf(groups[w], end) === rootOf(groups[w], i)));
+    const lined = (w, i) => plan.segments.some((sg, n) => sg.kind === 'line' && Math.abs(sg.from[w] - sg.to[w]) < 1e-9 &&
+      rootOf(groups[w], n) === rootOf(groups[w], i));
+    const waits = [0, 1].map((w) => plan.vertices.map((_, i) => rounds(w, i) && !lined(w, i)));
+    // Labels stack outward, below for u and to the right for v: each side starts close to the outline.
+    const stack = [0, 0];
     // Stop at the first moment the sketch is defined: anything placed after that is redundant.
-    placing: for (const which of [0, 1]) {
-      const done = new Set();
-      // Labels stack outward, below for u and to the right for v: each side starts close to the outline.
-      let k = 0;
-      for (const { i, j, value } of pairs[which]) {
-        const held = await centreAbout(frame, [P[i], P[j]], which);
-        if (!held.ok) {
-          skipped.push({ vertex: i, axis: which, reason: 'Symmetric with vertex ' + j + ' did not take: ' + held.reason });
+    placing: for (const [which, late] of quarters.length ? [[0, false], [1, false], [2, true], [0, true], [1, true]] : [[0, false], [1, false]]) {
+      if (which === 2) {
+        const sized = [];
+        for (const q of quarters) {
+          whatFollows(groups, quarters, held, radii);
+          const sg = plan.segments[q.arc];
+          const twin = sized.find((o) => Math.abs(o.radius.mm - q.radius.mm) < 1e-9 && o.radius.text === q.radius.text);
+          sized.push(q);
+          if (radii.has(q)) continue;
+          if (twin) {
+            const picks = [await arcSpot(plan.segments[twin.arc]), await arcSpot(sg)];
+            const c = picks[0] && picks[1] ? await constrain('Equal', picks.map(px)) : { ok: false };
+            relations.push({ constraint: 'Equal', at: sg.to, with: plan.segments[twin.arc].to, ok: c.ok });
+            if (c.ok) {
+              radii.add(q);
+              if (c.state === 'defined') break placing;
+              continue;
+            }
+          }
+          const a0 = Math.atan2(sg.from[1] - sg.center[1], sg.from[0] - sg.center[0]);
+          const angle = [0.5, 0.3, 0.7].map((f) => ((a0 + f * sg.sweep) * 180) / Math.PI);
+          const d = await dimensionBetween({ kind: 'radius', center: sg.center, size: sg.radius, angle, value: q.radius.text || q.radius.mm }, frame);
+          if (!d.ok && !d.left) {
+            skipped.push({ arc: q.to, reason: d.reason });
+            continue;
+          }
+          radii.add(q);
+          placed.push({ arc: q.to, ok: d.ok, value: d.value, measured: d.measured, label: d.label });
+          if (d.state === 'defined') break placing;
+        }
+        whatFollows(groups, quarters, held, radii);
+        continue;
+      }
+      const undimensioned = !placed.some((d) => d.value);
+      const twins = largestFirst(pairs[which].filter(({ i, j }) => late || !(waits[which][i] || waits[which][j])),
+        ({ i }) => 2 * plan.vertices[i][which], undimensioned);
+      for (const pair of twins.order) {
+        const { i, j, value } = pair;
+        if (late) whatFollows(groups, quarters, held, radii);
+        if (late && isHeld(which, i) && isHeld(which, j)) continue;
+        const twinned = await centreAbout(frame, [P[i], P[j]], which);
+        if (!twinned.ok) {
+          skipped.push({ vertex: i, axis: which, reason: 'Symmetric with vertex ' + j + ' did not take: ' + twinned.reason });
           continue;
         }
         // The pair is level (or upright) now too: one dimension less on the other axis.
         groups[1 - which][rootOf(groups[1 - which], j)] = rootOf(groups[1 - which], i);
-        done.add(rootOf(groups[which], j));
-        placed.push({ vertex: i, axis: which, ok: true, constraint: 'Symmetric', with: j, about: held.about });
+        const follows = isHeld(which, i) || isHeld(which, j);
+        held[which].push(j);
+        placed.push({ vertex: i, axis: which, ok: true, constraint: 'Symmetric', with: j, about: twinned.about });
         if ((await sketchState()) === 'defined') break placing;
+        if (follows) {
+          held[which].push(i);
+          continue;
+        }
         measuredView = { sketch: openSketchName(), frame };
         // Beside the outline like the labels below, not across it where dimensionBetween would put it.
         const mid = [0, 1].map((n) => (P[i][n] + P[j][n]) / 2);
-        const label = labelSpot(frame, which ? [right + 26 * (k % 6), mid[1]] : [mid[0], below + 26 * (k % 6)]);
-        k++;
+        const out = 26 * ((stack[which] + twins.stacked.indexOf(pair)) % 6);
+        const label = labelSpot(frame, which ? [right + out, mid[1]] : [mid[0], below + out]);
         const place = [(label[0] - frame.origin[0]) / frame.sx, (label[1] - frame.origin[1]) / frame.sy];
         const d = await dimensionBetween({ kind: which ? 'vertical' : 'horizontal', from: plan.vertices[j], to: plan.vertices[i], value, place });
         // Without it, vertex i is placed from the plane below, and its twin follows.
@@ -2659,17 +2827,27 @@ function createActions(doc, win, SEL, reader) {
           skipped.push({ vertex: i, axis: which, reason: d.reason });
           continue;
         }
-        done.add(rootOf(groups[which], i));
+        held[which].push(i);
         placed.push({ vertex: i, axis: which, ok: d.ok, value: d.value, measured: d.measured, label: d.label, with: j });
         if (d.state === 'defined') break placing;
       }
-      for (const [i, uv] of plan.vertices.entries()) {
-        const g = rootOf(groups[which], i);
-        if (done.has(g)) continue;
-        done.add(g);
+      stack[which] += twins.order.length;
+      if (late) whatFollows(groups, quarters, held, radii);
+      // One vertex of each group that has no place on this axis yet.
+      const todo = [...plan.vertices.keys()].filter((i, _, all) => !isHeld(which, i) && (late || !waits[which][i]) &&
+        all.findIndex((n) => rootOf(groups[which], n) === rootOf(groups[which], i)) === i);
+      // On the plane itself takes a Coincident, not a dimension: those first.
+      const onPlane = todo.filter((i) => Math.abs(plan.vertices[i][which]) < 1e-9);
+      const singles = largestFirst(todo.filter((i) => !onPlane.includes(i)), (i) => Math.abs(plan.vertices[i][which]), !placed.some((d) => d.value));
+      const labelled = singles.stacked;
+      for (const i of [...onPlane, ...singles.order]) {
+        if (late) whatFollows(groups, quarters, held, radii);
+        if (isHeld(which, i)) continue;
+        held[which].push(i);
+        const uv = plan.vertices[i];
         const at = P[i];
-        const label = which === 0 ? [(frame.origin[0] + at[0]) / 2, below + 26 * (k % 6)] : [right + 26 * (k % 6), (frame.origin[1] + at[1]) / 2];
-        k++;
+        const out = 26 * ((stack[which] + Math.max(0, labelled.indexOf(i))) % 6);
+        const label = which === 0 ? [(frame.origin[0] + at[0]) / 2, below + out] : [right + out, (frame.origin[1] + at[1]) / 2];
         const d = await placeFrom(frame, at, label, uv[which], which, landedAt(frame, uv, which), typed[i] && typed[i][which]);
         const state = await sketchState();
         // A placement that measured wrong was undone: the coordinate may already be held by tangency.
@@ -2691,12 +2869,14 @@ function createActions(doc, win, SEL, reader) {
         placed.push(Object.assign({ vertex: i, axis: which }, d));
         if (state === 'defined') break placing;
       }
+      stack[which] += labelled.length;
     }
     const vertices = await readAll(plan.vertices, (uv) => checkPoint(frame, uv));
     const state = await sketchState();
     return {
       ok: vertices.every((v) => v.ok) && state === 'defined',
       labels: labelsOf(frame, placed.map((d) => {
+        if (d.arc !== undefined) return ['radius at point ' + d.arc, d, quarters.find((q) => q.to === d.arc).radius.mm];
         const name = 'uv'[d.axis] + ' of point ' + d.vertex;
         return d.with === undefined ? [name, d] : [name + ' to ' + d.with, d, Math.abs(plan.vertices[d.vertex][d.axis] - plan.vertices[d.with][d.axis])];
       })),
@@ -2940,6 +3120,17 @@ function createActions(doc, win, SEL, reader) {
       const spot = [0, 1].map((k) => from[k] + f * (to[k] - from[k]));
       const m = SEL.lengthReadout.exec((await read(spot)) || '');
       if (m && Math.abs(Number(m[1]) - length) <= slack) return spot;
+    }
+    return null;
+  }
+
+  /** lineSpot for an arc: a spot on it where a press selects that arc, known by its radius, or null. */
+  async function bendSpot({ from, center, radius, sweep }, slack, read) {
+    const a0 = Math.atan2(from[1] - center[1], from[0] - center[0]);
+    for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+      const spot = [center[0] + radius * Math.cos(a0 + f * sweep), center[1] + radius * Math.sin(a0 + f * sweep)];
+      const m = SEL.radiusReadout.exec((await read(spot)) || '');
+      if (m && Math.abs(Number(m[1]) - radius) <= slack) return spot;
     }
     return null;
   }
@@ -5878,7 +6069,8 @@ function createActions(doc, win, SEL, reader) {
    * be picked: a part among many others shows at a few px per mm, and a screw hole is then under the 24 px a
    * press needs. The Origin is always kept in view (shapes are placed from it) and room is left round the box
    * for dimension labels. Onshape's own zoom to window (W, then a drag; read live 2026-12-25: a synthetic
-   * wheel does nothing). It only zooms in, and lasts until the next sketch, which opens on its named view.
+   * wheel does nothing). An area that is not all in view
+   * is reached by way of the named view. The zoom lasts until the next sketch, which opens on its named view.
    * Zoom before drawing. Returns { ok, pxPerMm, before }.
    */
   async function zoomTo({ from, to } = {}) {
@@ -5899,11 +6091,19 @@ function createActions(doc, win, SEL, reader) {
   async function zoomOnce(from, to) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     if (!isUV(from) || !isUV(to)) return { ok: false, reason: 'from and to need [u, v] in mm: two opposite corners of the area to see' };
-    const frame = await openSketchView();
+    const area = [from, to, [0, 0]];
+    const start = await openSketchView();
+    if (!start.ok) return start;
+    // After a closer zoom the area can lie outside the view: back to the named view first, then in on it (seen live
+    // 2026-12-25: there was no window to drag, so this said ok with three quarters of the area off screen).
+    const frame = await zoomOutFor(start, area);
     if (!frame.ok) return frame;
     const box = zoomWindow(frame, from, to);
     if (box.problem) return { ok: false, reason: box.problem };
-    if (!box.corners) return { ok: true, pxPerMm: frame.pxPerMm, before: frame.pxPerMm };
+    if (!box.corners) {
+      const seen = onCanvas(frame, area.map((p) => toPx(frame, p)));
+      return { ok: seen, pxPerMm: frame.pxPerMm, before: start.pxPerMm, reason: seen ? undefined : 'The area or the Origin is off screen in the whole view' };
+    }
     const vp = viewport();
     const [[x0, y0], [x1, y1]] = box.corners;
     key('Escape');
@@ -7507,7 +7707,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, sumText, placingEdge, slotTwin, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, sumText, placingEdge, slotTwin, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, whatFollows, largestFirst, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),

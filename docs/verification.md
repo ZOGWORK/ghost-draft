@@ -16,6 +16,43 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Arcs constrained as a person would (0.68.0)
+
+Run live 2026-12-25 and 26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633). `profile` on Top unless said otherwise;
+every sketch below ended `defined` with every corner read back exactly.
+
+| Check | 0.67.0 | 0.68.0 |
+| --- | --- | --- |
+| Slot [10, 5] to [50, 25], both ends round | 6 dimensions, 64 s | 4 dimensions and 2 Tangent, 66 s |
+| Plate 45 × 35 with one corner of radius 10 | 5, 40, 50, 5, 15, 40; 73 s | 5, 50, 5, 40, R10 and 1 Tangent; 70 s |
+| Plate `#gd_w` (80) × 40 centred on the Origin, four corners of 5 | not run | 80, 40, R5, 2 Symmetric, 4 Tangent, 1 Equal; 101 s |
+| Trapezium with a round top, sloped lines | not run | 6 dimensions and 1 Tangent, 70 s |
+| The car body outline of the skill, on Front, 1488.76 mm² | not run | 90 and the other sizes, R10 at the tail and 1 Tangent; 104 s |
+| Bracket outline from variables, on Front | 82 s | 88 s, on the Origin first, then the three variables; 564 mm² |
+
+The centred plate was extruded 4 mm (Sketch 77, Extrude 74, Part 66):
+
+| Change | Volume, mm³ | Computed |
+| --- | --- | --- |
+| as drawn | 12714.15927 | 12714.159 |
+| the one R5 to 8 with `editDimension` | 12580.24772 | 12580.248: all four corners followed |
+| `#gd_w` to 100 | 15780.24772 | 15780.248 |
+| `#gd_w` back to 80 | 12580.24772 | 12580.248 |
+
+Found on the way:
+
+- Onshape's tangent arc tool ties an arc to the segment before it only. Nothing is inferred for the line after it.
+- Tangent on a sketch that is already defined that way is refused ("Sketch could not be solved."), so it goes in before the dimensions.
+- The sloped outline failed at first: 5 mm was typed first, and Onshape scaled the whole sketch by the small drawing error on it.
+  The corner 75 mm away moved about 6 px, and the presses for it missed. The largest size goes first now.
+- `zoomTo` for a whole plate, called in a view already zoomed in on a quarter of it, said `ok` after 6 ms and did nothing. It takes
+  28 s now, by way of the named view.
+
+The two plates ran before the largest size went first, the sloped outline and the car body before points on a plane did; the slot and the
+bracket ran on the final code.
+
+Not run live: an outline that is smooth only at the variables' values now (in the unit tests), and a radius given by a variable.
+
 ## Variables read once, and parts hidden in one press (0.67.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), 206 features and 65 parts of which 30 are

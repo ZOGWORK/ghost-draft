@@ -121,6 +121,8 @@ var GD_SELECTORS = {
   selectionReadout: '.primary-measurements',
   // A selected circle's readout (read live 2026-12-18): "Diameter:8.000mm"
   diameterReadout: /^Diameter:\s*(-?[\d.]+)\s*mm/,
+  // A selected arc's readout (read live 2026-12-25): "Radius:10.000mm"
+  radiusReadout: /^Radius:\s*(-?[\d.]+)\s*mm/,
   // A selected line's readout (read live 2026-12-19): "Length:46.000mm"
   lengthReadout: /^Length:\s*(-?[\d.]+)\s*mm/,
   // A press inside a closed sketch region reads its area ("Area:538.859mm2", read live 2026-12-24)
