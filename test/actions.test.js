@@ -1004,7 +1004,7 @@ describe('sketchFrame calibration', () => {
     // Seen live with 315 features: the line still read some seconds after Undo, and was gone after that.
     const page = '<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>' +
       '<div class="tool" data-bs-original-title="Line (l)"></div><canvas></canvas><div class="primary-measurements"></div>';
-    const run = async (slow) => {
+    const run = async (slow, covered = false) => {
       const { doc, window, gd } = setup(page);
       instant(window);
       const canvas = doc.querySelector('canvas');
@@ -1020,15 +1020,23 @@ describe('sketchFrame calibration', () => {
         readout.textContent = '';
         if (Date.now() - undone > slow) return;
         const at = [e.clientX, e.clientY];
+        // The first line's upper end lies under something else, so it cannot be read.
+        if (covered && !tool && Math.hypot(at[0] - 630, at[1] - 175) < 8) return;
         const near = ends.some((p) => Math.hypot(p[0] - at[0], p[1] - at[1]) < 3);
         if (tool && ends.length < 2 && !near) ends.push(at);
         else if (near) readout.textContent = `Point:${((at[0] - 500) / 4).toFixed(3)} mm ${(-(at[1] - 250) / 4).toFixed(3)} mm 0.000 mm`;
-        else if (ends.length === 2) readout.textContent = `Length:${(Math.hypot(ends[0][0] - ends[1][0], ends[0][1] - ends[1][1]) / 4).toFixed(3)}mm`;
+        else if (ends.length === 2 && covered !== 'whole') readout.textContent = `Length:${(Math.hypot(ends[0][0] - ends[1][0], ends[0][1] - ends[1][1]) / 4).toFixed(3)}mm`;
       });
       return gd.sketchFrame();
     };
     for (const slow of [1500, 5000, 8000]) expect(await run(slow)).toMatchObject({ ok: true, axes: [0, 1] });
     expect((await run(Infinity)).reason).toMatch(/calibration line was not undone/);
+    // One end read: the line's own length says whether it is still there. Gone at last, another spot is tried.
+    expect((await run(5000, true)).reason).not.toMatch(/not undone/);
+    expect((await run(Infinity, true)).reason).toMatch(/not undone/);
+    // Neither the other end nor the length: the one end tells.
+    expect((await run(5000, 'whole')).reason).not.toMatch(/not undone/);
+    expect((await run(Infinity, 'whole')).reason).toMatch(/not undone/);
   }, 20000);
 
   it('tries other spots when a line end snaps to drawn geometry (0.28.0)', async () => {
@@ -1434,6 +1442,9 @@ describe('expressions for sizes and positions (0.51.0)', () => {
     expect(of('#nope + 1 mm').problem).toMatch(/variable #nope/);
     expect(of('#a').problem).toMatch(/length or number variable #a/);
     expect(of('#width / 0').problem).toMatch(/divides by zero/);
+    // Onshape takes "/ 10 mm" as "/ 10, times 1 mm" (0.89.0).
+    expect(of('#width / 10 mm').problem).toMatch(/write \/ \(10 mm\)/);
+    expect(of('#thk * #width / (10 mm)').mm).toBeCloseTo(24, 9);
     expect(of('(#width').problem).toMatch(/bracket is not closed/);
     for (const bad of ['#width +', '#width 2', '* #width', '()']) expect(of(bad).problem, bad).toMatch(/not complete/);
     for (const bad of ['sqrt(#width)', '#width ^ 2', '#width; 1']) expect(of(bad).problem, bad).toMatch(/use numbers, units, #variables/);
@@ -3007,6 +3018,66 @@ describe('pattern in shapes (0.24.0)', () => {
     expect((await p({ spacing: '#gd_n' })).reason).toMatch(/Shape 1: spacing: .*it is not a length/);
     expect((await p({ count: '#gd_x' })).reason).toMatch(/No length or number variable #gd_x/);
   }, 20000);
+
+  it('repeats shapes round a point that something holds (0.89.0)', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+    const bore = { circle: { diameter: 8, center: [6, -4] } };
+    const hole = { circle: { diameter: 4, center: [20, 0] } };
+    const run = (o, shapes = [bore, hole]) => gd.shapes([...shapes, { pattern: { of: [1], count: 6, around: [0, 0], ...o } }]);
+    const passes = (...args) => expect(run(...args)).rejects.toThrow(/No 3D viewport/);
+    await passes({});
+    await passes({ around: [6, -4] });
+    await passes({ around: 0 });
+    // Nothing there to hold the centre, or not an earlier round shape.
+    for (const around of [[5, 5], 1.5, 2, -1, 'Origin', null]) expect((await run({ around })).reason).toMatch(/Shape 2: pattern around must be \[0, 0\] or the centre/);
+    expect((await run({ along: 'u', spacing: 10 })).reason).toMatch(/not both/);
+    expect((await run({ count: 1 })).reason).toMatch(/pattern count/);
+    // 31 holes of 4 mm fit on a circle of 40 mm (4.05 mm apart), 32 do not (3.92 mm).
+    await passes({ count: 31 });
+    expect((await run({ count: 32 })).reason).toMatch(/the 32 copies of the pattern would touch each other/);
+    // Round its own centre a shape lands on itself.
+    expect((await run({ of: [0], around: 0 })).reason).toMatch(/would touch/);
+    expect((await run({ of: [0] }, [{ circle: { diameter: 4, center: [0, 0] } }, hole])).reason).toMatch(/on the Origin/);
+    // A copy on a hole drawn before: the second of four, at [0, 20].
+    expect((await run({ count: 4 }, [{ circle: { diameter: 3, center: [0, 20] } }, hole])).reason).toMatch(/pattern copy 1 would land/);
+    // Long slots that point outward pass where a circle round each would not: eight, 10 mm long, from 9 mm out.
+    const vent = (o) => ({ slot: { center: [15, 0], length: 10, width: 3, along: 'u', ...o } });
+    await passes({ count: 12 }, [bore, vent()].map((s, i) => (i ? s : { circle: { diameter: 8, center: [0, 0] } })));
+    expect((await run({ count: 12 }, [bore, vent({ along: 'v' })])).reason).toMatch(/would touch/);
+  }, 20000);
+
+  it('commits a pattern where nothing takes the press: not on the view cube, not on a curve (0.89.0)', () => {
+    const { gd } = setup();
+    const frame = { origin: [0, 0], sx: 5, sy: -5, pxPerMm: 5, axes: [0, 1], size: [1000, 500] };
+    const cube = ([x, y]) => x > 500 - 165 && y < 170 - 250;
+    // Everything but the upper right corner is taken: seen live, the press went to the view cube there and was not made.
+    const taken = [];
+    for (let x = -500; x <= 280; x += 40) for (let y = -250; y <= 250; y += 40) taken.push([x, y]);
+    const spot = gd.emptySpot(frame, { cx: 0, cy: 0 }, taken, []);
+    expect(spot).toBeTruthy();
+    expect(cube(spot)).toBe(false);
+    // A big circle whose centre is far away still takes a press on its edge.
+    const far = (p, drawn) => gd.emptySpot(frame, { cx: 0, cy: 0 }, [p], drawn);
+    const [x, y] = far([-400, 200], []);
+    const through = [{ circles: [{ center: [0, 0], diameter: (2 * Math.hypot(x, y)) / 5 }], points: [] }];
+    const moved = far([-400, 200], through);
+    expect(Math.abs(Math.hypot(...moved) - Math.hypot(x, y))).toBeGreaterThanOrEqual(20);
+  });
+
+  it('knows where the preview of a round pattern has its label and its centre (0.89.0)', () => {
+    const { gd } = setup();
+    const frame = { origin: [2, -1], sx: 7.5, sy: -7.5, pxPerMm: 7.5, axes: [0, 1], size: [1054, 526] };
+    const plan = (anchor, pivot, o) => gd.roundPattern(frame, {}, anchor, [anchor], { count: 5, ...o }, pivot);
+    // Read live: a hole at [16, 6] had it 0.4 of the way further out from the Origin, whatever the centre is.
+    for (const pivot of [[0, 0], [8, -6]]) {
+      const [x, y] = plan([16, 6], pivot).labels.count;
+      expect(x).toBeCloseTo(2 + 1.4 * 120, 6);
+      expect(y).toBeCloseTo(-1 - 1.4 * 45, 6);
+    }
+    expect(plan([16, 6], [0, 0], { typed: { count: '#n' } }).steps).toEqual([['count', 3, '#n']]);
+    expect(plan([16, 6], [0, 0]).crowded).toBe(false);
+    expect(plan([5, 0], [0, 0]).crowded).toBe(true);
+  });
 
   it('copies slots, corner holes and bolt circles, and says what a polygon allows (0.81.0)', async () => {
     const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');

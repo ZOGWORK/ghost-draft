@@ -544,6 +544,32 @@ function createActions(doc, win, SEL, reader) {
     dispatch(vp.el, mouseEvent('mousemove', init));
   }
 
+  /** Drag on the viewport between two points in px from its centre, stopping over the last one long enough to snap to it. */
+  async function dragCanvas(vp, from, to) {
+    const at = (t) => [vp.cx + from[0] + (to[0] - from[0]) * t, vp.cy + from[1] + (to[1] - from[1]) * t];
+    const mouse = (type, [x, y], buttons) => {
+      const init = { bubbles: true, cancelable: true, view: win, clientX: x, clientY: y, button: 0, buttons, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+      dispatch(vp.el, mouseEvent('pointer' + type, init));
+      dispatch(vp.el, mouseEvent('mouse' + type, init));
+    };
+    // The handle is taken only once the hover has found it.
+    for (let k = 4; k >= 0; k--) {
+      move(vp, at(0)[0] - k * 2, at(0)[1] - k * 2);
+      await sleep(80);
+    }
+    await sleep(400);
+    mouse('down', at(0), 1);
+    await sleep(200);
+    for (let i = 1; i <= 8; i++) {
+      mouse('move', at(i / 8), 1);
+      await sleep(60);
+    }
+    await sleep(500);
+    mouse('up', at(1), 0);
+    dispatch(vp.el, mouseEvent('click', { bubbles: true, cancelable: true, view: win, clientX: at(1)[0], clientY: at(1)[1], button: 0 }));
+    await sleep(500);
+  }
+
   // Two presses in one place within half a second are a double press, which opens or selects something else.
   let lastPress = { at: 0, x: NaN, y: NaN };
 
@@ -1362,6 +1388,13 @@ function createActions(doc, win, SEL, reader) {
     // Undo only a line that is known to exist: with nothing drawn, Undo would remove the user's
     // previous edit instead.
     if (!a && !b) return { ok: false, reason: 'Could not read the calibration line; nothing was undone' };
+    const lengthOn = async () => {
+      const m = SEL.lengthReadout.exec((await readoutAt(vp, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, null, 800)) || '');
+      return m ? Number(m[1]) : null;
+    };
+    // With one end read, the line gives its length itself: without it a slow Undo could not be told from a corner of a
+    // part under that end (seen live 2026-12-26).
+    const length = a && b ? Math.hypot(...a.map((n, i) => n - b[i])) : await lengthOn();
     await activate(SEL.tools.undo);
     await sleep(900);
     // Anything but a point under the press (a part's face or edge) says at once that the line's end is gone.
@@ -1370,15 +1403,18 @@ function createActions(doc, win, SEL, reader) {
     if (left[0] || left[1]) {
       // A point is still there: the line's own end, or a corner of a part that was there all along (seen live
       // 2026-12-25). The line itself tells them apart.
-      const length = a && b ? Math.hypot(...a.map((n, i) => n - b[i])) : null;
       const stays = async () => {
-        const m = SEL.lengthReadout.exec((await readoutAt(vp, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, null, 800)) || '');
-        return !!m && Math.abs(Number(m[1]) - length) <= 0.01;
+        // Under parts the other end does not read, and what does in the middle can be a part's edge or nothing (seen live
+        // the same day in the whole view). A loose line leaves no sketch fully defined.
+        if (!(a && b) && (await sketchState()) === 'defined') return false;
+        if (length === null) return (await ends()).some(Boolean);
+        const now = await lengthOn();
+        return now !== null && Math.abs(now - length) <= 0.01;
       };
       // A big Part Studio takes longer to undo: the line was gone some seconds later (seen live 2026-12-26, 315 features).
       const undone = Date.now();
-      let there = length === null || (await stays());
-      while (there && length !== null && Date.now() - undone < 8000) {
+      let there = await stays();
+      while (there && Date.now() - undone < 8000) {
         await sleep(700);
         there = await stays();
       }
@@ -2207,7 +2243,13 @@ function createActions(doc, win, SEL, reader) {
     }
     const centre = await checkPoint(frame, center);
     // The size is read back like the centre: a typed diameter or an Equal can both miss.
-    const size = await diameterAt(viewport(), c[0], c[1] + radiusPx);
+    let size = null;
+    // At its lowest point, then lower right and lower left: on a pitch circle the first can lie on that circle too, and
+    // read its diameter (seen live 2026-12-26).
+    for (const deg of [90, 40, 140]) {
+      size = await diameterAt(viewport(), ...polar(c, radiusPx, deg));
+      if (size !== null && Math.abs(size - diameter) <= 1e-3) break;
+    }
     const state = await sketchState();
     return {
       ok: placed.every((d) => d && d.ok) && centre.ok && state === 'defined' &&
@@ -2603,7 +2645,7 @@ function createActions(doc, win, SEL, reader) {
         if (!text.slice(from).trim()) break;
         return { problem: 'Cannot work out "' + text.trim() + '": use numbers, units, #variables, + - * / and brackets' };
       }
-      if (m[1] !== undefined) tokens.push(m[2] ? { v: Number(m[1]) * SEL.unitFactors[m[2]][1], len: 1 } : { v: Number(m[1]), len: 0 });
+      if (m[1] !== undefined) tokens.push(m[2] ? { v: Number(m[1]) * SEL.unitFactors[m[2]][1], len: 1, text: m[1] + ' ' + m[2] } : { v: Number(m[1]), len: 0 });
       else if (m[3]) {
         const q = read(m[3]);
         if (!q || !['length', 'unitless'].includes(q.kind)) return { problem: 'No length or number variable #' + m[3] + ' was found in the feature list' };
@@ -2632,6 +2674,8 @@ function createActions(doc, win, SEL, reader) {
       let x = atom();
       while (tokens[i] === '*' || tokens[i] === '/') {
         const op = tokens[i++];
+        // Read live 2026-12-26: a count of "#l / 10 mm" was refused, "#l / (10 mm)" taken.
+        if (op === '/' && tokens[i] && tokens[i].text) fail('Onshape divides by the number only, not by its unit: write / (' + tokens[i].text + ')');
         const y = atom();
         if (op === '/' && y.v === 0) fail('it divides by zero');
         x = op === '*' ? { v: x.v * y.v, len: x.len + y.len } : { v: x.v / y.v, len: x.len - y.len };
@@ -3715,11 +3759,49 @@ function createActions(doc, win, SEL, reader) {
     ]));
   }
 
-  // A shape's geometry (shapeGeometry) moved by d mm along the plane's u or v axis.
   const shift = (along, d) => ([u, v]) => (along === 'u' ? [u + d, v] : [u, v + d]);
-  function shiftedGeometry(g, along, d) {
-    const at = shift(along, d);
-    return { points: g.points.map(at), lines: g.segments.filter((sg) => sg.kind === 'line').map((sg) => [at(sg.from), at(sg.to)]) };
+  // Turned by deg about a point, from +u towards +v.
+  const turn = ([cu, cv], deg) => ([u, v]) => {
+    const [c, s] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+    return [cu + (u - cu) * c - (v - cv) * s, cv + (u - cu) * s + (v - cv) * c];
+  };
+
+  // A shape's geometry (shapeGeometry) with every point moved by at: a shift or a turn.
+  function movedGeometry(g, at) {
+    const segments = g.segments.map((sg) => Object.assign({}, sg, { from: at(sg.from), to: at(sg.to) }, sg.center && { center: at(sg.center) }));
+    return {
+      points: g.points.map(at), segments, lines: segments.filter((sg) => sg.kind === 'line').map((sg) => [sg.from, sg.to]),
+      circles: g.circles.map((c) => ({ center: at(c.center), diameter: c.diameter })),
+    };
+  }
+
+  /**
+   * The point a round pattern goes about, [u, v]: around as given when a drawn point lies there to hold it (the Origin, or
+   * the centre of an earlier circle, bolt circle or polygon), or the centre of the shape it names by index. Else null.
+   */
+  function pivotOf(list, i, around) {
+    const centre = (item) => ROUND.map((kind) => item && item[kind] && item[kind].center).find(Boolean);
+    if (Number.isInteger(around)) return (around >= 0 && around < i && centre(list[around])) || null;
+    if (!isUV(around)) return null;
+    const points = [[0, 0], ...list.slice(0, i).map(centre).filter(Boolean)];
+    return points.find((p) => Math.hypot(p[0] - around[0], p[1] - around[1]) < 1e-6) || null;
+  }
+
+  /** Where copy k of a pattern has each point: along an axis, or about pivot, a full turn shared by count. */
+  const copyMap = ({ count, spacing, along }, pivot) => (k) => (pivot ? turn(pivot, (360 * k) / count) : shift(along, k * spacing));
+
+  /** Whether shapes turned by a round pattern would touch their own copies. */
+  function copiesTouch(geo, count, at) {
+    const N = 360;
+    const curves = geo.flatMap((g) => [
+      ...g.circles.map((c) => ({ length: Math.PI * c.diameter, on: (f) => polar(c.center, c.diameter / 2, 360 * f) })),
+      ...g.segments.map((sg) => ({ length: sg.kind === 'line' ? Math.hypot(sg.to[0] - sg.from[0], sg.to[1] - sg.from[1]) : Math.abs(sg.sweep) * sg.radius, on: (f) => alongSegment(sg, f) })),
+    ]);
+    for (let k = 1; k <= count / 2; k++) {
+      const copy = geo.map((g) => { const m = movedGeometry(g, at(k)); return { circles: m.circles, segments: m.segments }; });
+      if (curves.some(({ length, on }) => Array.from({ length: N + 1 }, (_, n) => on(n / N)).some((p) => clearance(p, copy) <= length / N / 2))) return true;
+    }
+    return false;
   }
 
   /**
@@ -3730,8 +3812,8 @@ function createActions(doc, win, SEL, reader) {
     return list.slice(0, i).flatMap((m) => {
       if (m.mirror) return [].concat(m.mirror.of).map((k) => mirroredGeometry(shapeGeometry(list[k]), m.mirror.about));
       if (m.pattern) {
-        const { of, count, spacing, along } = m.pattern;
-        return [].concat(of).flatMap((k) => Array.from({ length: count - 1 }, (_, j) => shiftedGeometry(shapeGeometry(list[k]), along, (j + 1) * spacing)));
+        const at = copyMap(m.pattern, m.pattern.around === undefined ? null : pivotOf(list, list.indexOf(m), m.pattern.around));
+        return [].concat(m.pattern.of).flatMap((k) => Array.from({ length: m.pattern.count - 1 }, (_, j) => movedGeometry(shapeGeometry(list[k]), at(j + 1))));
       }
       return [shapeGeometry(m)];
     });
@@ -3989,7 +4071,7 @@ function createActions(doc, win, SEL, reader) {
         for (const p of [c.rim, [c.center[0] - (c.rim[1] - c.center[1]), c.center[1] + (c.rim[0] - c.center[0])]]) {
           const q = toPx(frame, map(p));
           d = await diameterAt(vp, q[0], q[1]);
-          if (d !== null) break;
+          if (d !== null && Math.abs(d - c.diameter) <= 1e-3) break;
         }
         r.circles.push({ ok: d !== null && Math.abs(d - c.diameter) <= 1e-3, expected: c.diameter, read: d });
       }
@@ -4027,10 +4109,11 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * A point of the canvas, in px from its centre, as far as can be from every point in avoid and clear
-   * of the open dialog: where a press commits a pattern preview without picking anything. null when no
-   * point is at least 60 px from all of them. Pure but for the dialog's place on the page.
+   * of the open dialog and the view cube, where nothing is pressed (seen live 2026-12-26), and 20 px clear of the curves of drawn: where a press commits a pattern preview without picking
+   * anything. null when no point is at least 60 px from all points. Pure but for the dialog's place on the page.
    */
-  function emptySpot(frame, vp, avoid) {
+  function emptySpot(frame, vp, avoid, drawn) {
+    const onCurve = ([x, y]) => clearance([(x - frame.origin[0]) / frame.sx, (y - frame.origin[1]) / frame.sy], drawn) * frame.pxPerMm < 20;
     const d = openDialog();
     const box = d && d.getBoundingClientRect();
     const under = ([x, y]) => box && vp.cx + x > box.left - 20 && vp.cx + x < box.right + 20 && vp.cy + y > box.top - 20 && vp.cy + y < box.bottom + 20;
@@ -4038,7 +4121,7 @@ function createActions(doc, win, SEL, reader) {
     let best = null;
     for (let x = -w / 2 + 60; x <= w / 2 - 60; x += 30) {
       for (let y = -h / 2 + 60; y <= h / 2 - 60; y += 30) {
-        if (under([x, y])) continue;
+        if (under([x, y]) || onViewCube(frame, [x, y]) || onCurve([x, y])) continue;
         const gap = Math.min(...avoid.map(([ax, ay]) => Math.hypot(x - ax, y - ay)));
         if (!best || gap > best.gap) best = { at: [x, y], gap };
       }
@@ -4046,31 +4129,75 @@ function createActions(doc, win, SEL, reader) {
     return best && best.gap >= 60 ? best.at : null;
   }
 
+  /** What differs for a pattern along an axis (see patternShapes): its tool, labels, and where a stray one shows. */
+  function straightPattern(frame, vp, anchor, all, { count, spacing, along, typed = {} }) {
+    const P = SEL.patternPreview;
+    const labels = patternLabels(frame, anchor, (P.labelOffset * frame.size[0]) / vp.el.width);
+    const [times, apart] = [typed.count || count, typed.spacing || spacing];
+    return {
+      tool: SEL.sketchTools.linearPattern, labels,
+      steps: along === 'u'
+        ? [['uCount', P.countU, times], ['uSpacing', P.spacing, apart]]
+        : [['uCount', P.countU, 1], ['vCount', P.countV, times], ['vSpacing', P.spacing, apart]],
+      preview: [1, 2].flatMap((k) => all.map(shift('u', k * P.spacing)).concat(all.map(shift('v', k * P.spacing)))).map((p) => toPx(frame, p)),
+      defaults: [shift('u', P.spacing)(anchor), shift('v', P.spacing)(anchor)],
+      // For a pattern along v, a u count that did not land leaves copies along u. The first default u
+      // place is no test: Onshape keeps the pattern's u handle, a sketch point, there even at count 1
+      // (seen live 2026-12-20). The second default u copy is checked instead.
+      past: [shift(along, count * spacing)(all[0])].concat(along === 'v' ? [shift('u', 2 * P.spacing)(anchor)] : []),
+    };
+  }
+
   /**
-   * A linear pattern of earlier shapes of this sketch with Onshape's sketch Linear pattern, so the copies
+   * The same for a pattern about pivot, with Onshape's Circular pattern. It comes up about the Origin, and its centre is
+   * held only by a drag onto a point: from the Origin away and back when it is to stay there.
+   */
+  function roundPattern(frame, vp, anchor, all, { count, typed = {} }, pivot) {
+    const { count: first, label } = SEL.patternPreview.round;
+    const [o, a, c] = [frame.origin, toPx(frame, anchor), toPx(frame, pivot)];
+    const out = Math.hypot(a[0] - c[0], a[1] - c[1]);
+    // Its arrow runs outside the copies.
+    const ring = Array.from({ length: 24 }, (_, k) => polar(c, out + 30, k * 15));
+    const home = Math.hypot(c[0] - o[0], c[1] - o[1]) < 1;
+    const aside = [o[0] + (a[0] > o[0] ? -40 : 40), o[1] + (a[1] > o[1] ? -40 : 40)];
+    return {
+      tool: SEL.sketchTools.circularPattern,
+      labels: { count: [0, 1].map((i) => o[i] + label * (a[i] - o[i])) },
+      crowded: (label - 1) * Math.hypot(a[0] - o[0], a[1] - o[1]) < 20,
+      steps: [['count', first, typed.count || count]],
+      preview: ring.concat([1, 2].flatMap((k) => all.map(turn(pivot, 120 * k))).map((p) => toPx(frame, p))),
+      // Also with the right count about the Origin, when the drag was lost.
+      defaults: [[[0, 0], first], [pivot, first], [[0, 0], count]].map(([p, n]) => turn(p, 360 / n)(anchor)),
+      past: [],
+      prepare: async () => {
+        if (home) await dragCanvas(vp, o, aside);
+        await dragCanvas(vp, home ? aside : o, c);
+      },
+    };
+  }
+
+  /**
+   * A pattern of earlier shapes of this sketch with Onshape's sketch Linear or Circular pattern, so the copies
    * stay tied to the originals by the pattern's own count and spacing: count instances in all (the
-   * originals included), spacing mm apart along the plane's u or v axis (negative for -u or -v). The
+   * originals included), spacing mm apart along the plane's u or v axis (negative for -u or -v), or evenly round pivot. The
    * entities are pressed into the tool, the preview's count and spacing labels are typed into (each box
    * is taken only when it shows the default it should), and a press on empty canvas commits it. Every
    * copy's corners, centres, sides and diameters are read back, and nothing is read one spacing past the
    * last copy. A pattern that fails before it is committed is cancelled; a committed one that does not
    * read back is undone (one undo step) and tried once more with the sides pressed elsewhere.
    */
-  async function patternShapes(frame, items, { count, spacing, along, typed = {} }, avoid) {
+  async function patternShapes(frame, items, options, drawn, pivot) {
+    const { count } = options;
     const geo = items.map((item) => shapeGeometry(item, frame.pxPerMm));
     const anchor = patternAnchor(geo);
     if (!anchor) return { ok: false, reason: 'A pattern needs a circle or a straight side among its shapes' };
     const vp = viewport();
-    const labels = patternLabels(frame, anchor, (SEL.patternPreview.labelOffset * frame.size[0]) / vp.el.width);
-    const P = SEL.patternPreview;
-    const copiesAt = (k) => shift(along, k * spacing);
+    const copiesAt = copyMap(options, pivot);
     const all = geo.flatMap((g) => g.points.concat(g.picks));
     const copies = Array.from({ length: count - 1 }, (_, j) => all.map(copiesAt(j + 1))).flat();
-    const preview = [1, 2].flatMap((k) => all.map(shift('u', k * P.spacing)).concat(all.map(shift('v', k * P.spacing))));
-    const [times, apart] = [typed.count || count, typed.spacing || spacing];
-    const steps = along === 'u'
-      ? [['uCount', P.countU, times], ['uSpacing', P.spacing, apart]]
-      : [['uCount', P.countU, 1], ['vCount', P.countV, times], ['vSpacing', P.spacing, apart]];
+    const plan = pivot ? roundPattern(frame, vp, anchor, all, options, pivot) : straightPattern(frame, vp, anchor, all, options);
+    const { labels, steps } = plan;
+    if (plan.crowded) return { ok: false, reason: 'The pattern\'s count label would lie on the shape: zoom in (zoomTo), or put the shape further from the Origin' };
     // Only the labels this direction types into need to be on screen.
     const shown = steps.map(([name]) => labels[name]).concat(copies.map((p) => toPx(frame, p)), all.map((p) => toPx(frame, p)));
     if (!onCanvas(frame, shown, 40)) {
@@ -4081,11 +4208,10 @@ function createActions(doc, win, SEL, reader) {
           ': zoom out, or move the shapes away from the edge',
       };
     }
-    const spot = emptySpot(frame, vp, shown.concat(preview.map((p) => toPx(frame, p)), avoid.map((p) => toPx(frame, p)), [frame.origin]));
+    const spot = emptySpot(frame, vp, shown.concat(plan.preview, drawn.flatMap((g) => g.points).map((p) => toPx(frame, p)), [frame.origin]), drawn);
     if (!spot) return { ok: false, reason: 'No empty place on screen to commit the pattern: zoom out (zoomTo)' };
     // Where a pattern committed at Onshape's defaults puts its first copies. A press that lands on
     // empty canvas commits the preview as it stands, so a cancelled pattern is checked for these.
-    const defaults = [shift('u', P.spacing)(anchor), shift('v', P.spacing)(anchor)];
     // Probe points that already read as a sketch point before the pattern (one lying on an earlier
     // shape's corner, seen live 2026-12-20) say nothing about stray copies, so they are left out.
     const freeBefore = async (pts, enough = pts.length) => {
@@ -4100,14 +4226,10 @@ function createActions(doc, win, SEL, reader) {
       for (const p of pts) if (await pointThere(frame, p)) return true;
       return false;
     };
-    const defaultProbes = await freeBefore(defaults);
+    const defaultProbes = await freeBefore(plan.defaults);
     // One is enough: a single undo takes the pattern away whole.
     const copyProbes = await freeBefore(geo.flatMap((g) => g.points).map(copiesAt(1)), 1);
-    // For a pattern along v, a u count that did not land leaves copies along u. The first default u
-    // place is no test: Onshape keeps the pattern's u handle, a sketch point, there even at count 1
-    // (seen live 2026-12-20). The second default u copy is checked instead.
-    const pastProbes = await freeBefore([copiesAt(count)(geo[0].points[0])]
-      .concat(along === 'v' ? [shift('u', 2 * P.spacing)(anchor)] : []));
+    const pastProbes = await freeBefore(plan.past);
     const cancel = async () => {
       key('Escape');
       await sleep(300);
@@ -4177,9 +4299,10 @@ function createActions(doc, win, SEL, reader) {
         await pressCanvas(vp, q[0], q[1]);
         await sleep(300);
       }
-      await activate(SEL.sketchTools.linearPattern);
+      await activate(plan.tool);
       // The preview and its labels take a moment to draw.
       await sleep(1200);
+      if (plan.prepare) await plan.prepare();
       const labelled = [];
       for (const [name, want, value] of steps) {
         const r = await edit(labels[name], want, value);
@@ -4204,11 +4327,15 @@ function createActions(doc, win, SEL, reader) {
         for (let k = 1; k < count; k++) out.push(...flatReads(await readMapped(vp, frame, geo, copiesAt(k))));
         return out;
       };
-      let read = await readAll();
-      if (!read.every((r) => r.ok)) {
+      // A point of the first copy tells whether there are any: reading all of them takes a minute when there are none.
+      const [first] = geo.flatMap((g) => g.points).map(copiesAt(1));
+      let made = await pointThere(frame, first);
+      let read = made ? await readAll() : [];
+      if (!made || !read.every((r) => r.ok)) {
         key('Escape');
         await sleep(1500);
-        read = await readAll();
+        made = made || (await pointThere(frame, first));
+        read = made ? await readAll() : [{ ok: false, expected: first }];
       }
       // Nothing one spacing past the last copy, and for a pattern along v nothing where the u count's
       // default would have put a copy: either would mean a count did not land.
@@ -4217,6 +4344,8 @@ function createActions(doc, win, SEL, reader) {
       tries.push({ at: f, labelled, read, past, state });
       if (read.every((r) => r.ok) && !past && state === 'defined') return { ok: true, read, labelled, tries, state };
       if (read.every((r) => r.ok) && !past) return { ok: false, reason: 'Pattern copies read back but the sketch reads ' + state, read, tries, state };
+      // A pattern that was never committed is gone with Escape, and Undo would take back what was drawn before it.
+      if (!made && !(await anyAt(defaultProbes))) continue;
       // Not every copy is there: the pattern is undone, and checked gone, before trying again.
       await activate(SEL.tools.undo);
       await sleep(1200);
@@ -4655,7 +4784,8 @@ function createActions(doc, win, SEL, reader) {
    *   { slot: { center, length, width, along: 'u' | 'v' } }, length between the centres of its round ends (see slotSketch),
    *   { polygon: { sides, diameter, center } }, diameter of the circle touching every edge (see polygonSketch),
    *   { profile: { points, close } }, { mirror: { of: [indexes], about: 'u' | 'v' } },
-   *   { pattern: { of: [indexes], count, spacing, along: 'u' | 'v' } }
+   *   { pattern: { of: [indexes], count, spacing, along: 'u' | 'v' } }, or { pattern: { of, count, around } } for a full
+   *   turn about the Origin [0, 0] or the centre of an earlier round shape ([u, v] or its index)
    * construction: true on a rectangle, circle or profile draws it as construction geometry (see
    * makeConstruction): a layout box or a pitch circle that guides the sketch and makes no region.
    * mirror copies earlier shapes across the plane's axis u = 0 or v = 0 (see mirrorShapes); pattern
@@ -4680,8 +4810,10 @@ function createActions(doc, win, SEL, reader) {
         return { ok: false, reason: 'Shape ' + i + ' must be one of { rectangle }, { circle }, { cornerCircles }, { boltCircle }, { slot }, { polygon }, { profile }, { mirror }, { pattern }' };
       }
       if (kinds[0] === 'pattern') {
-        const { of, count, spacing, along } = item.pattern;
-        if (along !== 'u' && along !== 'v') return { ok: false, reason: "Shape " + i + ": pattern along must be 'u' or 'v'" };
+        const { of, count, spacing, along, around } = item.pattern;
+        const round = around !== undefined;
+        if (round && (along !== undefined || spacing !== undefined)) return { ok: false, reason: 'Shape ' + i + ': a pattern goes along an axis (along and spacing) or around a point, not both' };
+        if (!round && along !== 'u' && along !== 'v') return { ok: false, reason: "Shape " + i + ": pattern along must be 'u' or 'v', or give around: [u, v] for a circular one" };
         const ids = [].concat(of);
         if (!ids.length || new Set(ids).size !== ids.length ||
           !ids.every((k) => Number.isInteger(k) && k >= 0 && k < i && !list[k].mirror && !list[k].pattern)) {
@@ -4692,18 +4824,24 @@ function createActions(doc, win, SEL, reader) {
         if (!(Number.isInteger(count) && count >= 2 && count <= 50)) {
           return { ok: false, reason: 'Shape ' + i + ': pattern count is the number of instances, originals included: a whole number from 2 to 50' };
         }
-        if (!(finiteMm(spacing) && spacing !== 0)) return { ok: false, reason: 'Shape ' + i + ': pattern spacing must be a non-zero number of mm' };
+        const pivot = round ? pivotOf(list, i, around) : null;
+        if (round && !pivot) return { ok: false, reason: 'Shape ' + i + ': pattern around must be [0, 0] or the centre of an earlier circle, boltCircle or polygon, as [u, v] or by its index' };
+        if (!round && !(finiteMm(spacing) && spacing !== 0)) return { ok: false, reason: 'Shape ' + i + ': pattern spacing must be a non-zero number of mm' };
         const geo = ids.map((k) => shapeGeometry(list[k]));
-        if (!patternAnchor(geo)) return { ok: false, reason: 'Shape ' + i + ': a pattern needs a circle or a straight side among its shapes' };
+        const anchor = patternAnchor(geo);
+        if (!anchor) return { ok: false, reason: 'Shape ' + i + ': a pattern needs a circle or a straight side among its shapes' };
+        const copiesAt = copyMap(item.pattern, pivot);
+        if (round && Math.hypot(...anchor) < 1e-6) return { ok: false, reason: 'Shape ' + i + ': a pattern around a point cannot start from a circle centre or a lower left corner on the Origin' };
+        if (round && copiesTouch(geo, count, copiesAt)) return { ok: false, reason: 'Shape ' + i + ': the ' + count + ' copies of the pattern would touch each other' };
         // Copies closer than the shapes are wide would overlap one another.
-        const w = along === 'u' ? 0 : 1;
+        const w = along === 'v' ? 1 : 0;
         const ends = geo.flatMap((g) => g.points.concat(g.picks).map((p) => p[w]).concat(g.circles.flatMap((c) => [c.center[w] - c.diameter / 2, c.center[w] + c.diameter / 2])));
-        if (Math.abs(spacing) <= Math.max(...ends) - Math.min(...ends)) {
+        if (!round && Math.abs(spacing) <= Math.max(...ends) - Math.min(...ends)) {
           return { ok: false, reason: 'Shape ' + i + ': pattern spacing must be more than the shapes are wide along ' + along + ' (' + (Math.max(...ends) - Math.min(...ends)) + ' mm)' };
         }
         const earlier = drawnBefore(list, i);
         for (let k = 1; k < count; k++) {
-          if (geo.some((g) => overlaps(shiftedGeometry(g, along, k * spacing), earlier))) {
+          if (geo.some((g) => overlaps(movedGeometry(g, copiesAt(k)), earlier))) {
             return { ok: false, reason: 'Shape ' + i + ': pattern copy ' + k + ' would land on geometry already drawn' };
           }
         }
@@ -4812,8 +4950,8 @@ function createActions(doc, win, SEL, reader) {
       if (kind === 'boltCircle') r = await placedBoltCircle(options, frame, { drawn: drawnBefore(list, list.indexOf(item)), ties, around });
       if (kind === 'mirror') r = await mirrorShapes(frame, [].concat(options.of).map((k) => list[k]), options.about);
       if (kind === 'pattern') {
-        const avoid = drawnBefore(list, list.indexOf(item)).flatMap((g) => g.points);
-        r = await patternShapes(frame, [].concat(options.of).map((k) => list[k]), options, avoid);
+        const n = list.indexOf(item);
+        r = await patternShapes(frame, [].concat(options.of).map((k) => list[k]), options, drawnBefore(list, n), options.around === undefined ? null : pivotOf(list, n, options.around));
       }
       if (kind === 'polygon') {
         const { sides, diameter, center } = options;
@@ -8602,7 +8740,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, shapeGeometry, patternAnchor, patternLabels, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, equalReads, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, plainText, sumText, placingEdge, slotTwin, slotRoom, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, shapeGeometry, patternAnchor, patternLabels, emptySpot, roundPattern, pivotOf, copiesTouch, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, equalReads, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, plainText, sumText, placingEdge, slotTwin, slotRoom, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),

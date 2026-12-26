@@ -16,6 +16,33 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Patterns round a point in a sketch (0.89.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows, 315 features and 86 parts, each in a new sketch on Top that
+was cancelled afterwards.
+
+| Request | Result |
+| --- | --- |
+| Ø4 at [18, 0], `pattern` of it, count 12, around [0, 0] | `ok`, `defined`, every copy's centre and diameter read, 90 s; three sizes in all: 18, Ø4, 12x |
+| Ø8 at [6, −4], a slot 6 × 3 at [18, −4], `pattern` of the slot, count `'#pcb_l / (10 mm)'` (5), around shape 0 | `ok`, `defined`, every corner and side of the four copies read, 174 s; the count shows as `fx 5x` |
+| the same before two fixes, count `'#pcb_l / 10 mm'` | the box turned red and the pattern was cancelled: Onshape reads that as `/ 10`, times 1 mm |
+| the same before the last fix | the preview was not committed: the press for that was on the view cube, where Ghost Draft presses nothing. Such a spot is no longer chosen |
+| construction Ø40 at the Origin, Ø4 at [20, 0] | `ok`, `defined`, 32 s; before, the Ø4 circle read 40 and failed |
+| Ø4 at [−12, −10], `pattern` count 3, spacing 11, along v (this code was rearranged) | `ok`, `defined`, 54 s |
+| `zoomTo` with only one end of the calibration line readable | failed twice with "The calibration line was not undone" after 7 to 9 s. No failure in the five runs after the fix; whether those had the same case is not known |
+
+What the runs showed about Onshape's sketch Circular pattern:
+
+- It comes up as a full turn of 3 about the Origin, whatever is selected, hung on the same point as a linear pattern: the leftmost, then the
+  lowest, circle centre or line end. The count label is 1.4 times as far from the Origin as that point, on the same line out. Read with a
+  hole at [20, 0], one at [16, 6] and a rectangle.
+- Committed as it comes up, its centre is held by nothing and the sketch reads underdefined, even with the centre on the Origin. Dragged
+  onto a point it is Coincident to it. For the Origin it is dragged 40 px away and back.
+- The label stays where it is when the centre is dragged.
+
+Not run live: a pattern round a bolt circle or a polygon, more than one shape in a pattern, Front and Right, a drag that is lost, and a
+feature made from such a sketch.
+
 ## Equal circles in one go (0.88.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows, 315 features and 86 parts, each in a new sketch on Top that

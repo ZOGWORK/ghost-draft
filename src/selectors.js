@@ -158,6 +158,7 @@ var GD_SELECTORS = {
     // Read live 2026-12-20: Linear pattern previews as soon as an entity is pressed (3 instances along +u
     // 25 mm apart, 1 along +v); see patternPreview below.
     linearPattern: 'Linear pattern',
+    circularPattern: 'Circular pattern',
     // Read live 2026-12-24 (build 1.225.1002124): the sketch toolbar's Trim (m), Offset (o), Sketch fillet
     // (shift+f) and Inscribed polygon.
     trim: 'Trim',
@@ -191,7 +192,11 @@ var GD_SELECTORS = {
   // a label opens the canvas value box with the count ("3") or spacing ("25 mm"); a negative spacing
   // reverses the direction. A press on empty canvas commits the pattern (Escape cancels it), and one Undo
   // removes a committed pattern whole.
-  patternPreview: { spacing: 25, countU: 3, countV: 1, labelOffset: 100 },
+  // round: sketch Circular pattern (read live 2026-12-26, Chrome on Windows), a full turn of 3 about the Origin at first,
+  // whatever is selected. Its count label is label times as far from the Origin as the anchor is, on the same line out. The
+  // centre has a handle: dragged onto a point it is held there, left where it came up it is held by nothing, even on the
+  // Origin. The label stays where it is meanwhile.
+  patternPreview: { spacing: 25, countU: 3, countV: 1, labelOffset: 100, round: { count: 3, label: 1.4 } },
 
   // A toolbar tool that is switched on (Dimension, a constraint tool) carries this class
   activeToolClass: 'is-active',
