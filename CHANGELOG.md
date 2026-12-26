@@ -2,6 +2,21 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.86.0
+
+- Small circles: 18 px across is enough on screen, it was 24. A screw hole at the corners of a wide part could not be drawn. Near a
+  circle's centre a press takes the centre, in a square of about 8 px each way, so small rims are pressed further out on a diagonal.
+- A sketch on a named plane no longer comes up upside down or seen from below. After a reload Ghost Draft did not know which way the
+  plane looks, and Onshape's own key for it keeps the turn of the last view. The first measurement now finds it out and puts it right.
+- Short slots seen from close by: the view moves out for the 20 mm width Onshape gives every new slot, and back again; a dimension's
+  text that would be off screen at 8 mm is placed 35 px out.
+- Renamed parts are looked for in the parts list first. In a tab with 309 features a volume took 14.7 s and now 4.4 s, a cut 26 s and
+  now 13 s. `showOnly` hides all parts at once and shows the ones named: 10 s for 85 parts, it was 20 to 30 s.
+- `renameFeature` refuses a name that already shows in the list, since rows are found by name. It sees the rows near the visible ones,
+  not a whole long list.
+- The skill and the design guide answer what two more models asked: what counts as a feature, holes inside shapes, D-shaped bores,
+  which way an extrude goes, sizes of screws, knobs on a D-shaft, a USB-C opening, and the order of chamfers and cuts.
+
 ## 0.85.0
 
 - Features that add parts say which: `newParts: ['Part 82']`. The guide's way, comparing `parts()` before and after, missed the new part
