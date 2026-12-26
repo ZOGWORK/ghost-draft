@@ -2,6 +2,12 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.71.0
+
+- A corner can be placed when a line of the outline runs through the Origin and the default planes are hidden. That line took the press
+  meant for the Origin, and the sketch ended underdefined with "No placement pick measured 10 mm from Right". The dimension is now
+  measured from the plane picked by its row in the feature list.
+
 ## 0.70.0
 
 - A sloped line in `profile` can be given by its angle: `{ to: [null, 25], angle: 120 }` leans 120 degrees from level and ends at

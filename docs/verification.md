@@ -16,6 +16,21 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## A line through the Origin (0.71.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), on Top, with the default planes hidden.
+
+| Outline | Before | Now |
+| --- | --- | --- |
+| [-20, 0], [20, 0], [10, 15], [-20, 15]: the bottom line runs through the Origin | `underdefined`, "No placement pick measured 10 mm from Right" | `defined`, 40, 10, 15 and a Symmetric; 66 s. Extruded 4 mm (Sketch 81, Extrude 78, Part 70) 2100 mm³, 2100 computed |
+| [0, -15], [30, -15], [30, 5], [15, 15], [0, 15]: the left line does | not run | `defined`, 30, 15, 30, 5 and a Symmetric; 76 s. 825 mm², 825 computed. Cancelled |
+
+What was wrong, read from a log of every press: the press on the Origin took the line through it. Picking the plane's row instead
+failed too at first, with 18.06 mm where 10 was drawn: Onshape marks the row 0.6 s after the press, and the label was pressed 0.02 s
+later. `pickRow` waits for the mark and 0.5 s more. The note in the code that rows do not count as picks for the Dimension tool was wrong.
+
+Not run live: such an outline with a variable as the size, and on Front or Right.
+
 ## Sloped lines held by their angle (0.70.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), all on Top, all `defined`.
@@ -33,7 +48,7 @@ Found on the way:
 - The dovetail ended underdefined at first: its left corner was dimensioned by itself before the angle was in. A mirror twin waits with its
   corner now.
 - That dimension also failed. Its reference was the Origin, which lay in the middle of the dovetail's bottom line, with the default planes
-  hidden. The cause was not looked into; Symmetric makes it unneeded here.
+  hidden. Fixed in 0.71.0 (see above); Symmetric makes it unneeded here.
 
 Not run live: a leaning line between two arcs or with an upright line as the only one to measure from, and an angle in `shapes`. The
 texts for an upright line are in the unit tests.
