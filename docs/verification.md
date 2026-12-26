@@ -16,6 +16,27 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Pockets placed from an edge, and quicker edits (0.66.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, 64 parts of which some are
+hidden by hand.
+
+| Check | Result |
+| --- | --- |
+| Plate 70 × 44, R6, on the Origin; pocket 20 × 14, R3, 7 from the right edge and 6 from the top; Ø 6, 9 from the left and 9 from the bottom (`Sketch 76`) | defined, 132 s |
+| `Extrude 73`, 4 mm (Part 65) | 10994.19467 mm³, computed 10994.19467 |
+| `editDimension`: width 70 to 80, R6 to R5, R3 to R2, each at its label | 50, 51 and 55 s; 12774.79645 mm³, computed 12774.79645 |
+| with the press before the hiding: gap 7 to 9, R2 to R3 | 19 and 15 s; 12791.96459 mm³, computed 12791.96459 |
+| the sketch opened again, parts hidden, 7.07 px/mm | pocket corners at [31, 16] and [11, 2], hole at [-31, -13], plate corners at [40, 22] and [-40, -22]: all as computed |
+| `editDimension` at a place with another dimension (20 mm where `from` said 2) | refused after the second try, 46 s, nothing changed |
+
+The radius's text is on the centre of the first corner's arc, not where its value box opens. The label is worked out from that.
+
+At the 2.2 px/mm that the sketch opens with, only one of those five points could be read: the text of a dimension lay on each of the
+others and took the press. Zoom in before reading points of a sketch that is dimensioned.
+
+Not run live: a pocket whose size or gap is a variable.
+
 ## Circles placed from an edge or another circle (0.65.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505).
@@ -218,8 +239,7 @@ One failure without a known cause: of four slots drawn like this one, one stoppe
 cancelled. The default planes are hidden in that tab (found with 0.58.0), so all four were placed from the Origin, the last
 thing tried. The reason now says what was measured.
 
-Not run live: the labels of `cornerCircles` and of a sloping slot, and planes other than Top. The radius of rounded corners
-has no label.
+Not run live: the labels of `cornerCircles` and of a sloping slot, and planes other than Top.
 
 Feature tree after: `… Fillet 5, Sketch 62, Extrude 63, Sketch 63, Extrude 64` (175 features). Nothing was deleted.
 

@@ -2,6 +2,15 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.66.0
+
+- In `shapes`, a rectangle (a pocket or window in a plate) can be placed from an edge of an earlier rectangle too:
+  `center: [{ of: 0, edge: 'right', by: 7 }, { of: 0, edge: 'top', by: 6 }]` leaves 7 mm between the two right edges and 6 mm
+  between the two top edges.
+- A rectangle with a `cornerRadius` returns the radius in its `labels`, so that `editDimension` can change it later.
+- `editDimension` takes 15 to 19 s where it took about 50 in a tab with many parts: it presses the dimension first, and only
+  hides the parts when the right one does not open.
+
 ## 0.65.0
 
 - In `shapes`, a circle can be placed from the edge or the hole it belongs to, as a person would dimension it, instead of from the

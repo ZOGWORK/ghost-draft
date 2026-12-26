@@ -1863,6 +1863,40 @@ describe('circles placed from an edge or another circle (0.65.0)', () => {
   });
 });
 
+describe('rectangles placed from an edge (0.66.0)', () => {
+  const plate = { rectangle: { width: 70, height: 44, center: [5, 0], cornerRadius: 6 } };
+
+  it('measures the gap between the two edges', () => {
+    const { gd } = setup();
+    const at = (edge, which, mm) => gd.relatedTo({ of: 0, edge }, which, [plate], mm, undefined, [20, 14]).at;
+    // The right edges 7 apart: 40 - 7 - 10.
+    expect(at('right', 0, 7)).toBe(23);
+    expect(at('left', 0, 7)).toBe(-13);
+    expect(at('top', 1, 6)).toBe(9);
+    expect(at('bottom', 1, 6)).toBe(-9);
+  });
+
+  it('gives the straight part of an edge', () => {
+    const { gd } = setup();
+    expect(gd.edgeLine(plate.rectangle, 'right')).toEqual([[40, -16], [40, 16]]);
+    expect(gd.edgeLine(plate.rectangle, 'bottom')).toEqual([[-24, -22], [34, -22]]);
+    expect(gd.edgeLine({ width: 20, height: 14, center: [23, 9] }, 'top')).toEqual([[13, 16], [33, 16]]);
+  });
+
+  it('refuses what cannot be placed, before anything is drawn', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+    const hole = { circle: { diameter: 6, center: [0, 0] } };
+    const why = async (center, size = {}) => (await gd.shapes([plate, hole, { rectangle: { width: 20, height: 14, center, ...size } }])).reason;
+    expect(await why([{ of: 0, edge: 'right', by: 50 }, 0])).toMatch(/^Shape 2: center: by is measured into the rectangle from its edge: more than 0 and less than 50 mm/);
+    expect(await why([{ of: 0, edge: 'right', by: 2 }, 0], { width: 90 })).toMatch(/it does not fit in shape 0/);
+    expect(await why([{ of: 1, by: 9 }, 0])).toMatch(/of must be the index of an earlier rectangle$/);
+    expect(await why([{ of: 0, edge: 'right', by: 2 }, 0], { width: '#nope' })).toMatch(/width: .*#nope/);
+    expect(await why([{ of: 0, edge: 'right', by: 2 }, 0], { width: undefined })).toMatch(/width must be more than 0/);
+    await expect(gd.shapes([plate, { rectangle: { width: '20 mm', height: 14, center: [{ of: 0, edge: 'right', by: 2 }, 0] } }])).resolves.toMatchObject({ ok: false });
+    await expect(gd.shapes([plate, { rectangle: { width: 20, height: 14, center: [{ of: 0, edge: 'right', by: 2 }, 0] } }])).rejects.toThrow(/No 3D viewport/);
+  });
+});
+
 describe('small rounded corners (0.53.0)', () => {
   it('bends a line so little that the fillet fits its legs', () => {
     const { gd } = setup();
