@@ -252,16 +252,18 @@ function createActions(doc, win, SEL, reader) {
   }
 
   class AmbiguousRow extends Error {}
+  class MissingRow extends Error {}
 
   /** name: a row's exact name, or a test of the name (a variable's row reads "#t = 6 mm" whatever its value). */
-  function rowLabel(name) {
+  function rowLabel(name, { part = false } = {}) {
     const test = typeof name === 'function' ? name : (text) => text === name;
     const shown = typeof name === 'function' ? (name.label || 'matching the test') : '"' + name + '"';
     const all = Array.from(doc.querySelectorAll(SEL.listItem));
-    const matches = all.filter((el) => test(reader.text(el.querySelector(SEL.listItemName))));
+    const matches = all.filter((el) => test(reader.text(el.querySelector(SEL.listItemName))) &&
+      !(part && (el.classList.contains(SEL.userFeatureClass) || el.classList.contains(SEL.defaultFeatureClass))));
     if (matches.length > 1 && !name.last) throw new AmbiguousRow('Multiple rendered rows named ' + shown);
     const row = matches[matches.length - 1];
-    if (!row) throw new Error('No row named ' + shown + ' in the feature or part list (long lists: filter first)');
+    if (!row) throw Object.assign(new MissingRow('No row named ' + shown + (part ? ' in the parts list' : ' in the feature or part list')), { row: name });
     return row.querySelector(SEL.listItemLabel) || row;
   }
 
@@ -304,7 +306,7 @@ function createActions(doc, win, SEL, reader) {
    * when the parts list fits and does not scroll.
    */
   function partsScroller() {
-    const items = doc.querySelectorAll(SEL.listItem);
+    const items = doc.querySelectorAll(SEL.listItemName);
     const features = listScroller();
     let el = items.length ? items[items.length - 1] : null;
     while (el && el !== doc.body) {
@@ -368,7 +370,7 @@ function createActions(doc, win, SEL, reader) {
     const last = !!(name && name.last);
     try {
       if (last && listScroller()) throw new Error('No row ' + name.label + ' in the feature list');
-      return rowLabel(name);
+      return rowLabel(name, { part });
     } catch (missing) {
       if (missing instanceof AmbiguousRow) throw missing;
       // The feature list and the parts list scroll on their own (two panes): both are stepped through.
@@ -385,7 +387,7 @@ function createActions(doc, win, SEL, reader) {
           await scrollBox(box, up ? box.scrollHeight : 0, wait);
           do {
             try {
-              return rowLabel(name);
+              return rowLabel(name, { part });
             } catch (e) {
               if (e instanceof AmbiguousRow) throw e;
               // not rendered at this scroll position yet
@@ -395,6 +397,74 @@ function createActions(doc, win, SEL, reader) {
       }
       throw missing;
     }
+  }
+
+  /**
+   * Do work(label) with a row's label, and return what it returns. A row out of the page is found with the filter box over
+   * the list, in 0.1 s where stepping through 315 features took up to 12 s (read live 2026-12-26). The filter stays on
+   * during the work, since the row leaves the page with it, and nothing that counts features may run then: the title
+   * reads "Features (2 of 315)", an unknown count. Afterwards the box holds what it held and the list is where it was;
+   * what the work selected stays selected.
+   */
+  async function onRow(name, work, { part = false } = {}) {
+    const text = typeof name === 'function' ? name.filter : name;
+    const box = doc.querySelector(SEL.filterBox);
+    let missing = null;
+    const here = () => {
+      if (name.last && listScroller()) return null;
+      try {
+        return rowLabel(name, { part });
+      } catch (e) {
+        if (e instanceof AmbiguousRow) throw e;
+        missing = e;
+        return null;
+      }
+    };
+    const shown = here();
+    if (shown) return work(shown);
+    // A list that does not scroll is in the page as a whole.
+    if (missing && !listScroller() && !partsScroller()) throw missing;
+    if (!box || !text || text === SEL.origin || SEL.planes.includes(text)) return work(await revealRow(name, { part }));
+    const type = (value) => {
+      checkTab();
+      Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set.call(box, value);
+      dispatch(box, new win.Event('input', { bubbles: true }));
+    };
+    const filtered = () => SEL.filteredTitle.test(reader.text(doc.querySelector(SEL.featuresTitle)));
+    const before = box.value;
+    const from = listScroller();
+    const top = from ? from.scrollTop : 0;
+    let on = false;
+    try {
+      type(text);
+      // Not there once the filtered list stays the same for three looks.
+      let looks = 0;
+      let last = null;
+      const settled = () => {
+        const now = Array.from(doc.querySelectorAll(SEL.listItemName), (e) => reader.text(e)).join('\n');
+        looks = now === last ? looks + 1 : 0;
+        last = now;
+        return looks >= 3;
+      };
+      on = !!(await waitFor(filtered, 1500, 50));
+      if (on) {
+        const label = await waitFor(() => here() || (settled() && 'none'), 1500, 50);
+        try {
+          return await work(label && label !== 'none' ? label : await revealRow(name, { part }));
+        } catch (e) {
+          // A sign the filter may read in its own way: looked for in the whole list below.
+          if (!(e instanceof MissingRow) || e.row !== name || /^[\w .#-]+$/.test(text)) throw e;
+        }
+      }
+    } finally {
+      if (box.isConnected) {
+        type(before);
+        if (on && !before) await waitFor(() => !filtered(), 1500, 50);
+        const list = on && top ? listScroller() : null;
+        if (list) await scrollBox(list, top, 150);
+      }
+    }
+    return work(await revealRow(name, { part }));
   }
 
   function openDialog() {
@@ -763,9 +833,11 @@ function createActions(doc, win, SEL, reader) {
     if (typeof plane !== 'string' || !plane.trim()) return { ok: false, reason: 'Expected a plane name' };
     if (view !== undefined && !lookFrom(view)) return { ok: false, reason: 'view must be Top, Front or Right' };
     if (!(await clearSelection())) return selectionFailure();
-    press(await revealRow(plane));
-    notePlanes();
-    await sleep(300);
+    await onRow(plane, async (label) => {
+      press(label);
+      notePlanes();
+      await sleep(300);
+    });
     const count = reader.featureCount();
     await activate(SEL.tools.newSketch);
     const d = await waitFor(() => openDialog());
@@ -1060,8 +1132,10 @@ function createActions(doc, win, SEL, reader) {
     for (const p of spots) await pressCanvas(vp, p[0], p[1]);
     for (const p of picks) {
       if (typeof p === 'string') {
-        press(await revealRow(p));
-        await sleep(400);
+        await onRow(p, async (label) => {
+          press(label);
+          await sleep(400);
+        });
       }
     }
     await sleep(500);
@@ -1507,12 +1581,13 @@ function createActions(doc, win, SEL, reader) {
    * dimension to something else (18.06 mm where the plane was 10 mm away).
    */
   async function pickRow(name) {
-    const label = await revealRow(name);
-    const row = label.closest(SEL.listItem) || label;
-    press(label);
-    const taken = await waitFor(() => row.classList.contains(SEL.selectedClass), 2500, 50);
-    await sleep(500);
-    return !!taken;
+    return onRow(name, async (label) => {
+      const row = label.closest(SEL.listItem) || label;
+      press(label);
+      const taken = await waitFor(() => row.classList.contains(SEL.selectedClass), 2500, 50);
+      await sleep(500);
+      return !!taken;
+    });
   }
 
   // The spot (px) or row that last gave a placement its reference in the open sketch, for each axis. See placeFrom.
@@ -2454,7 +2529,7 @@ function createActions(doc, win, SEL, reader) {
    */
   function variableRow(name) {
     const prefix = '#' + name + ' =';
-    return Object.assign((text) => text.indexOf(prefix) === 0, { label: '"' + prefix + ' …"', last: true });
+    return Object.assign((text) => text.indexOf(prefix) === 0, { label: '"' + prefix + ' …"', last: true, filter: '#' + name });
   }
 
   // The variables read while a sketch is open, for the rest of it: a variable cannot be edited meanwhile, and looking
@@ -4172,9 +4247,11 @@ function createActions(doc, win, SEL, reader) {
     const runMirror = async (points) => {
       await activate(SEL.sketchTools.mirror);
       await sleep(400);
-      press(await revealRow(plane));
       // Until the tool asks for entities, a side pressed on the canvas would become the mirror line.
-      const taken = await waitFor(() => Array.from(doc.querySelectorAll(SEL.toolMessage)).some((e) => SEL.mirrorReadyPattern.test(reader.text(e))), 3000);
+      const taken = await onRow(plane, (label) => {
+        press(label);
+        return waitFor(() => Array.from(doc.querySelectorAll(SEL.toolMessage)).some((e) => SEL.mirrorReadyPattern.test(reader.text(e))), 3000);
+      });
       for (const pick of taken ? points : []) {
         const px = toPx(frame, pick);
         await pressCanvas(vp, px[0], px[1]);
@@ -4920,12 +4997,19 @@ function createActions(doc, win, SEL, reader) {
       const has = () => entries(param).some((e) => sameEntry(e, r));
       if (has()) continue;
       if (!focused()) throw new Error('Selection field did not receive focus');
-      const target = await revealRow(r, { part });
-      if (!focused() || !param.isConnected) throw new Error('Selection field lost focus');
-      press(target);
-      if (!(await waitFor(has, 3000))) throw new Error('Picking "' + r + '" into ' + [].concat(label).join(' / ') + ' did not land');
+      await onRow(r, async (target) => {
+        if (!focused() || !param.isConnected) throw new Error('Selection field lost focus');
+        press(target);
+        // In a big Part Studio the page can be busy for 3 to 6 s after a pick (read live 2026-12-26 with 86 parts).
+        if (!(await waitFor(has, 10000))) throw new Error('Picking "' + r + '" into ' + [].concat(label).join(' / ') + ' did not land');
+      }, { part });
     }
-    // Re-read the current field: a pick can replace the control or displace a previous pick.
+    // Re-read the current field: a pick can replace the control or displace a previous pick. Right after a dialog opens
+    // the picks were gone for 2.5 s and came back by themselves (read live 2026-12-26).
+    await waitFor(() => {
+      const now = entries(dialogParam(label));
+      return now.length >= want.length && want.every((r) => now.some((e) => sameEntry(e, r)));
+    }, 5000);
     const picked = entries(dialogParam(label));
     const unmatched = picked.slice();
     for (const r of want) {
@@ -5044,14 +5128,16 @@ function createActions(doc, win, SEL, reader) {
   }
 
   async function selectSketch(sketch) {
-    press(await revealRow(sketch));
-    await sleep(300);
-    const selected = doc.querySelectorAll(SEL.listItem + '.' + SEL.selectedClass);
-    if (selected.length !== 1 || !selected[0].classList.contains(SEL.userFeatureClass) ||
-        reader.text(selected[0].querySelector(SEL.listItemName)) !== sketch) {
-      return { ok: false, reason: 'Expected only the requested sketch to be selected', selectionBlocked: true };
-    }
-    return null;
+    return onRow(sketch, async (label) => {
+      press(label);
+      await sleep(300);
+      const selected = doc.querySelectorAll(SEL.listItem + '.' + SEL.selectedClass);
+      if (selected.length !== 1 || !selected[0].classList.contains(SEL.userFeatureClass) ||
+          reader.text(selected[0].querySelector(SEL.listItemName)) !== sketch) {
+        return { ok: false, reason: 'Expected only the requested sketch to be selected', selectionBlocked: true };
+      }
+      return null;
+    });
   }
 
   /** Why a regions option cannot be used, or null. Exported for tests. */
@@ -5307,6 +5393,7 @@ function createActions(doc, win, SEL, reader) {
     const partsBefore = await partCountNow();
     await activate(SEL.tools.split);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Split dialog did not open' };
+    await sleep(500);
     const picked = await pickInto(SEL.labels.partsToSplit, parts);
     const toolPicked = await pickInto(SEL.labels.splitTool, plane);
     await confirmDialog();
@@ -5320,6 +5407,7 @@ function createActions(doc, win, SEL, reader) {
     const partsBefore = await partCountNow();
     await activate(SEL.tools.boolean);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Boolean dialog did not open' };
+    await sleep(500);
     if (operation !== 'Union') await chooseOption(operation);
     const picked = await pickInto(SEL.labels.booleanTools, parts);
     const targetPicked = targets ? await pickInto(SEL.labels.booleanTargets, targets) : [];
@@ -6114,8 +6202,7 @@ function createActions(doc, win, SEL, reader) {
     // virtualized, so the row is revealed, not only looked for among the rows in the page.
     let now = null;
     try {
-      const row = await revealRow(test);
-      now = reader.text(row.closest(SEL.listItem).querySelector(SEL.listItemName));
+      now = await onRow(test, (row) => reader.text(row.closest(SEL.listItem).querySelector(SEL.listItemName)));
     } catch {
       now = null;
     }
@@ -6192,34 +6279,60 @@ function createActions(doc, win, SEL, reader) {
     return settle(before, 'Shell', { picked, thickness: set });
   }
 
-  /** Rename a feature through its row's context menu. */
+  /** onRow for a part. null when the name is a feature's; throws when no row has it. */
+  async function onPart(name, work) {
+    try {
+      return await onRow(name, work, { part: true });
+    } catch (e) {
+      if (!(e instanceof MissingRow) || !(await rowExists(name))) throw e;
+      return null;
+    }
+  }
+
+  /** Whether any row of the feature or parts list has this name, also one out of the page. */
+  async function rowExists(name) {
+    if (Array.from(doc.querySelectorAll(SEL.listItemName)).some((e) => reader.text(e) === name)) return true;
+    if (!listScroller() && !partsScroller()) return false;
+    try {
+      return await onRow(name, () => true);
+    } catch (e) {
+      if (e instanceof AmbiguousRow) return true;
+      if (e instanceof MissingRow) return false;
+      throw e;
+    }
+  }
+
+  /** Rename a feature, a sketch or a part through its row's context menu. */
   async function renameFeature(from, to) {
-    if (from !== to && Array.from(doc.querySelectorAll(SEL.listItemName)).some((e) => reader.text(e) === to)) {
+    if (from !== to && (await rowExists(to))) {
       return { ok: false, reason: 'There is already a "' + to + '" in the list: rows are found by name, so give another one' };
     }
-    const label = await revealRow(from);
-    const row = label.closest(SEL.listItem);
-    press(label, { button: 2 });
-    const item = await waitFor(() =>
-      Array.from(doc.querySelectorAll(SEL.contextMenuItem)).find((e) => visible(e) && reader.text(e).indexOf(SEL.menu.rename) === 0),
-    );
-    if (!item) return { ok: false, reason: 'The feature menu had no Rename item' };
-    press(item.firstElementChild || item);
-    // The name box opens in the row; a focused input elsewhere (the filter box, say) is not it.
-    const input = await waitFor(() => {
-      const inRow = row && Array.from(row.querySelectorAll('input')).find(visible);
-      if (inRow) return inRow;
-      const a = doc.activeElement;
-      return a && a.tagName === 'INPUT' && visible(a) && !a.matches(SEL.filterBox) && !openDialog() ? a : null;
+    const problem = await onRow(from, async (label) => {
+      const row = label.closest(SEL.listItem);
+      press(label, { button: 2 });
+      const item = await waitFor(() =>
+        Array.from(doc.querySelectorAll(SEL.contextMenuItem)).find((e) => visible(e) && reader.text(e).indexOf(SEL.menu.rename) === 0),
+      );
+      if (!item) return 'The feature menu had no Rename item';
+      press(item.firstElementChild || item);
+      // The name box opens in the row; a focused input elsewhere (the filter box, say) is not it.
+      const input = await waitFor(() => {
+        const inRow = row && Array.from(row.querySelectorAll('input')).find(visible);
+        if (inRow) return inRow;
+        const a = doc.activeElement;
+        return a && a.tagName === 'INPUT' && visible(a) && !a.matches(SEL.filterBox) && !openDialog() ? a : null;
+      });
+      if (!input) return 'No name box opened';
+      await setField(input, to);
+      return null;
     });
-    if (!input) return { ok: false, reason: 'No name box opened' };
-    await setField(input, to);
+    if (problem) return { ok: false, reason: problem };
     // Parts are renamed through the same menu but live in the parts list.
     const names = () => {
       const tree = reader.readTree();
       return tree.features.map((f) => f.name).concat(tree.parts);
     };
-    const done = await waitFor(() => names().includes(to));
+    const done = names().includes(to) || (await rowExists(to));
     const ok = !!done && !names().includes(from);
     // A renamed plane still looks the way it did.
     if (ok && planeViews.has(from)) {
@@ -6543,13 +6656,16 @@ function createActions(doc, win, SEL, reader) {
   async function editFeature(name) {
     measuredView = null;
     if (!(await clearSelection())) return selectionFailure();
-    press(await revealRow(name), { button: 2 });
-    const item = await waitFor(() =>
-      Array.from(doc.querySelectorAll(SEL.contextMenuItem)).find((e) => visible(e) && reader.text(e) === SEL.menu.edit),
-    );
-    if (!item) return { ok: false, reason: 'The feature menu had no Edit item' };
-    press(item.firstElementChild || item);
-    const d = await waitFor(() => openDialog(), 10000);
+    const d = await onRow(name, async (label) => {
+      press(label, { button: 2 });
+      const item = await waitFor(() =>
+        Array.from(doc.querySelectorAll(SEL.contextMenuItem)).find((e) => visible(e) && reader.text(e) === SEL.menu.edit),
+      );
+      if (!item) return 'no menu item';
+      press(item.firstElementChild || item);
+      return waitFor(() => openDialog(), 10000);
+    });
+    if (d === 'no menu item') return { ok: false, reason: 'The feature menu had no Edit item' };
     return { ok: !!d, fields: d ? describeDialog() : null, reason: d ? undefined : 'The dialog did not open within 10 s' };
   }
 
@@ -6561,8 +6677,7 @@ function createActions(doc, win, SEL, reader) {
     const seen = noticeMark();
     await confirmDialog();
     await sleep(800);
-    await revealRow(name);
-    const row = reader.features().find((f) => f.name === name);
+    const row = await onRow(name, () => reader.features().find((f) => f.name === name));
     return {
       ok: !!row && !row.error && !openDialog(),
       row: row ? name + (row.error ? ' [error: ' + row.message + ']' : '') : null,
@@ -8018,57 +8133,59 @@ function createActions(doc, win, SEL, reader) {
     const panelError = () => ({ ok: false, part, reason: 'Could not close the mass properties panel' });
     if (!(await close())) return panelError();
     if (!(await clearSelection())) return { ...selectionFailure(), part };
-    const target = await revealRow(part, { part: true });
-    if (!isPartRow(target && target.closest(SEL.listItem))) return blocked('Requested row is not a rendered part');
-    press(target);
-    await sleep(300);
-    // Never trust the requested name alone. Re-read the current row after a render.
-    const selectedTarget = () => {
-      const selected = doc.querySelectorAll(SEL.listItem + '.' + SEL.selectedClass);
-      if (selected.length !== 1) return false;
-      const row = selected[0];
-      return isPartRow(row) && reader.text(row.querySelector(SEL.listItemName)) === part;
-    };
-    // A busy computer shows the selection later than that (seen live 2026-12-25, with other work running).
-    if (!(await waitFor(selectedTarget, 3000))) return blocked('Requested part is not the sole selected row');
-    press(byTooltip(SEL.massPropertiesTooltip));
-    if (!(await waitFor(() => panels().length, 5000))) {
-      return { ok: false, part, reason: 'Mass properties panel did not open' };
-    }
-    let blanks = 0;
-    const read = await waitFor(() => {
-      const open = panels();
-      if (open.length !== 1) return blocked('Expected one mass properties panel');
-      if (!selectedTarget()) return blocked('Selected part changed during measurement');
-      // The panel adds up everything selected, also what the list does not show: it must name this part alone.
-      const measured = entries(open[0]);
-      if (measured.length > 1 || (measured.length && measured[0] !== part)) {
-        return blocked('The panel measures ' + measured.join(', ') + ', not ' + part + ' alone');
+    const result = await onPart(part, async (target) => {
+      if (!isPartRow(target && target.closest(SEL.listItem))) return blocked('Requested row is not a rendered part');
+      press(target);
+      await sleep(300);
+      // Never trust the requested name alone. Re-read the current row after a render.
+      const selectedTarget = () => {
+        const selected = doc.querySelectorAll(SEL.listItem + '.' + SEL.selectedClass);
+        if (selected.length !== 1) return false;
+        const row = selected[0];
+        return isPartRow(row) && reader.text(row.querySelector(SEL.listItemName)) === part;
+      };
+      // A busy computer shows the selection later than that (seen live 2026-12-25, with other work running).
+      if (!(await waitFor(selectedTarget, 3000))) return blocked('Requested part is not the sole selected row');
+      press(byTooltip(SEL.massPropertiesTooltip));
+      if (!(await waitFor(() => panels().length, 5000))) {
+        return { ok: false, part, reason: 'Mass properties panel did not open' };
       }
-      if (!measured.length) return null;
-      const out = {};
-      const centre = {};
-      for (const e of open[0].querySelectorAll('[' + SEL.automationText + ']')) {
-        const text = e.getAttribute(SEL.automationText);
-        const c = SEL.massCentrePattern.exec(text);
-        if (c) centre[c[1]] = c[2];
-        const m = SEL.massValuePattern.exec(text);
-        if (!m) continue;
-        const key = SEL.massKeys[m[1]];
-        if (key === 'volume' && out.volume) return blocked('Multiple volumes shown');
-        out[key] = m[2];
-      }
-      const at = ['x', 'y', 'z'].map((k) => centre[k]);
-      if (!out.volume) return null;
-      // A centre still blank is waited for a little longer than the volume. Without a material it stays blank
-      // (read live 2026-12-25), and the reading then has no centre.
-      if (at.some((v) => v === '') && blanks++ < 8) return null;
-      const mm = at.map(lengthMm);
-      if (mm.every((v) => v !== null)) out.centre = mm;
-      return { ok: true, part, ...out };
-    }, 10000);
-    if (!(await close())) return panelError();
-    return read || { ok: false, part, reason: 'No volume shown', retryable: true };
+      let blanks = 0;
+      const read = await waitFor(() => {
+        const open = panels();
+        if (open.length !== 1) return blocked('Expected one mass properties panel');
+        if (!selectedTarget()) return blocked('Selected part changed during measurement');
+        // The panel adds up everything selected, also what the list does not show: it must name this part alone.
+        const measured = entries(open[0]);
+        if (measured.length > 1 || (measured.length && measured[0] !== part)) {
+          return blocked('The panel measures ' + measured.join(', ') + ', not ' + part + ' alone');
+        }
+        if (!measured.length) return null;
+        const out = {};
+        const centre = {};
+        for (const e of open[0].querySelectorAll('[' + SEL.automationText + ']')) {
+          const text = e.getAttribute(SEL.automationText);
+          const c = SEL.massCentrePattern.exec(text);
+          if (c) centre[c[1]] = c[2];
+          const m = SEL.massValuePattern.exec(text);
+          if (!m) continue;
+          const key = SEL.massKeys[m[1]];
+          if (key === 'volume' && out.volume) return blocked('Multiple volumes shown');
+          out[key] = m[2];
+        }
+        const at = ['x', 'y', 'z'].map((k) => centre[k]);
+        if (!out.volume) return null;
+        // A centre still blank is waited for a little longer than the volume. Without a material it stays blank
+        // (read live 2026-12-25), and the reading then has no centre.
+        if (at.some((v) => v === '') && blanks++ < 8) return null;
+        const mm = at.map(lengthMm);
+        if (mm.every((v) => v !== null)) out.centre = mm;
+        return { ok: true, part, ...out };
+      }, 10000);
+      if (!(await close())) return panelError();
+      return read || { ok: false, part, reason: 'No volume shown', retryable: true };
+    });
+    return result || blocked('Requested row is not a rendered part');
   }
 
   /**
@@ -8081,16 +8198,21 @@ function createActions(doc, win, SEL, reader) {
     if (typeof material !== 'string' || !material.trim()) return { ok: false, reason: 'material needs a name from the Onshape Material Library, such as "ABS" or "Aluminum - 6061"' };
     if (openDialog()) return { ok: false, reason: 'Close the open dialog or sketch first' };
     if (!(await clearSelection())) return selectionFailure();
-    const row = await revealRow(part, { part: true });
-    if (!isPartRow(row.closest(SEL.listItem))) return { ok: false, reason: part + ' is not a part' };
-    press(row, { button: 2 });
-    const item = await waitFor(() => Array.from(doc.querySelectorAll(SEL.contextMenuItem))
-      .find((e) => visible(e) && SEL.materialMenuPattern.test(reader.text(e))));
-    if (!item) {
-      key('Escape');
-      return { ok: false, reason: 'The part menu had no material item' };
-    }
-    press(item.firstElementChild || item);
+    const chosen = await onPart(part, async (row) => {
+      if (!isPartRow(row.closest(SEL.listItem))) return null;
+      press(row, { button: 2 });
+      const item = await waitFor(() => Array.from(doc.querySelectorAll(SEL.contextMenuItem))
+        .find((e) => visible(e) && SEL.materialMenuPattern.test(reader.text(e))));
+      if (!item) {
+        key('Escape');
+        return { ok: false, reason: 'The part menu had no material item' };
+      }
+      const has = SEL.materialEditPattern.test(reader.text(item));
+      press(item.firstElementChild || item);
+      return { ok: true, has };
+    });
+    if (!chosen) return { ok: false, reason: part + ' is not a part' };
+    if (!chosen.ok) return chosen;
     const dialog = () => Array.from(doc.querySelectorAll(SEL.materialDialog)).find(visible);
     const giveUp = async (reason) => {
       const d = dialog();
@@ -8102,10 +8224,25 @@ function createActions(doc, win, SEL, reader) {
     if (!d) return { ok: false, part, reason: 'The Material dialog did not open' };
     const toggle = await waitFor(() => d.querySelector(SEL.materialToggle), 3000);
     if (!toggle) return giveUp('The Material dialog has no list');
+    const want = material.trim().toLowerCase();
+    const readMass = async (name) => {
+      const m = await massProperties(part);
+      return { ok: !!(m.ok && m.mass), part, material: name, mass: m.mass, centre: m.centre,
+        reason: m.ok && m.mass ? undefined : 'Onshape shows no mass for ' + part + ' after the material was set' };
+    };
+    // Nothing to change, and Onshape's OK stays off for the material that the part has, which shows a moment after the
+    // dialog (read live 2026-12-26).
+    // It holds the hint for an empty box too, in an element of its own.
+    const has = () => Array.from(toggle.querySelectorAll('*'), (e) => reader.text(e)).find((t) => t.toLowerCase() === want);
+    const now = chosen.has ? await waitFor(has, 1000) : null;
+    if (now) {
+      press(d.querySelector(SEL.dialogCancel));
+      if (!(await waitFor(() => !dialog(), 3000))) return { ok: false, part, reason: 'The Material dialog is still open' };
+      return readMass(now);
+    }
     press(toggle);
     const search = await waitFor(() => Array.from(d.querySelectorAll(SEL.materialSearch)).find(visible), 3000);
     if (!search) return giveUp('The material list did not open');
-    const want = material.trim().toLowerCase();
     // The name is the row's text without the density under it.
     const nameOf = (r) => {
       const c = r.cloneNode(true);
@@ -8130,9 +8267,7 @@ function createActions(doc, win, SEL, reader) {
     press(ok);
     if (!(await waitFor(() => !dialog(), 5000))) return giveUp('The Material dialog did not close');
     await sleep(500);
-    const m = await massProperties(part);
-    return { ok: !!(m.ok && m.mass), part, material: name, mass: m.mass, centre: m.centre,
-      reason: m.ok && m.mass ? undefined : 'Onshape shows no mass for ' + part + ' after the material was set' };
+    return readMass(name);
   }
 
   /** A length as text ("13.1 mm") in mm, or null. */
@@ -8222,9 +8357,7 @@ function createActions(doc, win, SEL, reader) {
     }
     const bare = opts.centred === undefined ? -1 : before.findIndex((r) => !r.centre);
     if (bare >= 0) return { ok: false, before, reason: noCentre(names[bare]) };
-    const prefix = '#' + name + ' =';
-    const test = Object.assign((text) => text.indexOf(prefix) === 0, { label: '"' + prefix + ' …"' });
-    const opened = await editFeature(test);
+    const opened = await editFeature(variableRow(name));
     if (!opened.ok) return opened;
     // Only looked at: a throw here is caught by guarded(), which cancels the dialog.
     const input = dialogParam(SEL.labels.variableValue).querySelector(SEL.numberField);
@@ -8434,7 +8567,7 @@ function createActions(doc, win, SEL, reader) {
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(withMm(draw, false)), dimensionAt: inDialog(dimensionAt),
     trim: inDialog(trim), offset: inDialog(offset), slot: inDialog(slot), polygon: inDialog(polygon), sketchFillet: inDialog(sketchFillet), zoomTo: inDialog(zoomTo), zoomWindow, windowShows, furtherOut, offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan, dimensionTries,
-    placingTries, pickRow, lastParts, byHand, setAllParts, hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
+    placingTries, pickRow, onRow, lastParts, byHand, setAllParts, hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };
 }
 
