@@ -1041,7 +1041,11 @@ function createActions(doc, win, SEL, reader) {
     await activate(name);
     // Canvas picks first, then rows: pressing in the viewport scrolls the (virtualized) feature list back
     // to the sketch, which takes a row revealed earlier out of the page again.
-    for (const p of picks) if (typeof p !== 'string') await pressCanvas(vp, p[0], p[1]);
+    const spots = picks.filter((p) => typeof p !== 'string');
+    // An icon of the point read just before took the press, and nothing said so: a short upright slot stayed without its
+    // Vertical (read live 2026-12-26).
+    if (spots.length) await iconsGone(vp, spots[0][0], spots[0][1]);
+    for (const p of spots) await pressCanvas(vp, p[0], p[1]);
     for (const p of picks) {
       if (typeof p === 'string') {
         press(await revealRow(p));
@@ -1088,6 +1092,7 @@ function createActions(doc, win, SEL, reader) {
    * else is known by its own readout staying for `linger` ms: the full wait is only for a readout that never comes.
    */
   async function readoutFor(fits, wait, linger = 500) {
+    const asked = Date.now();
     let other = '';
     let since = 0;
     const r = await waitFor(() => {
@@ -1099,9 +1104,19 @@ function createActions(doc, win, SEL, reader) {
         return null;
       }
       return Date.now() - since >= linger ? { text: null } : null;
-    }, wait, 50);
+    }, Math.min(wait, patience()), 50);
+    if (r && r.text) answers.push(Date.now() - asked);
+    // One forgotten for each press without any answer: after a few of them the whole time is waited again.
+    if (!r || answers.length > 8) answers.shift();
     return r ? r.text : null;
   }
+
+  /**
+   * How long an answer is worth waiting for in this tab: four times the slowest of the last ones. 41 answers in one sketch
+   * came within 0.24 s, and four presses that selected nothing took 2.5 s each to give up on (read live 2026-12-26).
+   */
+  const answers = [];
+  const patience = () => (answers.length < 5 ? Infinity : Math.max(800, 4 * Math.max(...answers)));
 
   /**
    * Drop what a press at (x, y) selected: Space, and Escape for a tool that is still on. The same press again is the
@@ -7267,15 +7282,17 @@ function createActions(doc, win, SEL, reader) {
     // distance) and dimensions that width itself, so a radius dimension on an end over-defines the sketch.
     // The drawn width is worked out from the centre line's length and the slot's area; the centre line is
     // then held (length, and the from end's place) so that typing the width moves only the sides.
-    // Inside the slot but clear of the centre line's pick zone: step out a few px at a time.
+    // Halfway between the centre line and a side first: 8 px beside the line a press reads nothing (read live 2026-12-26).
     // Only with every part hidden: a part in view under the slot answers with its own face's area at every spot
     // (seen live 2026-12-25: a 20 mm slot worked out as 47.5).
     const alone = !!sketchParts() && sketchParts().sketch === openSketchName();
-    const readArea = async () => {
+    const readArea = async (wide) => {
       if (!alone) return null;
+      const side = (wide / 2) * frame.pxPerMm;
+      const steps = [side / 2, -side / 2, 14, -14, 8, -8, 22].filter((px) => Math.abs(px) <= side);
       // The middle first, then nearer the ends: the length's label and line can sit over the middle.
       for (const t of [0.5, 0.3, 0.7]) {
-        for (const px of [8, -8, 14, -14, 22]) {
+        for (const px of steps) {
           const inside = toPx(frame, along(t, px / frame.pxPerMm));
           const m = /^Area:\s*([\d.]+)/.exec((await readoutAt(vp, inside[0], inside[1])) || '');
           if (m) return Number(m[1]);
@@ -7283,7 +7300,7 @@ function createActions(doc, win, SEL, reader) {
       }
       return null;
     };
-    const A = await readArea();
+    const A = await readArea(SEL.slotWidth);
     if (alone && A === null) return left({ reason: 'The slot was not found after placing it: no region reads inside it' });
     const L = drawnLen;
     // Else Onshape's usual width: the width label has to read it before anything is typed there.
@@ -7363,7 +7380,7 @@ function createActions(doc, win, SEL, reader) {
     // the length's label and line can cover every spot tried (seen live 2026-12-24 on an 8 mm sloping slot
     // that extruded exactly), so an unread area is reported as null and the ends and state decide.
     const wantArea = len * width + (Math.PI * width * width) / 4;
-    const area = await readArea();
+    const area = await readArea(width);
     const areaOk = area === null || Math.abs(area - wantArea) <= 0.01;
     const placedEnds = [await checkPoint(frame, from), await checkPoint(frame, to)];
     const state = await sketchState();

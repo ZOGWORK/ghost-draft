@@ -16,6 +16,22 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Lost constraints and shorter waits (0.84.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), on Top. All sketches cancelled.
+
+| Check | Before | After |
+| --- | --- | --- |
+| plate 60 × 40 with corners of 5, two holes Ø 6 mirrored, slot 16 × 8, after `zoomTo` | `defined`, 137 s | `defined`, 126 s; slot area read as 178.265, computed 178.2655 |
+| time lost on presses that select nothing, in that sketch | 13.5 s in 11 presses | 4.6 s in 9 |
+| slowest answer to a press | 0.24 s (41 answers) | 0.21 s (39 answers) |
+| upright slot from [20, -10] to [20, 14], 8 wide, no zoom | twice `underdefined`: ends and sizes exact, no Vertical among its constraints | twice `defined`, 59 and 58 s |
+| sloping slot from [10, 5] to [30, 20], 5 wide, after `zoomTo` | not run | `defined`, 53 s; area 144.635, computed 144.6350 |
+| level slot from [-12, 8] to [10, 8], 8 wide, no zoom | not run | `defined`, 66 s with opening the sketch; 157 s, and still `defined`, while the unit tests ran on the same PC |
+
+"Before" for the upright slot is this version without the fix, not 0.83.0: the press that was lost is the same in both. In an unzoomed
+view an 8 mm slot is too narrow to press inside, so its area is not read (`null`) and the ends and the state decide.
+
 ## Presses leave what they pressed (0.83.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows, 80 parts. One round is `showOnly('Part 60')` and

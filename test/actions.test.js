@@ -196,6 +196,35 @@ describe('pointAt', () => {
     expect(keys).toEqual([' ', 'Escape']);
   });
 
+  it('waits for an answer by how fast the last ones came, and the whole time again after several without (0.84.0)', async () => {
+    let answer = true;
+    const { gd, vp, clock } = canvasPage(() => (answer ? 'Point:1.000mm2.000mm0.000mm' : ''));
+    const silent = async () => {
+      answer = false;
+      const from = clock();
+      expect(await gd.pointAt(vp, 10, 10)).toBe(null);
+      answer = true;
+      return clock() - from;
+    };
+    // Nothing known of this tab yet.
+    expect(await silent()).toBeGreaterThan(2500);
+    for (let i = 0; i < 8; i++) expect(await gd.pointAt(vp, 10, 10)).toEqual([1, 2, 0]);
+    expect(await silent()).toBeLessThan(2000);
+    for (let i = 0; i < 4; i++) await silent();
+    expect(await silent()).toBeGreaterThan(2500);
+  });
+
+  it('keeps a constraint press off the icons of the point read just before (0.84.0)', async () => {
+    const { doc, gd, vp, presses } = canvasPage((x) => (x === 510 ? 'Point:1.000mm2.000mm0.000mm' : ''));
+    doc.body.insertAdjacentHTML('beforeend', '<div class="feature-dialog">Sketch 1 Sketch plane Front plane</div>');
+    const tool = gd.findTool('Boolean');
+    tool.setAttribute('data-bs-original-title', 'Vertical (v)');
+    await gd.pointAt(vp, 10, 10);
+    await gd.constrain('Vertical', [[10, -30]]);
+    expect(presses.map((p) => [p.x, p.y])).toEqual([[510, 210], [510, 170]]);
+    expect(presses[1].at - presses[0].at).toBeGreaterThanOrEqual(1300);
+  });
+
   it('lets go of what is still selected before it presses, so an earlier point is not read again (0.76.0)', async () => {
     // As Onshape does: the readout changes some time after the press, and shows the earlier selection until then.
     const { window, doc, gd, vp } = canvasPage(() => out.textContent);

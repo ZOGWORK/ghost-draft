@@ -2,6 +2,13 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.84.0
+
+- A constraint is no longer lost beside a point that was just read. Onshape shows that point's constraint icons for about a second, and
+  one of them took the press: a short upright `slot` in an unzoomed view came out without its Vertical, `underdefined`.
+- Presses that select nothing are given up on sooner: after 0.8 s, or four times as long as this tab's slowest recent answer, where it
+  was always 2.5 s. A slot's area is read halfway between its centre line and a side, not 8 px beside the line.
+
 ## 0.83.0
 
 - Ghost Draft no longer slows the Onshape tab down. Every press opened the tooltip of what it pressed and never closed it, so each part
