@@ -4031,17 +4031,57 @@ function createActions(doc, win, SEL, reader) {
     return settle(before, SEL.tools.revolve, { axisPicked }, operation ? (b, a) => a === b + 1 : null, partsBefore);
   }
 
-  /** Mirror parts about a plane, both picked from the lists by name. */
-  async function mirror({ parts, plane }) {
+  /** Why a mirror request cannot be run, or null. Exported for tests. */
+  function mirrorProblem({ parts, features, plane, operation = 'New', scope } = {}) {
+    if ((parts === undefined) === (features === undefined)) return 'Give parts or features to mirror, one of the two';
+    if (!rowNames(parts === undefined ? features : parts, 1)) return (parts === undefined ? 'features' : 'parts') + ' needs a name or a list of different names';
+    if (typeof plane !== 'string' || !plane.trim()) return "plane needs the name of a plane, such as 'Right'";
+    if (features !== undefined) {
+      return operation !== 'New' || scope !== undefined ? 'A mirrored feature adds or cuts as the feature itself does: no operation or scope' : null;
+    }
+    return operationProblem({ operation, scope: scope === undefined && operation === 'Add' ? parts : scope });
+  }
+
+  /**
+   * Mirror about a plane, everything picked from the lists by name. mirror({ parts, plane }) makes a new part for each;
+   * operation 'Add' joins the copy to scope, by default the mirrored part itself (half a part drawn, the other half
+   * mirrored). mirror({ features, plane }) repeats features on the other side of their part: a boss, a cut, a fillet.
+   * The type and the operation are set every time rather than trusted to be what the dialog opens with, and the picks are
+   * read back before OK.
+   */
+  async function mirror(opts = {}) {
+    const problem = mirrorProblem(opts);
+    if (problem) return { ok: false, reason: problem };
+    const { parts, features, plane, operation = 'New' } = opts;
+    const names = [].concat(features === undefined ? parts : features);
+    const scope = opts.scope === undefined && operation === 'Add' ? parts : opts.scope;
+    const field = features === undefined ? SEL.labels.entitiesToMirror : SEL.labels.featuresToMirror;
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = await partCountNow();
+    if (!Number.isInteger(partsBefore)) return { ok: false, reason: 'Cannot read the starting part count' };
     await activate(SEL.tools.mirror);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Mirror dialog did not open' };
-    const picked = await pickInto(SEL.labels.entitiesToMirror, parts);
-    const planePicked = await pickInto(SEL.labels.mirrorPlane, plane);
+    await sleep(500);
+    const type = await fill(SEL.labels.mirrorType, SEL.labels.mirrorTypes[features === undefined ? 'parts' : 'features']);
+    const picked = await pickInto(field, names);
+    const planePicked = await pickInto(SEL.labels.mirrorPlane, [plane]);
+    // After the picks, as in bodyFromRows: a later pick could land in Merge scope.
+    let scopePicked = [];
+    if (features === undefined) {
+      await ensureOption(operation);
+      if (scope !== undefined) {
+        await fill(SEL.labels.mergeWithAll, false);
+        scopePicked = await pickInto(SEL.labels.mergeScope, [].concat(scope));
+      }
+    }
+    await sleep(1000);
+    checkControl(field, picked, 'selection');
+    checkControl(SEL.labels.mirrorPlane, planePicked, 'selection');
+    if (features === undefined) checkControl('operation', operation, 'choice');
     await confirmDialog();
-    return settle(before, 'Mirror', { picked, planePicked }, (b, a) => a > b, partsBefore);
+    return settle(before, SEL.tools.mirror, { type, picked, planePicked, operation: features === undefined ? operation : undefined, scopePicked },
+      features === undefined && operation === 'New' ? (b, a) => a === b + names.length : partsFor(features === undefined ? operation : 'Add'), partsBefore);
   }
 
   /** Split parts with a plane, both picked from the lists by name. */
@@ -4094,17 +4134,21 @@ function createActions(doc, win, SEL, reader) {
     return null;
   }
 
-  /** Why the edges of a fillet or chamfer, from one view or a list of views, cannot be used, or null. Exported for tests. */
-  function edgeViewsProblem(edges) {
+  /**
+   * Why the edges of a fillet or chamfer (or the faces of a shell), from one view or a list of views, cannot be used, or
+   * null. Exported for tests.
+   */
+  function edgeViewsProblem(edges, what = 'edge') {
     const groups = [].concat(edges);
     const bad = groups.length ? groups.map(edgesProblem).find(Boolean) : edgesProblem(null);
-    if (bad) return bad + (Array.isArray(edges) ? ' for each view' : '');
-    if (new Set(groups.map((g) => g.view)).size !== groups.length) return 'edges names a view twice: put all its points in one at';
+    if (bad) return bad.replace(/^edges/, what + 's') + (Array.isArray(edges) ? ' for each view' : '');
+    if (new Set(groups.map((g) => g.view)).size !== groups.length) return what + 's names a view twice: put all its points in one at';
     return null;
   }
 
   /**
-   * One Fillet or Chamfer feature on several edges, picked the way a user does: each edge is pressed in a
+   * One Fillet or Chamfer feature on several edges (or a Shell on several faces, with what = 'face'), picked the way
+   * a user does: each edge is pressed in a
    * named view at a point on it, given in that view's plane mm (as sketchOnFace takes points). With edges from several
    * views, each view is measured first and the view is turned between the picks, which the view cube has to show
    * (turnTo): a press in the wrong view would round another edge. Each view is
@@ -4112,8 +4156,8 @@ function createActions(doc, win, SEL, reader) {
    * already picked fails, and the dialog is cancelled), and the entries are read back before OK. In a
    * view, Onshape should pick the edge nearest the camera where two overlap (not verified live).
    */
-  async function edgeFeature(toolName, label, edges, setUp, extra) {
-    const problem = edgeViewsProblem(edges);
+  async function edgeFeature(toolName, label, edges, setUp, what = 'edge') {
+    const problem = edgeViewsProblem(edges, what);
     if (problem) return { ok: false, reason: problem };
     const groups = [].concat(edges);
     const looks = [];
@@ -4121,7 +4165,7 @@ function createActions(doc, win, SEL, reader) {
       const aimed = await aimAt(view, at[0]);
       if (!aimed.ok) return aimed;
       const px = at.map((p) => toPx(aimed.look, p));
-      if (!onCanvas(aimed.look, px, 40)) return { ok: false, reason: 'An edge point is off the canvas in the ' + view + ' view' };
+      if (!onCanvas(aimed.look, px, 40)) return { ok: false, reason: (what === 'edge' ? 'An edge' : 'A face') + ' point is off the canvas in the ' + view + ' view' };
       const face = groups.length > 1 ? await cubeFace() : null;
       if (groups.length > 1 && (!face || looks.some((l) => sameFace(l.face, face)))) {
         return { ok: false, reason: 'The view cube could not be read, so a turned view cannot be checked: use one feature for each view' };
@@ -4136,14 +4180,17 @@ function createActions(doc, win, SEL, reader) {
     await activate(toolName);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: toolName + ' dialog did not open' };
     await sleep(500);
+    // A shell of a whole part has no field for faces.
+    if (what === 'face') await fill(SEL.labels.hollow, false);
     let picked;
     try {
       picked = await fill(label, spots);
     } catch (e) {
-      throw new Error((/^The view did not turn/.test(e.message) ? '' : 'An edge point did not pick one new edge. ') + e.message);
+      throw new Error((/^The view did not turn/.test(e.message) ? '' : (what === 'edge' ? 'An edge' : 'A face') + ' point did not pick one new ' + what + '. ') + e.message);
     }
-    if (picked.length !== spots.length || !picked.every((p) => SEL.edgeEntryPattern.test(p))) {
-      throw new Error('Expected ' + spots.length + ' edge(s) in ' + label + ', saw ' + picked.join(', '));
+    const entry = what === 'edge' ? SEL.edgeEntryPattern : SEL.faceEntryPattern;
+    if (picked.length !== spots.length || !picked.every((p) => entry.test(p))) {
+      throw new Error('Expected ' + spots.length + ' ' + what + '(s) in ' + label + ', saw ' + picked.join(', '));
     }
     const set = await setUp();
     await sleep(800);
@@ -4152,8 +4199,8 @@ function createActions(doc, win, SEL, reader) {
       throw new Error(label + ' changed while the dialog was set up: ' + now.join(', '));
     }
     await confirmDialog();
-    // A fillet or chamfer changes a part, never the part count.
-    return settle(before, toolName, { edges: picked, ...set, ...extra }, (b, a) => a === b, partsBefore);
+    // A fillet, chamfer or shell changes a part, never the part count.
+    return settle(before, toolName, { [what + 's']: picked, ...set }, (b, a) => a === b, partsBefore);
   }
 
   /**
@@ -4813,10 +4860,29 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
-   * Shell. With `parts` it uses Onshape's Hollow mode (parts picked from the part list, no viewport pick);
-   * with `faceAt` it removes the face under that viewport point (px from centre).
+   * Shell. shell({ faces: { view, at: [[u, v], ...] }, thickness }) removes the faces seen at those points (mm) from a named view,
+   * or a list of these for several views, and leaves a wall: picked and checked as a fillet's edges are. The wall goes
+   * inside the part, or outside it with opposite: true. thickness is a number of mm or text with a variable.
+   * With `parts` it uses Onshape's Hollow mode (parts picked from the part list, no viewport pick);
+   * the older `faceAt` removes the face under that viewport point (px from centre), unchecked.
    */
-  async function shell({ parts, faceAt, thickness }) {
+  async function shell({ parts, faces, faceAt, thickness, opposite } = {}) {
+    if (faces !== undefined) {
+      if (parts !== undefined || faceAt !== undefined) return { ok: false, reason: 'Give one of faces, parts and faceAt' };
+      if (!isSize(thickness)) return { ok: false, reason: 'thickness must be ' + SIZE };
+      return edgeFeature(SEL.tools.shell, SEL.labels.facesToRemove, faces, async () => {
+        const set = { thickness: await setNumber(SEL.labels.shellThickness, thickness), opposite: !!opposite };
+        if (opposite) {
+          const { from, to } = await flipDirection();
+          if (to === from) throw new Error('Opposite direction did not change when pressed (' + from + ')');
+        }
+        return set;
+      }, 'face');
+    }
+    if (opposite !== undefined) return { ok: false, reason: 'opposite is for faces' };
+    if (parts === undefined && !(Array.isArray(faceAt) && faceAt.length === 2 && faceAt.every(Number.isFinite))) {
+      return { ok: false, reason: "shell needs faces: { view: 'Top', at: [[u, v]] } to open the part there, or parts to hollow" };
+    }
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     await activate(SEL.tools.shell);
@@ -6849,7 +6915,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, sumText, placingEdge, slotTwin, seenBox, bentLine, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, sumText, placingEdge, slotTwin, seenBox, bentLine, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),

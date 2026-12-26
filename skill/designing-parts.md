@@ -194,7 +194,7 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 - **Ribs**: thinner than the wall, running in the direction of the load. There is no rib action. Sketch a thin closed profile and extrude it with `symmetric: true` and `operation: 'Add'`.
 - **Draft**: for moulded parts, before fillets. Not needed for machined or printed parts.
 - **Shell**: outer corners must be rounded first if you want a uniform wall at the corners.
-- **Patterns and mirrors**: model one, repeat the feature. `mirror` copies parts only. Use the sketch `mirror` or a `type: 'feature'` pattern for features.
+- **Patterns and mirrors**: model one, repeat the feature. `mirror({ features, plane })` repeats a boss or a cut on the other side, and `mirror({ parts, plane, operation: 'Add' })` turns half a part into a whole one that stays symmetric. Holes in one sketch are simpler with the sketch `mirror`.
 - **Fillets**: inner corners for strength, outer edges for hands. Larger first. Group equal radii in one feature.
 - **Chamfers**: on edges that lead a screw or shaft in, and on the bottom edges of printed parts.
 
@@ -304,8 +304,7 @@ Do the same on Right with `center: [-10, 36]` and `about: 'u'`. The 36 is measur
 
 ```js
 await G.extrude({ sketch: 'Base outline', depth: '#base_h', operation: 'New' });   // renamed from 'Sketch 1'
-G.viewFor('Top');
-await G.shell({ faceAt: [0, 0], thickness: '#wall' });  // a screen point on the top face, px from the centre
+await G.shell({ faces: { view: 'Top', at: [[0, 0]] }, thickness: '#wall' });  // opens the top face
 ```
 **Boss sketch on Top:** four circles on the corners of a construction rectangle that has the two spacings.
 

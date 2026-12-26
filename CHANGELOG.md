@@ -2,6 +2,16 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.59.0
+
+- `mirror({ features, plane })` repeats features on the other side of their part: a boss, a cut, a fillet. One feature, where a
+  second sketch and extrude were needed before.
+- `mirror({ parts, plane, operation: 'Add' })` joins the copy to the part it was made from (or to `scope`), so half a part can be
+  drawn and the other half mirrored. `Remove` and `Intersect` take a `scope`.
+- `shell({ faces: { view, at: [[u, v], ...] }, thickness })` picks the faces to open by model mm, as `fillet` picks edges: from one
+  view or a list of views, each read back. `thickness` can be a variable, and `opposite: true` puts the wall outside the part.
+  `faceAt`, a screen point that is not checked, still works.
+
 ## 0.58.0
 
 - Sketching in a crowded Part Studio works as well when some parts are hidden already. Ghost Draft hides the parts while it

@@ -258,6 +258,12 @@ var GD_SELECTORS = {
     upToFace: 'Up to face',
     mergeScope: 'Merge scope',
     revolveAxis: 'Revolve axis',
+    // Mirror (read live 2026-12-25): the type is a drop-down. Part mirror has New / Add / Remove / Intersect, and
+    // Merge with all and Merge scope unless New; Feature mirror has Features to mirror and Reapply features.
+    mirrorType: 'Mirror type',
+    mirrorTypes: { parts: 'Part mirror', features: 'Feature mirror' },
+    featuresToMirror: 'Features to mirror',
+    mergeWithAll: 'Merge with all',
     entitiesToMirror: 'Entities to mirror',
     mirrorPlane: 'Mirror plane',
     partsToSplit: [/^Parts.* to split$/],
@@ -333,6 +339,7 @@ var GD_SELECTORS = {
     termination: 'Termination',
     holeEnds: ['Blind', 'Through all'],
     hollow: 'Hollow',
+    facesToRemove: 'Faces to remove',
     partsToHollow: 'Parts to hollow',
     shellThickness: 'Shell thickness',
     showConstraints: 'Show constraints',

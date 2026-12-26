@@ -2370,6 +2370,36 @@ describe('construction rollback (Loopy review)', () => {
   });
 });
 
+describe('mirror and shell (0.59.0)', () => {
+  it('says why a mirror cannot be run', async () => {
+    const { gd } = setup();
+    expect(gd.mirrorProblem({ parts: 'Part 1', plane: 'Right' })).toBe(null);
+    expect(gd.mirrorProblem({ features: ['Extrude 1', 'Fillet 1'], plane: 'Right' })).toBe(null);
+    // Half a part joins its own other half without a scope; a cut needs to be told what to cut.
+    expect(gd.mirrorProblem({ parts: 'Part 1', plane: 'Right', operation: 'Add' })).toBe(null);
+    expect(gd.mirrorProblem({ parts: 'Part 1', plane: 'Right', operation: 'Remove' })).toMatch(/Remove needs scope/);
+    expect(gd.mirrorProblem({ plane: 'Right' })).toMatch(/parts or features/);
+    expect(gd.mirrorProblem({ parts: 'Part 1', features: 'Extrude 1', plane: 'Right' })).toMatch(/one of the two/);
+    expect(gd.mirrorProblem({ features: ['Extrude 1', 'Extrude 1'], plane: 'Right' })).toMatch(/different names/);
+    expect(gd.mirrorProblem({ parts: 'Part 1' })).toMatch(/plane needs/);
+    expect(gd.mirrorProblem({ features: 'Extrude 1', plane: 'Right', operation: 'Add' })).toMatch(/no operation or scope/);
+    expect((await gd.mirror({ parts: 'Part 1' })).reason).toMatch(/plane needs/);
+  });
+
+  it('refuses a shell it cannot check, before touching the page', async () => {
+    const { gd } = setup();
+    const top = { view: 'Top', at: [[0, 0]] };
+    const why = async (o) => (await gd.shell(o)).reason;
+    expect(await why({ faces: { view: 'Back', at: [[0, 0]] }, thickness: 1 })).toMatch(/^faces needs/);
+    expect(await why({ faces: [top, top], thickness: 1 })).toMatch(/^faces names a view twice/);
+    expect(await why({ faces: top, parts: 'Part 1', thickness: 1 })).toMatch(/one of faces, parts/);
+    expect(await why({ faces: top, thickness: '2' })).toMatch(/thickness must be/);
+    expect(await why({ parts: 'Part 1', thickness: 1, opposite: true })).toMatch(/opposite is for faces/);
+    expect(await why({ thickness: 1 })).toMatch(/shell needs faces/);
+    expect(await why()).toMatch(/shell needs faces/);
+  });
+});
+
 describe('faster in a crowded Part Studio (0.58.0)', () => {
   it('places from the Origin at once when the plane is hidden', () => {
     const { gd } = setup();
