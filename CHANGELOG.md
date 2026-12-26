@@ -2,6 +2,21 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.81.0
+
+- `mirror` in `shapes` also copies slots, polygons, corner holes and bolt circles, and needs no helper line. The default plane itself is
+  the mirror line of Onshape's Mirror tool, as a person picks it. Before, rectangles and profiles got a construction line on the axis with
+  two dimensions that only said how long it was. The copies are Symmetric to the originals and follow them.
+- `pattern` in `shapes` also copies slots, corner holes and bolt circles.
+- `pattern` in `shapes` works on ordinary screens. Onshape's count and spacing labels are a distance in canvas pixels away, twice as far
+  on the page there as on a Mac's screen, where it was measured, so the wrong spot was pressed and the pattern was cancelled.
+- `pattern` of circles along v is read back. Onshape's own line from the original to its first copy lies on that copy's lowest point,
+  where its diameter was read, so a pattern that was drawn right was undone.
+- `pattern` finds Onshape's labels for several holes, and for a hole with an outline: they hang from the leftmost, then the lowest, of the
+  circle centres and line ends, not from the first one pressed. An outline with only slanted sides can be repeated too.
+- A copied round end is read by its radius. Before, a missing one could pass: the press read the area behind it.
+- A mirror that fails says so and leaves the sketch to `cancelSketch()`. It used to undo its copies one by one, for minutes.
+
 ## 0.80.0
 
 - Dimensions worked out from variables are typed as a person would write them. A plate `#w` wide on `#w / 2 + 5 mm` gets `5 mm` from the
