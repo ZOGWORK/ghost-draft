@@ -729,6 +729,57 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
+   * The front of the view cube as Onshape draws it, a grey value per pixel, or null where the canvas cannot be read.
+   * The cube carries the view's name, so this tells which view shows, also while a dialog is open. Read live 2026-12-25:
+   * the same picture to the pixel each time a view comes back, 16 or more apart (sameFace) between Top, Front and Right.
+   */
+  async function cubeFace() {
+    try {
+      const vp = viewport();
+      const canvas = vp.el.tagName === 'CANVAS' ? vp.el : vp.el.querySelector('canvas');
+      const r = canvas.getBoundingClientRect();
+      const k = canvas.width / r.width;
+      const [w, h] = [48, 24];
+      const copy = doc.createElement('canvas');
+      copy.width = w;
+      copy.height = h;
+      const pen = copy.getContext('2d');
+      return await new Promise((done) => win.requestAnimationFrame(() => {
+        try {
+          pen.drawImage(canvas, (r.width - 114) * k, 78 * k, w * k, h * k, 0, 0, w, h);
+          const d = pen.getImageData(0, 0, w, h).data;
+          const face = Array.from({ length: w * h }, (_, i) => (d[4 * i] + d[4 * i + 1] + d[4 * i + 2]) / 3);
+          // One flat colour is not a cube: nothing was drawn, or it is somewhere else.
+          done(face.some((n) => Math.abs(n - face[0]) > 20) ? face : null);
+        } catch {
+          done(null);
+        }
+      }));
+    } catch {
+      return null;
+    }
+  }
+
+  /** Whether two pictures of the view cube show the same view. */
+  function sameFace(a, b) {
+    return !!a && !!b && a.length === b.length && a.reduce((s, n, i) => s + Math.abs(n - b[i]), 0) / a.length < 3;
+  }
+
+  /** Turn to a named view and wait until the cube shows the face it had when that view was measured. */
+  async function turnTo(view, face) {
+    for (let i = 0; i < 2; i++) {
+      viewFor(view);
+      for (let k = 0; k < 12; k++) {
+        await sleep(250);
+        if (!sameFace(await cubeFace(), face)) continue;
+        await sleep(400);
+        if (sameFace(await cubeFace(), face)) return;
+      }
+    }
+    throw new Error('The view did not turn to ' + view);
+  }
+
+  /**
    * The canvas value box once Onshape has settled it. The box can open with a rounded value
    * ("49.948 mm") and be replaced a moment later by one with the full value ("49.94771 mm"); a value
    * typed into the first is lost and the drawn size stays (seen live in Chrome on macOS). So the box is
@@ -3941,20 +3992,42 @@ function createActions(doc, win, SEL, reader) {
     return null;
   }
 
+  /** Why the edges of a fillet or chamfer, from one view or a list of views, cannot be used, or null. Exported for tests. */
+  function edgeViewsProblem(edges) {
+    const groups = [].concat(edges);
+    const bad = groups.length ? groups.map(edgesProblem).find(Boolean) : edgesProblem(null);
+    if (bad) return bad + (Array.isArray(edges) ? ' for each view' : '');
+    if (new Set(groups.map((g) => g.view)).size !== groups.length) return 'edges names a view twice: put all its points in one at';
+    return null;
+  }
+
   /**
    * One Fillet or Chamfer feature on several edges, picked the way a user does: each edge is pressed in a
-   * named view at a point on it, given in that view's plane mm (as sketchOnFace takes points). The view is
+   * named view at a point on it, given in that view's plane mm (as sketchOnFace takes points). With edges from several
+   * views, each view is measured first and the view is turned between the picks, which the view cube has to show
+   * (turnTo): a press in the wrong view would round another edge. Each view is
    * calibrated once, every press must add exactly one "Edge of …" entry (a vertex, a face or an edge
    * already picked fails, and the dialog is cancelled), and the entries are read back before OK. In a
    * view, Onshape should pick the edge nearest the camera where two overlap (not verified live).
    */
   async function edgeFeature(toolName, label, edges, setUp, extra) {
-    const problem = edgesProblem(edges);
+    const problem = edgeViewsProblem(edges);
     if (problem) return { ok: false, reason: problem };
-    const aimed = await aimAt(edges.view, edges.at[0]);
-    if (!aimed.ok) return aimed;
-    const spots = edges.at.map((p) => toPx(aimed.look, p));
-    if (!onCanvas(aimed.look, spots, 40)) return { ok: false, reason: 'An edge point is off the canvas in the ' + edges.view + ' view' };
+    const groups = [].concat(edges);
+    const looks = [];
+    for (const { view, at } of groups) {
+      const aimed = await aimAt(view, at[0]);
+      if (!aimed.ok) return aimed;
+      const px = at.map((p) => toPx(aimed.look, p));
+      if (!onCanvas(aimed.look, px, 40)) return { ok: false, reason: 'An edge point is off the canvas in the ' + view + ' view' };
+      const face = groups.length > 1 ? await cubeFace() : null;
+      if (groups.length > 1 && (!face || looks.some((l) => sameFace(l.face, face)))) {
+        return { ok: false, reason: 'The view cube could not be read, so a turned view cannot be checked: use one feature for each view' };
+      }
+      // The view measured last still shows, so its edges go first.
+      looks.unshift({ view, px, face });
+    }
+    const spots = looks.flatMap(({ view, px, face }, n) => px.map((at, i) => ({ at, turn: n && !i ? () => turnTo(view, face) : undefined })));
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = await partCountNow();
@@ -3963,9 +4036,9 @@ function createActions(doc, win, SEL, reader) {
     await sleep(500);
     let picked;
     try {
-      picked = await fill(label, spots.map((at) => ({ at })));
+      picked = await fill(label, spots);
     } catch (e) {
-      throw new Error('An edge point did not pick one new edge. ' + e.message);
+      throw new Error((/^The view did not turn/.test(e.message) ? '' : 'An edge point did not pick one new edge. ') + e.message);
     }
     if (picked.length !== spots.length || !picked.every((p) => SEL.edgeEntryPattern.test(p))) {
       throw new Error('Expected ' + spots.length + ' edge(s) in ' + label + ', saw ' + picked.join(', '));
@@ -3982,8 +4055,8 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
-   * Fillet with a typed radius, a number of mm or text with a variable ("#r"). edges: { view, at: [[u, v], ...] } picks every edge into one feature (see
-   * edgeFeature). The older edgesAt: [[dx, dy], ...] presses viewport px from the centre, unchecked.
+   * Fillet with a typed radius, a number of mm or text with a variable ("#r"). edges: { view, at: [[u, v], ...] }, or a list of
+   * these for several views, picks every edge into one feature (see edgeFeature). The older edgesAt: [[dx, dy], ...] presses viewport px from the centre, unchecked.
    */
   async function fillet({ edges, edgesAt, radius } = {}) {
     if (edges !== undefined) {
@@ -4832,7 +4905,7 @@ function createActions(doc, win, SEL, reader) {
    * Set one field of the open dialog by its label. value by kind:
    * number: 5 (mm) or '30 deg' or '2 in'; checkbox: true / false; choice and list: the option's text;
    * selection: a row name ('Part 1', 'Top', 'Sketch 2'), a viewport point { at: [dx, dy] }, or an array of
-   * these. A choice row without a label (New / Add / Remove) can be set with label 'operation' or any text.
+   * these. A point's turn(), if any, runs before it is pressed (to look from another side). A choice row without a label (New / Add / Remove) can be set with label 'operation' or any text.
    */
   async function fill(label, value) {
     const item = fieldFor(label, value);
@@ -4872,7 +4945,7 @@ function createActions(doc, win, SEL, reader) {
         else if (pick && Array.isArray(pick.at) && pick.at.length === 2 &&
             Number.isFinite(pick.at[0]) && Number.isFinite(pick.at[1]) &&
             (pick.expect === undefined || (typeof pick.expect === 'string' && pick.expect.trim()))) {
-          points.push({ at: pick.at.slice(), expect: pick.expect });
+          points.push({ at: pick.at.slice(), expect: pick.expect, turn: pick.turn });
         } else throw new Error('Invalid selection for ' + label);
       }
       const vp = points.length && viewport();
@@ -4886,7 +4959,8 @@ function createActions(doc, win, SEL, reader) {
       }
       // Even a point-only request must remove stale rows before adding picks.
       let picked = await pickInto(label, rows);
-      for (const { at: [dx, dy], expect } of points) {
+      for (const { at: [dx, dy], expect, turn } of points) {
+        if (turn) await turn();
         const focused = () => {
           const field = dialogParam(label);
           return field.classList.contains(SEL.selectionFocusClass) || !!field.querySelector('.' + SEL.selectionFocusClass);
@@ -6668,7 +6742,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, patternProblem, draftProblem, holeProblem, lengthOf, sumText, placingEdge, slotTwin, seenBox, bentLine, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, doubledText, readAll, labelSpot, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, sumText, placingEdge, slotTwin, seenBox, bentLine, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, doubledText, readAll, labelSpot, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),

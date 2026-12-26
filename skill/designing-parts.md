@@ -172,7 +172,7 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 - `constrain` returning `ok` doesn't prove that it took the right thing. Read `took`: the length or point should be the one you meant. Then the state, then the flex test.
 - Circles under 24 px across are refused. Zoom in first: `await G.zoomTo({ from: [0, -20], to: [50, 20] })` right after `newSketch`, with two corners of the area you will draw in. The Origin always stays in view.
 - `draw` snaps to what is near, which often adds the Horizontal, Vertical or Coincident that you want. In a tab with other parts it can also snap to them: use `showOnly` before `newSketch`.
-- `fillet` and `chamfer` take edges from one view per feature. Edges seen end-on or hidden can't be picked. If another part is in the way, use `showOnly`.
+- `fillet` and `chamfer` take edges from one view, or from a list of views, in one feature. Put edges of the same size in one feature. Edges seen end-on or hidden can't be picked. If another part is in the way, use `showOnly`.
 - `hole`, `fillet` and `chamfer` sizes take a number or text with a variable in it, such as `'#hole_d'` or `'#thk / 4'`.
 - `hole` goes the way that an extrude from the same sketch goes. When the part is on the other side, give `opposite: true` and `scope`.
 - Expressions work in `extrude` depth, `dimension` value, the sizes of shapes, and positions: the `center` of a circle, rectangle or polygon and the `from` and `to` of a slot. `center: ['#width / 2 - 8 mm', 0]` keeps a hole 8 from the edge at any width. Give plain numbers in a sum a unit: `- 8 mm`, not `- 8`.
@@ -286,11 +286,11 @@ await G.extrude({ sketch: h1.made[0], operation: 'Remove', end: 'Through all', s
 ```
 Do the same on Right with `center: [-10, 36]` and `about: 'u'`. The 36 is measured from the seating corner on purpose: longer legs won't move the holes. Through all from the origin plane must cut only the intended leg, so check the volume. Zoom in on the leg before you draw the holes: on a small screen a Ø5.5 circle is otherwise refused as too small.
 
-**Finish:** round the outer corners by 6 with two fillets, because each takes one view: view `'Right'` at `[[-20, 3], [20, 3]]` and view `'Top'` at `[[3, -20], [3, 20]]`. Another edge lies behind each of these, and the nearest is the one picked. In a tab with other parts, call `showOnly('Part 1')` first so that nothing stands in front, and `showAgain()` after.
+**Finish:** round the four outer corners by 6 with one fillet: `edges: [{ view: 'Right', at: [[-20, 3], [20, 3]] }, { view: 'Top', at: [[3, -20], [3, 20]] }]`. Another edge lies behind each of these, and the nearest is the one picked. In a tab with other parts, call `showOnly('Part 1')` first so that nothing stands in front, and `showAgain()` after.
 
-**Tree, 13 features:** 5 variables, base sketch, extrude, base-hole sketch, cut, wall-hole sketch, cut, 2 fillets.
+**Tree, 12 features:** 5 variables, base sketch, extrude, base-hole sketch, cut, wall-hole sketch, cut, fillet.
 
-**Checks:** body 22,869.03 mm³, holes remove 570.20, corners remove 185.42, final **22,113.41**. Set `thk` to 8 and expect **28,741.54**. Run live from start to finish: 13 features, 22,113.41 at the end and 28,741.54 with `thk` 8, both as computed. (That run drew the base sketch by hand, with Equal for the second thickness. The `profile` above was run on its own, with its fillet.) Both thicknesses must change and the back must stay on the wall plane. Change `width` to 60: the holes stay 20 apart and centred.
+**Checks:** body 22,869.03 mm³, holes remove 570.20, corners remove 185.42, final **22,113.41**. Set `thk` to 8 and expect **28,741.54**. Run live from start to finish: 13 features, 22,113.41 at the end and 28,741.54 with `thk` 8, both as computed. (That run drew the base sketch by hand, with Equal for the second thickness, and used two fillets. The `profile` above was run on its own, with its fillet, and a fillet from several views on another part.) Both thicknesses must change and the back must stay on the wall plane. Change `width` to 60: the holes stay 20 apart and centred.
 
 ## 10. Worked example 2: printed enclosure with lid
 **Request:** "A box for a 60 × 40 × 20 electronics module, with a lid." **Reasoning.** Assume FDM. Wall 2 (S10). The module needs 0.5 around it (S10), so the inside is 41 wide. The lid needs four M3 screws. Bosses beside the module's ends keep the box narrow, and that makes the inside 78 long. Pilot hole 3 − 0.25 = 2.75 (S10), and at least 3 of plastic round it (S10), so the boss is Ø9. Lid holes: 3.4 + 0.25 = 3.65, so use 3.6. Base height is 2 floor + 20 module + 0.5 clearance + 2 lid lip + 0.5 spare = 25.

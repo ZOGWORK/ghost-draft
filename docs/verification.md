@@ -16,6 +16,25 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Edges from several views in one feature (0.56.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), with `showOnly('Part 55')`: the
+4 mm thick T of 0.55.0, 2128 mm³.
+
+| Run | Result |
+| --- | --- |
+| `fillet` R1, `Front` [20, 2] and [-20, 2], `Right` [-46, 2], `Top` [3, -34] (`Fillet 5`) | `ok: true`, four edges, 71 s; 2123.06416 mm³, computed 2123.06416 (three edges of 4 mm and one of 11 mm) |
+| the same with the `Top` point off the part, [3, -12] | `ok: false`, "nothing was picked", cancelled |
+| `chamfer` from `Front` and `Top` with the view keys blocked while the dialog was open | `ok: false`, "The view did not turn to Front", cancelled, volume unchanged |
+
+What the check rests on, read live: the front of the view cube is the same picture to the pixel (difference 0) each time a
+view comes back, also between a sketch and a dialog, and 16 or more apart between Top, Front and Right. A turn takes about
+0.4 s. A named view also fits the model to the window again, so an earlier `zoomTo` does not last through it.
+
+Not run live: a `chamfer` from several views that succeeds, and the guide's bracket with its one fillet.
+
+Feature tree after: `… Extrude 62, Fillet 5` (171 features). Nothing was deleted.
+
 ## Profiles from variables, held symmetric (0.55.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), other parts in view.

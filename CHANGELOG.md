@@ -2,6 +2,16 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.56.0
+
+- `fillet` and `chamfer` take edges from several views in one feature:
+  `edges: [{ view: 'Top', at: [[3, 20]] }, { view: 'Right', at: [[-20, 3], [20, 3]] }]`. Edges of the same size no longer
+  need one feature for each view, so the tree is shorter and the size is one number to change.
+- The view is turned while the dialog is open. The view cube then has to show the same picture as when that view was
+  measured. If it does not, nothing is pressed and the dialog is cancelled, because a press in the wrong view would round
+  another edge.
+- The design guide's bracket rounds its four outer corners with one fillet: 12 features instead of 13.
+
 ## 0.55.0
 
 - The points of a `profile` (also in `shapes`) take variables and expressions: `['#base_len', '#thk']`. Each dimension
