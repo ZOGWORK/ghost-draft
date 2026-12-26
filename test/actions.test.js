@@ -1917,6 +1917,88 @@ describe('zoomTo (0.45.0)', () => {
   });
 });
 
+describe('zoomTo aims by the last whole view (0.72.0)', () => {
+  /** Onshape as far as zoomTo needs it, looking at Top: a line that can be drawn, read and undone, and zoom to window. */
+  function topView() {
+    const { window, doc, gd } = setup('<div class="tool" data-bs-original-title="Line (l)"></div><canvas></canvas><div class="primary-measurements"></div>');
+    window.setTimeout = (fn) => fn();
+    const canvas = doc.querySelector('canvas');
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 500, right: 1000, bottom: 500 });
+    const readout = doc.querySelector('.primary-measurements');
+    const live = { whole: 3, view: null, lines: 0, sketches: 0 };
+    let ends = [];
+    let drawing = false;
+    let corner = null;
+    let zooming = false;
+    const mm = (e) => [live.view.at[0] + (e.clientX - 500) / live.view.k, live.view.at[1] - (e.clientY - 250) / live.view.k];
+    gd.findTool('Line').addEventListener('click', () => { drawing = true; live.lines += 1; });
+    gd.findTool('Undo').addEventListener('click', () => { ends = []; });
+    gd.findTool(SEL.tools.newSketch).addEventListener('click', () => {
+      live.sketches += 1;
+      const d = doc.createElement('div');
+      d.className = 'feature-dialog';
+      d.textContent = 'Sketch ' + (40 + live.sketches) + ' Sketch plane Top plane';
+      doc.body.appendChild(d);
+    });
+    doc.addEventListener('keydown', (e) => {
+      if (e.key === '%') live.view = { k: live.whole, at: [0, 0] };
+      if (e.key === 'w') zooming = true;
+      if (e.key === ' ') readout.textContent = '';
+      if (e.key === 'Escape') drawing = false;
+    });
+    canvas.addEventListener('mousedown', (e) => {
+      if (zooming) corner = [e.clientX, e.clientY];
+      else if (drawing) ends.push(mm(e));
+      else {
+        const hit = ends.find((p) => Math.hypot(p[0] - mm(e)[0], p[1] - mm(e)[1]) * live.view.k < 5);
+        readout.textContent = hit ? 'Point:' + hit.map((n) => n.toFixed(3) + ' mm').join(' ') + ' 0.000 mm' : 'Area:9.000 mm';
+      }
+    });
+    canvas.addEventListener('mouseup', (e) => {
+      if (!corner) return;
+      const at = mm({ clientX: (corner[0] + e.clientX) / 2, clientY: (corner[1] + e.clientY) / 2 });
+      live.view = { k: (live.view.k * 1000) / Math.abs(e.clientX - corner[0]), at };
+      corner = null;
+      zooming = false;
+    });
+    /** Open a sketch, zoom in on the same area, close the sketch. */
+    const zoom = async (meanwhile = () => {}) => {
+      live.lines = 0;
+      expect((await gd.newSketch('Top')).ok).toBe(true);
+      meanwhile();
+      const r = await gd.zoomTo({ from: [-20, 0], to: [20, 15] });
+      doc.querySelector('.feature-dialog').remove();
+      return Object.assign(r, { lines: live.lines });
+    };
+    return { live, zoom };
+  }
+
+  it('measures the view it opens on once, and what each zoom gave every time', async () => {
+    const { zoom } = topView();
+    const first = await zoom();
+    expect(first).toMatchObject({ ok: true, lines: 2 });
+    const second = await zoom();
+    expect(second).toMatchObject({ ok: true, lines: 1 });
+    expect(second.pxPerMm).toBeCloseTo(first.pxPerMm, 1);
+  }, 20000);
+
+  it('zooms again when the view was another one', async () => {
+    const { live, zoom } = topView();
+    const { pxPerMm } = await zoom();
+    // The model has grown, so the whole view shows it smaller: the window dragged was too large.
+    live.whole = 1;
+    const grown = await zoom();
+    expect(grown).toMatchObject({ ok: true, lines: 2 });
+    expect(grown.pxPerMm).toBeGreaterThan(0.95 * pxPerMm);
+    expect(await zoom()).toMatchObject({ ok: true, lines: 2 });
+    expect(await zoom()).toMatchObject({ ok: true, lines: 1 });
+    // Moved by hand after the sketch opened: the area ends up off screen.
+    const moved = await zoom(() => { live.view = { k: 9, at: [90, 40] }; });
+    expect(moved).toMatchObject({ ok: true, lines: 3 });
+    expect(moved.pxPerMm).toBeGreaterThan(0.95 * pxPerMm);
+  }, 20000);
+});
+
 describe('corner circles (0.54.0)', () => {
   const item = (o) => [{ cornerCircles: { width: 38, height: 24, diameter: 5.5, center: [0, 0], ...o } }];
 

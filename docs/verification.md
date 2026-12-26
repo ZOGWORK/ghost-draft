@@ -16,6 +16,25 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Faster zoomTo (0.72.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), 217 features and 70 parts, all sketches
+cancelled. `before` and `pxPerMm` are what `zoomTo` returned.
+
+| Zoom | Time | before | pxPerMm |
+| --- | --- | --- | --- |
+| Top, [-20, 0] to [20, 15], 0.71.0 | 22.4 s | 2.9307 | 16.699098839368233 |
+| the same, first time on the plane | 19.6 s | 2.9307 | 16.699098839368233 |
+| the same, second sketch | 11.5 s | 2.9307 | 16.699098839368233 |
+| Front, [10, 5] to [50, 30], first, then second sketch | 20.6 s, 11.4 s | 3.6112 | 12.118094374868262 both times |
+| Top, zoomed out by hand (Z) after the sketch opened, so the aim was wrong | 22.9 s | 2.9307 | 16.6824; a 40 × 15 `profile` drawn after it ended `defined` |
+| Top, zoomed in by hand (Shift+Z four times) | 35.2 s | 2.9307 | 16.6991; the next sketch took 11.7 s |
+
+Where the 22.4 s went, from a log of every press and readout: each of the two measurements took about 3 s to draw the line, 1.5 s to
+read it, 2.5 s to undo it and 3 s to see that it was gone.
+
+Not run live: a model that grew between two sketches (unit test only), Right, and a plane parallel to a default one.
+
 ## A line through the Origin (0.71.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), on Top, with the default planes hidden.
