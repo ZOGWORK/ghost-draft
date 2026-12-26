@@ -1335,6 +1335,30 @@ describe('rectangles and slots placed by variables (0.52.0)', () => {
     expect((await ties(L, thin)).problem).toMatch(/Points 3 and 4 have the same u only at the variables' values now/);
   });
 
+  it('gives each dimension\'s place back in mm (0.57.0)', () => {
+    const { labelsOf } = page();
+    // 5 px a mm, v upwards, the Origin 100 px right of the middle and 50 px above it.
+    const frame = { origin: [100, -50], sx: 5, sy: -5 };
+    expect(labelsOf(frame, [
+      ['width', { ok: true, value: '#w', spot: [150, 25] }, 40],
+      ['u', { ok: true, value: '12 mm', mm: 12, label: [6, -20] }],
+      ['v', { ok: true, constraint: 'Symmetric' }],
+      ['height', { ok: false, value: '3 mm', spot: [0, 0] }, 3],
+      ['diameter', undefined, 5],
+    ])).toEqual([
+      { of: 'width', value: '#w', mm: 40, label: [10, -15] },
+      { of: 'u', value: '12 mm', mm: 12, label: [6, -20] },
+    ]);
+  });
+
+  it('takes equal only for a circle, and only true or false', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+    const circle = (o) => ({ circle: { diameter: 5, center: [0, 9], ...o } });
+    const box = { rectangle: { width: 9, height: 9, center: [0, 0], equal: false } };
+    expect((await gd.shapes([circle({ equal: 'no' })])).reason).toMatch(/^Shape 0: equal is for a circle/);
+    expect((await gd.shapes([circle(), box])).reason).toMatch(/^Shape 1: equal is for a circle/);
+  });
+
   it('presses a line only where the press selects that line', async () => {
     const { lineSpot } = page();
     const line = { from: [0, 0], to: [50, 0] };
