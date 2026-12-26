@@ -759,9 +759,11 @@ function createActions(doc, win, SEL, reader) {
     const d = await waitFor(() => openDialog());
     const txt = d ? reader.text(d) : '';
     const onPlane = new RegExp('Sketch plane\\s*' + plane.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(txt);
+    const look = view || planeViews.get(plane) || plane;
     if (!onPlane) await cancelSketch(count);
-    else viewFor(view || planeViews.get(plane) || plane);
+    else viewFor(look);
     await sleep(900);
+    openedOn = onPlane && SEL.namedViews[look] ? { sketch: openSketchName(), view: look } : null;
     return { ok: onPlane, dialog: txt };
   }
 
@@ -1077,9 +1079,9 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * What the readout shows for a press once fits(text) says it is the one asked for, or null. A press that took something
-   * else is known by its own readout staying: the full wait is only for a readout that never comes.
+   * else is known by its own readout staying for `linger` ms: the full wait is only for a readout that never comes.
    */
-  async function readoutFor(fits, wait) {
+  async function readoutFor(fits, wait, linger = 500) {
     let other = '';
     let since = 0;
     const r = await waitFor(() => {
@@ -1090,7 +1092,7 @@ function createActions(doc, win, SEL, reader) {
         since = Date.now();
         return null;
       }
-      return Date.now() - since >= 500 ? { text: null } : null;
+      return Date.now() - since >= linger ? { text: null } : null;
     }, wait, 50);
     return r ? r.text : null;
   }
@@ -1114,10 +1116,10 @@ function createActions(doc, win, SEL, reader) {
    * selection readout ("Point: 0.000mm 19.060mm -24.919mm"). Lets go of it afterwards, since selections in a
    * sketch accumulate. null when the press did not select exactly one point.
    */
-  async function pointAt(vp, x, y, wait = 2500) {
+  async function pointAt(vp, x, y, wait = 2500, linger = undefined) {
     await iconsGone(vp, x, y);
     await pressCanvas(vp, x, y, null, false, READING);
-    const text = await readoutFor((t) => /^Point:/.test(t), wait);
+    const text = await readoutFor((t) => /^Point:/.test(t), wait, linger);
     await deselect(vp, x, y);
     if (!text) return null;
     const nums = (text.match(/-?[\d.]+(?=\s*mm)/g) || []).map(Number);
@@ -1227,7 +1229,8 @@ function createActions(doc, win, SEL, reader) {
     if (!a && !b) return { ok: false, reason: 'Could not read the calibration line; nothing was undone' };
     await activate(SEL.tools.undo);
     await sleep(900);
-    const left = [await pointAt(vp, p[0], p[1], patience), await pointAt(vp, q[0], q[1], patience)];
+    // Anything but a point under the press (a part's face or edge) says at once that the line's end is gone.
+    const left = [await pointAt(vp, p[0], p[1], patience, 0), await pointAt(vp, q[0], q[1], patience, 0)];
     if (left[0] || left[1]) {
       // A point is still there: the line's own end, or a corner of a part that was there all along (seen live
       // 2026-12-25). The line itself tells them apart.
@@ -2002,6 +2005,12 @@ function createActions(doc, win, SEL, reader) {
   // The open sketch's measured view, kept for later dimensions in it: the camera does not move while
   // sketching, and each measurement draws and undoes a line. Forgotten when a sketch opens or closes.
   let measuredView = null;
+
+  // The whole view of each default plane (Top, Front, Right) as it was last measured, and the sketch that still shows
+  // it, not zoomed: { sketch, view }. The next sketch on that plane opens on the same view, so zoomTo can aim by it.
+  const wholeViews = new Map();
+  let openedOn = null;
+  const showsWhole = () => (openedOn && openedOn.sketch === openSketchName() ? openedOn.view : null);
 
   /**
    * The part rows in the page. Rows are siblings, so those after the Parts heading up to the next heading
@@ -6305,13 +6314,20 @@ function createActions(doc, win, SEL, reader) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     if (!isUV(from) || !isUV(to)) return { ok: false, reason: 'from and to need [u, v] in mm: two opposite corners of the area to see' };
     const area = [from, to, [0, 0]];
-    const start = await openSketchView();
+    const view = showsWhole();
+    const guess = guessedView(view, area);
+    const start = guess || (await openSketchView());
     if (!start.ok) return start;
     // After a closer zoom the area can lie outside the view: back to the named view first, then in on it (seen live
     // 2026-12-25: there was no window to drag, so this said ok with three quarters of the area off screen).
     const frame = await zoomOutFor(start, area);
     if (!frame.ok) return frame;
     const box = zoomWindow(frame, from, to);
+    if (guess && !box.corners) {
+      // Nothing to drag, so nothing would be measured after it either.
+      wholeViews.delete(view);
+      return zoomOnce(from, to);
+    }
     if (box.problem) return { ok: false, reason: box.problem };
     if (!box.corners) {
       const seen = onCanvas(frame, area.map((p) => toPx(frame, p)));
@@ -6342,15 +6358,34 @@ function createActions(doc, win, SEL, reader) {
     await sleep(1500);
     key('Escape');
     measuredView = null;
+    openedOn = null;
     const now = await openSketchView();
     if (!now.ok) return now;
     const zoomed = now.pxPerMm > frame.pxPerMm * 1.02;
-    const seen = onCanvas(now, [from, to, [0, 0]].map((p) => toPx(now, p)));
+    const seen = onCanvas(now, area.map((p) => toPx(now, p)));
+    if (guess && !(seen && now.pxPerMm > (0.8 * frame.pxPerMm * frame.size[0]) / (x1 - x0))) {
+      // The model has grown or the view was another one: the view is measured now, so the second go does not guess.
+      wholeViews.delete(view);
+      return Object.assign(await zoomOnce(from, to), { before: frame.pxPerMm });
+    }
     // A window almost as large as the canvas hardly changes the view (seen live 2026-12-25: zoomTo called twice with the
     // same area said it had failed). With the area in view there was nothing left to do.
     if (!zoomed && seen && frame.size[0] / (x1 - x0) < 1.3) return { ok: true, pxPerMm: now.pxPerMm, before: frame.pxPerMm };
     return { ok: zoomed && seen, missed: zoomed ? undefined : true, pxPerMm: now.pxPerMm, before: frame.pxPerMm,
       reason: !zoomed ? 'The view did not zoom' : seen ? undefined : 'The area or the Origin is off screen after the zoom' };
+  }
+
+  /**
+   * The view a sketch just opened on, taken from the last one on that plane, or null to measure it: when it was never
+   * measured, the canvas has another size, or part of the area is off it. Measuring takes about 9 s and this view only
+   * aims the zoom window. What the zoom gave is always measured, which shows a wrong guess.
+   */
+  function guessedView(view, area) {
+    const frame = view && !measuredView ? wholeViews.get(view) : null;
+    if (!frame) return null;
+    const r = viewport().el.getBoundingClientRect();
+    if (Math.abs(r.width - frame.size[0]) > 1 || Math.abs(r.height - frame.size[1]) > 1) return null;
+    return onCanvas(frame, area.map((p) => toPx(frame, p))) ? frame : null;
   }
 
   /**
@@ -6362,9 +6397,11 @@ function createActions(doc, win, SEL, reader) {
     if (points.map((p) => toPx(frame, p)).every((xy) => xy.every((n, i) => Math.abs(n) < frame.size[i] / 2 - 20))) return frame;
     key('Escape');
     await sleep(200);
-    viewFor({ '0,1': 'Top', '0,2': 'Front', '1,2': 'Right' }[frame.axes.join()]);
+    const view = { '0,1': 'Top', '0,2': 'Front', '1,2': 'Right' }[frame.axes.join()];
+    viewFor(view);
     await sleep(1500);
     measuredView = null;
+    openedOn = { sketch: openSketchName(), view };
     return openSketchView();
   }
 
@@ -6408,7 +6445,10 @@ function createActions(doc, win, SEL, reader) {
     const sketch = openSketchName();
     if (measuredView && measuredView.sketch === sketch) return measuredView.frame;
     const frame = await sketchFrame();
-    if (frame.ok) measuredView = { sketch, frame };
+    if (frame.ok) {
+      measuredView = { sketch, frame };
+      if (showsWhole()) wholeViews.set(openedOn.view, frame);
+    }
     return frame;
   }
 

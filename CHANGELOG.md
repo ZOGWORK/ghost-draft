@@ -2,6 +2,14 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.72.0
+
+- `zoomTo` takes about half as long from the second sketch on a plane: 11.5 s instead of 22. It measured the view before the zoom and
+  after it, by drawing a line and undoing it each time. The first one only aims the zoom, so it is now taken from the last sketch on
+  that plane. The view after the zoom is still measured every time. When it shows that the aim was wrong (the model has grown, or the
+  view was moved), the zoom is done again from there.
+- Every measurement of a view is about 1 s shorter where parts lie under the line's ends.
+
 ## 0.71.0
 
 - A corner can be placed when a line of the outline runs through the Origin and the default planes are hidden. That line took the press
