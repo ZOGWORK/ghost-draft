@@ -2,6 +2,15 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.89.0
+
+- `pattern` in `shapes` also goes round a point: `{ pattern: { of: [0], count: 12, around: [0, 0] } }` repeats a hole, a slot or any other
+  shape over a full turn with Onshape's sketch Circular pattern, about the Origin or the centre of an earlier circle (`around: 1`), which
+  it then moves with. The count can be a variable. Twelve holes take 90 s in a tab with 315 features, a `boltCircle` of twelve 159 s.
+- A slow undo of the calibration line is also waited for when only one end of the line could be read.
+- A circle drawn with its centre on another circle no longer fails because that one's diameter was read instead of its own.
+- `'#l / 10 mm'` is refused with a reason: Onshape reads it as `#l / 10`, times 1 mm. Write `'#l / (10 mm)'`.
+
 ## 0.88.0
 
 - The equal circles of `cornerCircles` and `boltCircle` are drawn one after the other, then selected together and made Equal once, as a
