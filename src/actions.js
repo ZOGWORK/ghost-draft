@@ -2811,7 +2811,7 @@ function createActions(doc, win, SEL, reader) {
           const [a, b] = [at(i, w), at(j, w)];
           if ((a.text || b.text) && !(await staysZero(sumText(a, b, 1)))) continue;
           taken.add(rootOf(groups[w], i)).add(rootOf(groups[w], j));
-          pairs[w].push({ i, j, value: a.text ? doubledText(a.text) : b.text ? plainText('-' + doubledText('(' + b.text + ')')) : 2 * a.mm });
+          pairs[w].push({ i, j, value: a.text ? doubledText(a.text) : b.text ? plainText('-2 * (' + b.text + ')') : 2 * a.mm });
           break;
         }
       }

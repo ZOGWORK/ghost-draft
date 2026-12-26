@@ -1424,6 +1424,10 @@ describe('rectangles and slots placed by variables (0.52.0)', () => {
     expect((await ties(T, u.map((t) => [t]))).pairs[0]).toEqual([{ i: 1, j: 0, value: '#l' }, { i: 3, j: 6, value: '2 * #gap - 10 mm' }]);
     // Mirrored only while #l is 40: no Symmetric, so the left side stays where it was put.
     expect((await ties([[-20, 0], [20, 0], [20, 10], [-20, 10]], [undefined, ['#l / 2'], ['#l / 2']])).pairs[0]).toEqual([]);
+    // Only the negative side given as text: the whole width is still positive, in mm and where a unit keeps it as given.
+    const left = async (text) => (await ties([[-5, 0], [5, 0], [5, 10], [-5, 10]], [[text], undefined, undefined, [text]])).pairs[0][0].value;
+    expect(await left('#gap - #gap - 5 mm')).toBe('10 mm');
+    expect(await left('#gap - 0.5 cm - #gap')).toBe('-2 * (#gap - 0.5 cm - #gap)');
     // Upright only while #gap is 10.
     const thin = [undefined, undefined, undefined, ['#gap'], [undefined, '#w'], [undefined, '#w']];
     expect((await ties(L, thin)).problem).toMatch(/Points 3 and 4 have the same u only at the variables' values now/);
