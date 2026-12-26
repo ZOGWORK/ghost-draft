@@ -40,7 +40,8 @@ Found on the way:
   Logging every wait with the function it belongs to showed what did: 40 % was the fixed 370 ms around each press on the canvas.
 - What is left is mostly Onshape: about 1 s before a dimension's value box opens, 1 s after a value is typed, 0.25 s for each readout.
 
-Not run live: the Redo after an Undo that hit an older dimension, and a key the user gave to another tool (in the unit tests).
+Not run live: a key the user gave to another tool (in the unit tests), and the Redo after an Undo that hit an older dimension (not in the unit
+tests either).
 
 ## Arcs constrained as a person would (0.68.0)
 
