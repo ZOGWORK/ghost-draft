@@ -1804,6 +1804,65 @@ describe('corner circles (0.54.0)', () => {
   });
 });
 
+describe('circles placed from an edge or another circle (0.65.0)', () => {
+  const plate = { rectangle: { width: 60, height: 40, center: [5, 0] } };
+  const hole = { circle: { diameter: 6, center: [27, 12] } };
+
+  it('works out the place from an edge, inward, and from a circle, either way', () => {
+    const { gd } = setup();
+    const at = (rel, which, mm) => gd.relatedTo(rel, which, [plate, hole], mm).at;
+    expect(at({ of: 0, edge: 'right' }, 0, 8)).toBe(27);
+    expect(at({ of: 0, edge: 'left' }, 0, 8)).toBe(-17);
+    expect(at({ of: 0, edge: 'top' }, 1, 8)).toBe(12);
+    expect(at({ of: 0, edge: 'bottom' }, 1, 8)).toBe(-12);
+    expect(at({ of: 1 }, 0, -20)).toBe(7);
+    expect(at({ of: 1 }, 1, 3)).toBe(15);
+  });
+
+  it('gives two circles placed the same way the same key, so the second is lined up', () => {
+    const { gd } = setup();
+    const key = (rel, mm, text) => gd.relatedTo(rel, 1, [plate, hole], mm, text).key;
+    expect(key({ of: 0, edge: 'top' }, 8)).toBe(key({ of: 0, edge: 'top' }, 8));
+    // 8 today, but it would not follow #m.
+    expect(key({ of: 0, edge: 'top' }, 8, '#m')).not.toBe(key({ of: 0, edge: 'top' }, 8));
+    expect(key({ of: 0, edge: 'top' }, 8)).not.toBe(key({ of: 0, edge: 'bottom' }, 8));
+  });
+
+  it('presses the straight part of the edge, on the side of the circle', () => {
+    const { gd } = setup();
+    expect(gd.relatedPick({ target: hole }, [0, 0])).toEqual([27, 12]);
+    expect(gd.relatedPick({ target: plate, edge: 'right' }, [27, 12])).toEqual([35, 8]);
+    expect(gd.relatedPick({ target: plate, edge: 'top' }, [-17, 12])).toEqual([-7, 20]);
+    const round = { rectangle: { ...plate.rectangle, cornerRadius: 15 } };
+    expect(gd.relatedPick({ target: round, edge: 'left' }, [0, -5])).toEqual([-25, -2]);
+  });
+
+  it('puts the label outside the plate on the near side, clear of other labels', () => {
+    const { gd } = setup();
+    const label = (labels) => gd.relatedLabel({ target: plate, edge: 'right' }, 0, [35, 8], [27, 12], 3, { drawn: [], labels, pxPerMm: 5 });
+    expect(label([])).toEqual([31, 26]);
+    expect(label([[31, 27]])).toEqual([31, -26]);
+  });
+
+  it('refuses what cannot be placed, before anything is drawn', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+    const why = async (center, extra = {}) => (await gd.shapes([plate, hole, { mirror: { of: 1, about: 'v' } }, { circle: { diameter: 6, center, ...extra } }])).reason;
+    expect(await why([{ of: 4, by: 8 }, 0])).toMatch(/^Shape 3: center: of must be the index of an earlier/);
+    expect(await why([{ of: 2, by: 8 }, 0])).toMatch(/of must be the index of an earlier rectangle or circle/);
+    expect(await why([{ of: 0, edge: 'top', by: 8 }, 0])).toMatch(/u needs edge: 'left' or 'right' of rectangle 0/);
+    expect(await why([0, { of: 0, by: 8 }])).toMatch(/v needs edge: 'bottom' or 'top'/);
+    expect(await why([{ of: 0, edge: 'toString', by: 8 }, 0])).toMatch(/u needs edge/);
+    expect(await why([{ of: 0, edge: 'left', by: -8 }, 0])).toMatch(/measured into the rectangle/);
+    expect(await why([{ of: 0, edge: 'left', by: 60 }, 0])).toMatch(/less than 60 mm/);
+    expect(await why([{ of: 0, edge: 'left' }, 0])).toMatch(/by must be a number of mm/);
+    expect(await why([{ of: 0, edge: 'left', by: '#nope' }, 0])).toMatch(/#nope/);
+    expect(await why([{ of: 1, by: 0 }, 0])).toMatch(/give both circles the same u/);
+    expect(await why([{ of: 1, edge: 'left', by: 9 }, 0])).toMatch(/shape 1 is a circle/);
+    // A good one gets as far as looking for the view.
+    await expect(gd.shapes([plate, { circle: { diameter: 6, center: [{ of: 0, edge: 'right', by: '8 mm' }, 0] } }])).rejects.toThrow(/No 3D viewport/);
+  });
+});
+
 describe('small rounded corners (0.53.0)', () => {
   it('bends a line so little that the fillet fits its legs', () => {
     const { gd } = setup();

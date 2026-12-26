@@ -2,6 +2,14 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.65.0
+
+- In `shapes`, a circle can be placed from the edge or the hole it belongs to, as a person would dimension it, instead of from the
+  planes: `center: [{ of: 0, edge: 'right', by: 8 }, { of: 1, by: -20 }]` is 8 mm in from the right edge of rectangle 0 and 20 mm
+  below circle 1. `by` can be a variable or an expression. The hole then keeps its distance when the plate is resized, also when
+  the plate is off centre or its width is a plain number. Two circles given the same way are lined up by one constraint.
+- A circle that could not be placed says why in `reason`.
+
 ## 0.64.0
 
 - Sketching is faster. Every point and size that is read back is now let go with Onshape's own key for it (Space), which takes 0.1 s,

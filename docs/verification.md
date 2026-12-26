@@ -16,6 +16,19 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Circles placed from an edge or another circle (0.65.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505).
+
+| Check | Result |
+| --- | --- |
+| Top, plate 60 × 40 on the Origin; Ø 6 at `{ of: 0, edge: 'right', by: 8 }`, `{ of: 0, edge: 'top', by: 9 }`; Ø 6 at `{ of: 1, by: -22 }` and the same v (`Sketch 75`) | defined, 88 s: dimensions 8, 9 and 22, one Ø, the second hole Equal and Horizontal |
+| `Extrude 72`, 5 mm (Part 64) | 11717.25666 mm³, computed 11717.25666 |
+| the plate's width changed from 60 to 80 mm with `editDimension` | 15717.25666 mm³, computed 15717.25666; the holes read at [32, 11] and [10, 11], so still 8 from the edge and 22 apart, and two corners at [40, 20] and [-40, -20] |
+| Front, plate 50 × 36 with R6 corners, centre [12, 20]; Ø 7 `#thk + 3 mm` from the left and 10 from the top; Ø 5 the same from the left and `-3 * #thk` from the first; Ø 7 11 from the right and 10 from the bottom | defined, 137 s, the Ø 5 held Vertical under the first; cancelled |
+
+Not run live: a construction rectangle or circle as the shape measured from, and a mirror or pattern of circles placed this way.
+
 ## Faster read-backs, and the fillet's helper line (0.64.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505). All sketches were cancelled after.

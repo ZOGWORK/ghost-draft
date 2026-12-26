@@ -1703,6 +1703,91 @@ function createActions(doc, win, SEL, reader) {
     return { u: line(0), v: line(1) };
   }
 
+  // The edges of a rectangle a circle can be placed from: which coordinate each gives, and on which side it is.
+  const EDGES = { left: [0, -1], right: [0, 1], bottom: [1, -1], top: [1, 1] };
+
+  /**
+   * One coordinate (which: 0 for u, 1 for v) of a circle's centre given from an earlier shape, as a person dimensions a
+   * hole from the edge or the hole it belongs to: { of, edge, by } is `by` mm in from that edge of rectangle `of`,
+   * { of, by } is `by` mm from the centre of circle `of`, negative for the other way. mm: by worked out, text: by when it
+   * is an expression. Returns { at, mm, text, key, name, target, edge } or { problem }. key: the same for two circles
+   * given the same way, so that the second is lined up with the first (see circleTies). Exported for tests.
+   */
+  function relatedTo({ of, edge }, which, earlier, mm, text) {
+    const target = Number.isInteger(of) ? earlier[of] : undefined;
+    if (!target || !(target.rectangle || target.circle)) return { problem: 'of must be the index of an earlier rectangle or circle' };
+    const { center, width, height } = target.rectangle || target.circle;
+    if (!Array.isArray(center) || !finiteMm(center[which])) return { problem: 'shape ' + of + ' has no center to work from' };
+    const name = which ? 'v' : 'u';
+    const key = JSON.stringify([of, edge || null, text || mm]);
+    if (target.circle) {
+      if (edge !== undefined) return { problem: 'edge is for a rectangle, and shape ' + of + ' is a circle' };
+      if (!mm) return { problem: 'by must not be 0: give both circles the same ' + name + ' to line them up' };
+      return { at: center[which] + mm, mm, text, key, target, name: name + ' from shape ' + of };
+    }
+    const size = which ? height : width;
+    if (!Object.keys(EDGES).includes(edge) || EDGES[edge][0] !== which) {
+      return { problem: name + ' needs edge: ' + (which ? "'bottom' or 'top'" : "'left' or 'right'") + ' of rectangle ' + of };
+    }
+    if (!(mm > 0 && mm < size)) return { problem: 'by is measured into the rectangle from its edge: more than 0 and less than ' + size + ' mm' };
+    const sign = EDGES[edge][1];
+    return { at: center[which] + sign * (size / 2 - mm), mm, text, key, target, edge, name: name + ' from the ' + edge + ' edge of shape ' + of };
+  }
+
+  /**
+   * Where to press for the other end of such a dimension, in mm: the circle's centre, or a point on the straight part of
+   * the edge, 30% from the end nearer the new centre (a middle can sit on a plane's line).
+   */
+  function relatedPick({ target, edge }, center) {
+    if (!edge) return target.circle.center;
+    const { center: c, width, height, cornerRadius = 0 } = target.rectangle;
+    const size = [width, height];
+    const [which, sign] = EDGES[edge];
+    const other = 1 - which;
+    const out = [0, 0];
+    out[which] = c[which] + (sign * size[which]) / 2;
+    out[other] = c[other] + (center[other] >= c[other] ? 0.2 : -0.2) * (size[other] - 2 * cornerRadius);
+    return out;
+  }
+
+  /**
+   * Where the label of a dimension from `ref` to `center` along one axis goes: beside both shapes, on the side the centre
+   * is nearer to, at the first distance that is clear of what is drawn and of the labels there are. All in mm.
+   */
+  function relatedLabel({ target, edge }, which, ref, center, radius, { drawn, labels, pxPerMm }) {
+    const other = 1 - which;
+    const box = edge ? target.rectangle : null;
+    const half = box ? (which ? box.width : box.height) / 2 : 0;
+    const mid = box ? box.center[other] : (center[other] + ref[other]) / 2;
+    const reach = box ? half : Math.abs(center[other] - ref[other]) / 2 + Math.max(radius, target.circle.diameter / 2);
+    const first = center[other] >= mid ? 1 : -1;
+    const spots = [30, 50, 75].flatMap((px) => [first, -first].map((side) => {
+      const p = [0, 0];
+      p[which] = (ref[which] + center[which]) / 2;
+      p[other] = mid + side * (reach + px / pxPerMm);
+      return p;
+    }));
+    const free = (p) => clearance(p, drawn) * pxPerMm >= 14 && labels.every((l) => Math.hypot(l[0] - p[0], l[1] - p[1]) * pxPerMm >= 28);
+    return spots.find(free) || spots[0];
+  }
+
+  /** The dimension for one coordinate given from another shape (see relatedTo), proved by reading the centre back. */
+  async function placeRelated(frame, center, which, from, radius, around, landed) {
+    const ref = relatedPick(from, center);
+    const place = relatedLabel(from, which, ref, center, radius, Object.assign({ pxPerMm: frame.pxPerMm }, around));
+    const mm = Math.abs(from.mm);
+    const value = from.text ? (from.mm < 0 ? '-(' + from.text + ')' : from.text) : mm;
+    const d = await dimensionBetween({ kind: which ? 'vertical' : 'horizontal', from: ref, to: center, value, place }, frame);
+    key('Escape');
+    await sleep(200);
+    let ok = false;
+    for (let i = 0; i < 4 && d.ok && !ok; i++) {
+      if (i) await sleep(600);
+      ok = await landed();
+    }
+    return Object.assign(d, { ok, mm, reason: d.ok || ok ? (ok ? undefined : 'The centre did not come to its place from there') : d.reason });
+  }
+
   /**
    * One constraint in place of a placement dimension. It counts only when the centre then reads at the right place; else
    * it is undone, and null says to use a dimension after all.
@@ -1723,8 +1808,10 @@ function createActions(doc, win, SEL, reader) {
    * equalTo: the centre of an earlier circle of the same diameter in this sketch. The new circle then
    * gets an Equal constraint to it instead of its own diameter, as a CAD user would (one size to edit
    * for a row of holes); if Equal does not take, the diameter is typed after all.
+   * related: for u and v, the edge or circle that coordinate is measured from instead of the plane (see relatedTo), with
+   * around: { drawn, labels }, what a label has to stay clear of.
    */
-  async function placedCircle({ diameter, center, equalTo, ties = {}, typed = {} }, measured) {
+  async function placedCircle({ diameter, center, equalTo, ties = {}, related = [], around, typed = {} }, measured) {
     if (!finiteMm(diameter, ...[].concat(center)) || center.length !== 2 || !(diameter > 0)) {
       return { ok: false, reason: 'center needs [u, v] and a numeric diameter in mm' };
     }
@@ -1769,7 +1856,7 @@ function createActions(doc, win, SEL, reader) {
     // Two rims closer than this on screen cannot be told apart by a press.
     const concentric = ties.both && Math.abs(ties.both.diameter - diameter) * frame.pxPerMm >= 16
       ? await tieCircle('Concentric', [[c[0], c[1] + radiusPx], rim(ties.both)], async () => (await landed[0]()) && landed[1]()) : null;
-    if (cu === 0 && cv === 0) {
+    if (cu === 0 && cv === 0 && !related[0] && !related[1]) {
       placed.push(await constrain('Coincident', [c, SEL.origin]));
     } else if (concentric) {
       placed.push(concentric);
@@ -1778,9 +1865,10 @@ function createActions(doc, win, SEL, reader) {
       const above = Math.min(c[1] - radiusPx, frame.origin[1]) - 45;
       const beside = Math.max(c[0] + radiusPx, frame.origin[0]) + 45;
       const level = (circle, name, i) => circle ? tieCircle(name, [c, toPx(frame, circle.center)], landed[i]) : null;
-      placed.push((await level(ties.u, 'Vertical', 0)) ||
+      const given = (i) => related[i] ? placeRelated(frame, center, i, related[i], diameter / 2, around, landed[i]) : null;
+      placed.push((await level(ties.u, 'Vertical', 0)) || (await given(0)) ||
         (await placeFrom(frame, c, [(c[0] + frame.origin[0]) / 2, above], cu, 0, landed[0], typed.center && typed.center[0])));
-      placed.push((await level(ties.v, 'Horizontal', 1)) ||
+      placed.push((await level(ties.v, 'Horizontal', 1)) || (await given(1)) ||
         (await placeFrom(frame, c, [beside, (c[1] + frame.origin[1]) / 2], cv, 1, landed[1], typed.center && typed.center[1])));
     }
     const centre = await checkPoint(frame, center);
@@ -1790,8 +1878,10 @@ function createActions(doc, win, SEL, reader) {
     return {
       ok: placed.every((d) => d && d.ok) && centre.ok && state === 'defined' &&
         (drawn.dimensions || []).every((d) => d && d.ok) && size !== null && Math.abs(size - diameter) <= 1e-3,
-      labels: labelsOf(frame, [['diameter', (drawn.dimensions || [])[0], diameter], ['u', placed[0]], ['v', placed[1]]]),
-      dimensions: drawn.dimensions, equal, placed, centre, diameter: size, state, pxPerMm: frame.pxPerMm,
+      labels: labelsOf(frame, [['diameter', (drawn.dimensions || [])[0], diameter],
+        ...[0, 1].map((i) => [related[i] ? related[i].name : 'uv'[i], placed[i]])]),
+      dimensions: drawn.dimensions, equal, placed, centre, diameter: size,
+      reason: (placed.find((d) => d && !d.ok && d.reason) || {}).reason, state, pxPerMm: frame.pxPerMm,
     };
   }
 
@@ -3730,6 +3820,7 @@ function createActions(doc, win, SEL, reader) {
    * equal: false on a circle gives it its own diameter, and no later circle is made Equal to it.
    * A circle level with an earlier one, upright from it or on its centre is tied to it instead of getting the same
    * distance again (see circleTies); align: false on a circle keeps it out of that, both ways.
+   * A coordinate of a circle's center can be { of, edge, by } or { of, by }, measured from an earlier shape (see relatedTo).
    * A circle with the same diameter as an earlier one gets an Equal constraint to it instead of its own
    * diameter. Drawing stops at the first shape that fails; ok needs every shape drawn, placed and read
    * back, and the sketch fully defined.
@@ -3855,9 +3946,11 @@ function createActions(doc, win, SEL, reader) {
         // equal: false keeps a circle out of it: the same size today, for another purpose.
         const alone = options.equal === false;
         const twin = alone ? undefined : circles.find((c) => c.diameter === options.diameter && c.text === text);
-        const where = options.typed && options.typed.center;
+        const related = options.related || [];
+        const where = [0, 1].map((k) => (related[k] ? related[k].key : options.typed && options.typed.center && options.typed.center[k]));
         const ties = options.align === false ? {} : circleTies(options.center, where, lined);
-        r = await placedCircle({ diameter: options.diameter, center: options.center, equalTo: twin && twin.center, ties, typed: options.typed }, frame);
+        const around = { drawn: drawnBefore(list, list.indexOf(item)).concat(shapeGeometry(item)), labels: done.flatMap((d) => d.labels || []).map((l) => l.label) };
+        r = await placedCircle({ diameter: options.diameter, center: options.center, equalTo: twin && twin.center, ties, related, around, typed: options.typed }, frame);
         if (r.ok && !twin && !alone) circles.push({ diameter: options.diameter, center: options.center, text });
         if (r.ok && options.align !== false) lined.push({ diameter: options.diameter, center: options.center, text: where });
       }
@@ -3886,6 +3979,28 @@ function createActions(doc, win, SEL, reader) {
     };
   }
 
+  /** The coordinates of a circle's center given from earlier shapes (see relatedTo) as numbers, and those relations. */
+  async function resolveRelated(options, earlier) {
+    const out = Object.assign({}, options);
+    delete out.related;
+    const is = (c) => !!c && typeof c === 'object';
+    if (!Array.isArray(options.center) || !options.center.some(is)) return { options: out };
+    out.center = options.center.slice();
+    out.related = [];
+    for (const [i, c] of options.center.entries()) {
+      if (!is(c)) continue;
+      const text = typeof c.by === 'string' ? c.by.trim() : undefined;
+      const by = text ? await lengthNow(text) : { mm: c.by };
+      if (by.problem) return { problem: 'center: ' + by.problem };
+      if (!finiteMm(by.mm)) return { problem: 'center: by must be a number of mm, a variable or an expression' };
+      const r = relatedTo(c, i, earlier, by.mm, text);
+      if (r.problem) return { problem: 'center: ' + r.problem };
+      out.center[i] = r.at;
+      out.related[i] = r;
+    }
+    return { options: out };
+  }
+
   const shapes = async (list) => {
     if (!Array.isArray(list)) return iconsHidden(() => drawShapes(list));
     const resolved = [];
@@ -3898,7 +4013,9 @@ function createActions(doc, win, SEL, reader) {
         resolved.push(item);
         continue;
       }
-      const r = kind === 'profile' ? await resolveProfile(item[kind]) : await resolveSizes(item[kind], keys);
+      const own = kind === 'circle' ? await resolveRelated(item.circle, resolved) : { options: item[kind] };
+      if (own.problem) return { ok: false, reason: 'Shape ' + i + ': ' + own.problem };
+      const r = kind === 'profile' ? await resolveProfile(item[kind]) : await resolveSizes(own.options, keys);
       if (r.problem) return { ok: false, reason: 'Shape ' + i + ': ' + r.problem };
       resolved.push(Object.assign({}, item, { [kind]: r.options }));
     }
@@ -6730,11 +6847,11 @@ function createActions(doc, win, SEL, reader) {
    * is where the dimension's text was put, in mm, for editDimension later (place: [u, v] asks for a place). Geometry that is not fully
    * defined moves when a value is typed: give later dimensions the new positions.
    */
-  async function dimensionBetween(options = {}) {
+  async function dimensionBetween(options = {}, view) {
     if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
     const first = dimensionPlan(options);
     if (first.problem) return { ok: false, reason: first.problem };
-    const frame = await openSketchView();
+    const frame = view || (await openSketchView());
     if (!frame.ok) return frame;
     const plan = dimensionPlan(options, Math.max(8, 35 / frame.pxPerMm));
     const places = [...(isUV(options.place) ? [options.place] : []), plan.place, ...(plan.others || [])];
@@ -7316,7 +7433,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, sumText, placingEdge, slotTwin, seenBox, bentLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, sumText, placingEdge, slotTwin, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),

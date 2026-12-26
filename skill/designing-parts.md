@@ -111,8 +111,8 @@ A drawn rectangle has 4 left: width, height and two for position. A person spend
 | Row of equal holes | `pattern` in `shapes` (one spacing, one count) | A dimension for every gap |
 | Bolt circle | `boltCircle` in `shapes`: a pitch circle with a Ø, one hole Ø, Equal. After the part is made: one hole, then `circularPattern` | X and Y of every hole |
 | Four corner holes | `cornerCircles` in `shapes`: one Ø, Equal, and two spacings on a construction rectangle | Eight position dimensions |
-| Hole that must clear an edge | Dimension from that edge | From an unrelated plane |
-| Hole that must match another part | Spacing between the holes, matching that part | From the part's edge |
+| Hole that must clear an edge | Dimension from that edge: `center: [{ of: 0, edge: 'right', by: 8 }, …]` in `shapes` | From an unrelated plane |
+| Hole that must match another part | Spacing between the holes, matching that part: one hole placed, the next `{ of: 1, by: 20 }` from it | Every hole from the part's edge |
 | Overall length, width, thickness | Dimension, usually a variable | Fix |
 | Slope or bend | Angle dimension | Two offsets that happen to make it |
 | Screw or shaft size | Diameter dimension | Radius |
@@ -178,7 +178,7 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 - `hole`, `fillet` and `chamfer` sizes take a number or text with a variable in it, such as `'#hole_d'` or `'#thk / 4'`.
 - `hole` goes the way that an extrude from the same sketch goes. When the part is on the other side, give `opposite: true` and `scope`.
 - To change a size later, edit the dimension it has instead of adding a feature. Shapes return `labels` (`{ of, value, mm, label }`): give `label`, and `mm` as `from`, to `editDimension`.
-- Expressions work in `extrude` depth, `dimension` value, the sizes of shapes, and positions: the `center` of a circle, rectangle or polygon and the `from` and `to` of a slot. `center: ['#width / 2 - 8 mm', 0]` keeps a hole 8 from the edge at any width. Give plain numbers in a sum a unit: `- 8 mm`, not `- 8`.
+- Expressions work in `extrude` depth, `dimension` value, the sizes of shapes, and positions: the `center` of a circle, rectangle or polygon and the `from` and `to` of a slot. `center: ['#width / 2 - 8 mm', 0]` keeps a hole 8 from the edge at any `#width`, on a plate that is centred; `{ of: 0, edge: 'right', by: 8 }` does it on any plate. Give plain numbers in a sum a unit: `- 8 mm`, not `- 8`.
 - Give `operation` and `scope` on every extrude. Without them a growing body can merge with its neighbour.
 
 ## 6. Parametric intent
