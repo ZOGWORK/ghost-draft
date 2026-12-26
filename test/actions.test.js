@@ -1446,6 +1446,69 @@ describe('rectangles and slots placed by variables (0.52.0)', () => {
     expect(run([[0, 3, 1], [0, 3]])).toEqual([[[0, 3, 1], [0, 3, 2]], 1]);
   });
 
+  it('works out where a line at an angle ends (0.70.0)', () => {
+    const { slopeEnd, planProfile } = page();
+    // 45 degrees up to v = 20, and leaning left at 120.
+    expect(slopeEnd([10, 0], [null, 20], 45).to[0]).toBeCloseTo(30, 9);
+    expect(slopeEnd([10, 0], [null, 20], 120)).toEqual({ to: [10 - 20 / Math.sqrt(3), 20].map((n) => expect.closeTo(n, 9)), free: 0 });
+    expect(slopeEnd([10, 0], [30, null], 45)).toEqual({ to: [30, expect.closeTo(20, 9)], free: 1 });
+    // Both given: they have to agree, and the reason says where it is.
+    expect(slopeEnd([10, 0], [30, 20], 45)).toEqual({ to: [30, 20] });
+    expect(slopeEnd([10, 0], [32, 20], 45).problem).toMatch(/does not lean 45 degrees: at v = 20 that is u = 30\./);
+    for (const bad of [0, 90, 180, -30, '30', NaN]) expect(slopeEnd([0, 0], [null, 5], bad).problem).toMatch(/degrees from level/);
+    expect(slopeEnd([0, 0], [null, null], 30).problem).toMatch(/one of them null/);
+    const plan = planProfile({ points: [[0, 0], [60, 0], { to: [null, 20], angle: 135 }, [0, 20]] });
+    expect(plan.vertices[2][0]).toBeCloseTo(40, 9);
+    expect(plan.segments[1].slope).toEqual({ deg: 135, free: 0 });
+    expect(plan.area).toBeCloseTo(1000, 6);
+    expect(planProfile({ points: [{ to: [0, 0], angle: 30 }, [60, 0], [0, 20]] }).reason).toMatch(/^Point 0: the first point/);
+    expect(planProfile({ points: [[0, 0], [60, 0], { to: [null, 20], angle: 30, arc: 'tangent' }] }).reason).toMatch(/an arc takes no angle/);
+    expect(planProfile({ points: [[0, 0], [60, null], [0, 20]] }).reason).toMatch(/Point 1 needs/);
+  });
+
+  it('measures a leaning line from a level or upright line beside it (0.70.0)', () => {
+    const { slopeDimensions, planProfile } = page();
+    const values = (points, text) => slopeDimensions(planProfile({ points }), 1, text).map((d) => d.value);
+    // Leaning in: the corner is open 45 degrees; the line above it opens 135; the upright one is met at 45.
+    const inward = [[0, 0], [60, 0], { to: [null, 20], angle: 135 }, [0, 20]];
+    expect(values(inward)).toEqual([45, 135, 45].map((n) => expect.closeTo(n, 6)));
+    expect(values(inward, '#lean')).toEqual(['180 deg - #lean', '#lean', expect.stringMatching(/#lean/)]);
+    // Leaning out by 60 from level.
+    const outward = [[0, 0], [60, 0], { to: [null, 20], angle: 60 }, [0, 20]];
+    expect(values(outward)[0]).toBeCloseTo(120, 6);
+    expect(values(outward, '#lean').slice(0, 2)).toEqual(['180 deg - #lean', '#lean']);
+    // Nothing level or upright to measure from.
+    expect(slopeDimensions(planProfile({ points: [[0, 0], [30, 10], { to: [null, 40], angle: 100 }] }), 1)).toEqual([]);
+  });
+
+  it('lets one end of a leaning line follow from its angle (0.70.0)', () => {
+    const { whatFollows, freeEnd, planProfile } = page();
+    const plan = planProfile({ points: [[0, 0], [60, 0], [40, 20], [0, 20]] });
+    const groups = [[0, 1, 2, 0], [0, 0, 2, 2]];
+    // v = 20 is shared with the level line above, so u follows, unless u is given by a variable.
+    expect(freeEnd(plan, groups, [], 2)).toBe(0);
+    expect(freeEnd(plan, groups, [undefined, undefined, ['#w']], 2)).toBe(1);
+    expect(freeEnd(plan, groups, [undefined, undefined, ['#w', '#h']], 2)).toBe(null);
+    const s = { from: 1, to: 2 };
+    const run = (held, known) => {
+      whatFollows(groups, [], held, known, [s]);
+      return [held, known.has(s)];
+    };
+    expect(run([[0, 1], [0, 3]], new Set())).toEqual([[[0, 1], [0, 3]], false]);
+    expect(run([[0, 1], [0, 3]], new Set([s]))).toEqual([[[0, 1, 2], [0, 3]], true]);
+    // With all four in place the angle is settled already.
+    expect(run([[0, 1, 2], [0, 3]], new Set())[1]).toBe(true);
+  });
+
+  it('lets the mirror twin of a waiting corner wait with it (0.70.0)', () => {
+    const { waitTogether } = page();
+    // A dovetail: 2 follows from the angle, 3 mirrors it; 4 lies above 3.
+    const waits = [[false, false, true, false, false], [false, false, false, false, false]];
+    waitTogether([[0, 1, 2, 3, 3], [0, 0, 2, 2, 4]], [[{ i: 1, j: 0 }, { i: 2, j: 3 }], []], waits);
+    expect(waits[0]).toEqual([false, false, true, true, true]);
+    expect(waits[1]).not.toContain(true);
+  });
+
   it('checks only the drawn corners that no other reading proves (0.69.0)', async () => {
     const { unreadVertices, smoothJoins, planProfile } = page();
     const unread = async (o) => {

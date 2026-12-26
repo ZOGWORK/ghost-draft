@@ -16,6 +16,28 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Sloped lines held by their angle (0.70.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), all on Top, all `defined`.
+
+| Outline | Dimensions | Check |
+| --- | --- | --- |
+| Trapezium [5, 5], [65, 5], `{ to: [null, 25], angle: '#gd_a' }`, [5, 25], `#gd_a` 120 deg | 65, 5, 5, 25 and `180 deg - #gd_a`; 57 s | extruded 4 mm (Sketch 79, Extrude 76, Part 68) 4338.11978 mm³, 4338.120 computed |
+| the same, `#gd_a` changed to 135 deg | | 4000 mm³, 4000 computed |
+| Dovetail centred on the Origin, 40 wide at the bottom, 10 high, sides leaning out by 60 | 40, 10, 120 deg, 2 Symmetric; 57 s | extruded 4 mm (Sketch 80, Extrude 77, Part 69) 1830.94011 mm³, 1830.940 computed |
+| the same, its one angle changed to 135 with `editDimension` | | 2000 mm³, 2000 computed: both sides followed |
+| Gusset [5, 5], [45, 5], `{ to: [5, null], angle: 150 }` | 45, 5, 5, 30 deg; 49 s | 461.880 mm², 461.880 computed; the height follows. Cancelled |
+
+Found on the way:
+
+- The dovetail ended underdefined at first: its left corner was dimensioned by itself before the angle was in. A mirror twin waits with its
+  corner now.
+- That dimension also failed. Its reference was the Origin, which lay in the middle of the dovetail's bottom line, with the default planes
+  hidden. The cause was not looked into; Symmetric makes it unneeded here.
+
+Not run live: a leaning line between two arcs or with an upright line as the only one to measure from, and an angle in `shapes`. The
+texts for an upright line are in the unit tests.
+
 ## Less waiting in a sketch (0.69.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), 208 features and 66 parts. Each time is one

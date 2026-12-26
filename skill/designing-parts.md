@@ -116,7 +116,7 @@ A drawn rectangle has 4 left: width, height and two for position. A person spend
 | Pocket or window in a plate | The gap to the nearest edges: `{ of: 0, edge: 'top', by: 6 }` in its `center` | The distance from a plane to its centre |
 | Hole that must match another part | Spacing between the holes, matching that part: one hole placed, the next `{ of: 1, by: 20 }` from it | Every hole from the part's edge |
 | Overall length, width, thickness | Dimension, usually a variable | Fix |
-| Slope or bend | Angle dimension | Two offsets that happen to make it |
+| Slope or bend | Angle dimension: `{ to: [null, 20], angle: 60 }` in `profile`, with `null` for what follows from it | Two offsets that happen to make it |
 | Screw or shaft size | Diameter dimension | Radius |
 | Functional inner corner | `sketchFillet` with a radius | Arc drawn by hand |
 | Size that depends on another | Expression such as `'#outer - 2 * #wall'` | The worked-out number |
