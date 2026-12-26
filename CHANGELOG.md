@@ -2,6 +2,13 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.73.0
+
+- A bolt circle in `shapes` belongs to the flange it is on. Drawn on the same `center` as an earlier circle, its pitch circle is held
+  Concentric to that circle, where it got two distances from the planes of its own. Move the flange and the holes go along.
+- Its centre also takes what a circle's does: level with or upright from an earlier circle it is held Horizontal or Vertical to it,
+  `{ of: 0, edge: 'right', by: 25 }` measures it from an earlier shape, and `align: false` keeps it out of the first two.
+
 ## 0.72.0
 
 - `zoomTo` takes about half as long from the second sketch on a plane: 11.5 s instead of 22. It measured the view before the zoom and

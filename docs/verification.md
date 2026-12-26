@@ -16,6 +16,20 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Bolt circles tied to their flange (0.73.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), on Top, default planes hidden.
+
+| `shapes` | Result |
+| --- | --- |
+| Ø 60 and Ø 16 on [35, 25], then 4 holes Ø 7 on Ø 40 on the same centre | `defined`, 105 s; both later shapes `Concentric`, and 35 and 25 are the only distances. Extruded 4 mm (Sketch 82, Extrude 79, Part 71): 9889.73367 mm³, computed 9889.73367 |
+| the same, the flange's 35 changed to 45 with `editDimension` | `defined`, 9889.73367 mm³ again: the holes moved with the flange (left behind, one would cut its edge) |
+| 80 × 50 plate on [45, 30], Ø 10 on [20, 30], then 3 holes Ø 6 on Ø 30, `center: [{ of: 0, edge: 'right', by: 25 }, 30]` | `defined`, 111 s; 25 from the plate's edge and `Horizontal` to the Ø 10; cancelled |
+| Ø 14 on `['-#gd_w / 2', 22]`, then 3 holes Ø 6 on Ø 36 on the same centre, one of them at 0 degrees | `defined`, 89 s; `Concentric`, kept from turning by Vertical between the two left holes; cancelled |
+
+Not run live: a pitch circle too close to its polygon or to the earlier circle for Concentric (it gets its distances as before),
+`align: false` on a bolt circle, and planes other than Top.
+
 ## Faster zoomTo (0.72.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), 217 features and 70 parts, all sketches
