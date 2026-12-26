@@ -16,6 +16,19 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## The measured view kept between actions (0.74.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), all sketches cancelled.
+
+| Check | Result |
+| --- | --- |
+| `circle` Ø 20 on the Origin after `zoomTo`, twice with the view kept and twice with it forgotten, in turn | 18.5 and 18.9 s against 27.0 and 27.6 s; `defined` each time |
+| the outline [-20, 0], [20, 0], [10, 15], [-20, 15] after `zoomTo` | 61 s, 66 s in 0.71.0; same constraints and dimensions |
+| `zoomTo`, then the Z key pressed for real (the view zooms out), then `circle` Ø 30 | measured again, 6.92 px/mm where the zoom had given 12.11; `defined`, Ø 30 read back |
+| `sketchOnFace` on Part 71's top face, then `circle` Ø 20 on [45, 25] | `defined` with the view that `sketchOnFace` measured |
+
+Not run live: the wheel and the view cube as what moves the view, and `rectangle` with the view kept.
+
 ## Bolt circles tied to their flange (0.73.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), on Top, default planes hidden.
