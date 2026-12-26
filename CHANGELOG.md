@@ -2,6 +2,18 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.57.0
+
+- Every size a shape is drawn with can be changed later. `rectangle`, `circle`, `profile`, `slot`, `polygon` and each shape in
+  `shapes` return `labels`: `[{ of: 'diameter', value: '5.5 mm', mm: 5.5, label: [17.17, 11.19] }, …]`, with the distances
+  that place the shape as `u` and `v`. `label` and `mm` go to `editDimension` as `label` and `from`. Before, only
+  `dimension()` said where its text was.
+- `equal: false` on a circle in `shapes` gives it its own diameter, and no other circle is made Equal to it. For a hole that has
+  the same size today for another purpose, such as a vent next to screw holes.
+- `slot` works where another shape's dimension text lies over the middle of its centre line. It said "The centre line could not
+  be drawn", with the line there.
+- `zoomTo` on an area that is already as large as it gets is `ok: true`. It said "The view did not zoom".
+
 ## 0.56.0
 
 - `fillet` and `chamfer` take edges from several views in one feature:

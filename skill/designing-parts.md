@@ -175,6 +175,7 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 - `fillet` and `chamfer` take edges from one view, or from a list of views, in one feature. Put edges of the same size in one feature. Edges seen end-on or hidden can't be picked. If another part is in the way, use `showOnly`.
 - `hole`, `fillet` and `chamfer` sizes take a number or text with a variable in it, such as `'#hole_d'` or `'#thk / 4'`.
 - `hole` goes the way that an extrude from the same sketch goes. When the part is on the other side, give `opposite: true` and `scope`.
+- To change a size later, edit the dimension it has instead of adding a feature. Shapes return `labels` (`{ of, value, mm, label }`): give `label`, and `mm` as `from`, to `editDimension`.
 - Expressions work in `extrude` depth, `dimension` value, the sizes of shapes, and positions: the `center` of a circle, rectangle or polygon and the `from` and `to` of a slot. `center: ['#width / 2 - 8 mm', 0]` keeps a hole 8 from the edge at any width. Give plain numbers in a sum a unit: `- 8 mm`, not `- 8`.
 - Give `operation` and `scope` on every extrude. Without them a growing body can merge with its neighbour.
 
@@ -371,7 +372,7 @@ await G.circularPattern({ of: 'Bolt hole', type: 'feature', count: 4,
 | Dimensioning everything until it turns black | One change breaks symmetry and matching sizes, and centred shapes slide | Constraints first, then few dimensions |
 | Starting to draw at once | Wrong base feature, long tree | Write the plan and the count first |
 | Building from joined boxes, or one sketch and cut for every hole | Tree of 100 or more, with seams | One profile and one extrude. One sketch per hole depth, or a pattern |
-| Same number treated as the same purpose | Changing the screw hole also changes a vent. Ghost Draft adds Equal to circles of equal diameter in one `shapes` call | Separate sketches, or separate variables |
+| Same number treated as the same purpose | Changing the screw hole also changes a vent. Ghost Draft adds Equal to circles of equal diameter in one `shapes` call | `equal: false` on the vent, or a variable of its own |
 | Fillets early or in the base sketch | Later features lose their edges | Fillets last |
 | Using Fix, or accepting an underdefined sketch | Hidden freedom, surprises later | Find the free point |
 | Trusting a screenshot or one `ok` | Holes that miss or stop short | Check the volume after each main feature |

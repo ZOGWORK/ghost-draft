@@ -839,8 +839,10 @@ function createActions(doc, win, SEL, reader) {
   async function dimension(vp, at, place, value) {
     const places = Array.isArray(place[0]) ? place : [place];
     let box = null;
+    let spot = null;
     let unsettled = false;
     for (const p of places) {
+      spot = p;
       await activate(SEL.sketchTools.dimension);
       await pressCanvas(vp, at[0], at[1]);
       await pressCanvas(vp, p[0], p[1]);
@@ -860,7 +862,7 @@ function createActions(doc, win, SEL, reader) {
     const measured = box.value;
     await setField(box, value);
     const closed = !visible(doc.querySelector(SEL.canvasValueBox));
-    return { ok: closed, value, measured };
+    return { ok: closed, value, measured, spot };
   }
 
   /** Screen scale of the current view, from a drawn length in px and Onshape's measured value in mm. */
@@ -1126,6 +1128,21 @@ function createActions(doc, win, SEL, reader) {
     return [k * (frame.origin[0] + u * frame.sx), k * (frame.origin[1] + v * frame.sy)];
   };
 
+  /** The other way round: [u, v] mm of a point in px. */
+  const toMm = (frame, [x, y]) => {
+    const k = viewScale(frame);
+    return [(x / k - frame.origin[0]) / frame.sx, (y / k - frame.origin[1]) / frame.sy].map((n) => Math.round(n * 100) / 100);
+  };
+
+  /**
+   * Where each dimension's text is, for editDimension later: a list of { of, value, mm, label }. rows are
+   * [of, dimension, mm]; what is not a dimension (a constraint, a failed one) is left out.
+   */
+  function labelsOf(frame, rows) {
+    return rows.filter(([, d]) => d && d.ok && (d.spot || d.label))
+      .map(([of, d, mm]) => ({ of, value: d.value, mm: Math.round((d.mm === undefined ? mm : d.mm) * 1e6) / 1e6, label: (d.label || toMm(frame, d.spot)).map((n) => Math.round(n * 100) / 100) }));
+  }
+
   function onCanvas(frame, pts, margin = 20) {
     return pts.every(([x, y]) => Math.abs(x) < frame.size[0] / 2 - margin && Math.abs(y) < frame.size[1] / 2 - margin &&
       !onViewCube(frame, [x, y]));
@@ -1324,7 +1341,7 @@ function createActions(doc, win, SEL, reader) {
         if (ok) {
           if (workedRef.sketch !== openSketchName()) workedRef = { sketch: openSketchName(), refs: [null, null] };
           workedRef.refs[which] = t.ref;
-          return { ok: true, value: typed || withUnits(want), measured, from: t.via };
+          return { ok: true, value: typed || withUnits(want), measured, from: t.via, mm: want, label: toMm(frame, place) };
         }
         await activate(SEL.tools.undo);
         await sleep(900);
@@ -1541,6 +1558,7 @@ function createActions(doc, win, SEL, reader) {
     const state = await sketchState();
     return {
       ok: drawn.ok && placed.every((d) => d && d.ok) && corner.ok && far.ok && state === 'defined',
+      labels: labelsOf(frame, [['width', drawn.dimensions[0], width], ['height', drawn.dimensions[1], height], ['u', placed[0]], ['v', placed[1]]]),
       dimensions: drawn.dimensions, placed, corner, far, state, pxPerMm: frame.pxPerMm,
     };
   }
@@ -1604,6 +1622,7 @@ function createActions(doc, win, SEL, reader) {
     return {
       ok: placed.every((d) => d && d.ok) && centre.ok && state === 'defined' &&
         (drawn.dimensions || []).every((d) => d && d.ok) && size !== null && Math.abs(size - diameter) <= 1e-3,
+      labels: labelsOf(frame, [['diameter', (drawn.dimensions || [])[0], diameter], ['u', placed[0]], ['v', placed[1]]]),
       dimensions: drawn.dimensions, equal, placed, centre, diameter: size, state, pxPerMm: frame.pxPerMm,
     };
   }
@@ -2346,6 +2365,10 @@ function createActions(doc, win, SEL, reader) {
     const state = await sketchState();
     return {
       ok: vertices.every((v) => v.ok) && state === 'defined',
+      labels: labelsOf(frame, placed.map((d) => {
+        const name = 'uv'[d.axis] + ' of point ' + d.vertex;
+        return d.with === undefined ? [name, d] : [name + ' to ' + d.with, d, Math.abs(plan.vertices[d.vertex][d.axis] - plan.vertices[d.with][d.axis])];
+      })),
       relations, placed, skipped, vertices, state, area: plan.area, pxPerMm: frame.pxPerMm,
     };
   }
@@ -3174,13 +3197,17 @@ function createActions(doc, win, SEL, reader) {
     };
   }
 
-  /** The length Onshape reads for the straight edge between two points (mm), pressed at a few spots along it, or null. */
-  async function sideLength(frame, a, b) {
+  /**
+   * The length Onshape reads for the straight edge between two points (mm), pressed at a few spots along it, or null.
+   * slack (mm): how far from the distance between them a reading may be. Without it any length counts.
+   */
+  async function sideLength(frame, a, b, slack = Infinity) {
     const vp = viewport();
-    for (const t of [0.5, 0.38, 0.62]) {
+    const want = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    for (const t of [0.5, 0.38, 0.62, 0.2, 0.8]) {
       const [x, y] = toPx(frame, [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
       const m = SEL.lengthReadout.exec((await readoutAt(vp, x, y, null, 1200)) || '');
-      if (m) return Number(m[1]);
+      if (m && Math.abs(Number(m[1]) - want) <= slack) return Number(m[1]);
     }
     return null;
   }
@@ -3260,6 +3287,7 @@ function createActions(doc, win, SEL, reader) {
     if (!construction || !released) return Object.assign({}, box, { ok: false, reason: 'The rectangle under the circles does not read as construction' });
     const rims = cornerRims(px, r);
     const circles = [];
+    let labels = box.labels;
     for (const [i, [x, y]] of px.entries()) {
       await activate(SEL.sketchTools.circle);
       await sleep(300);
@@ -3273,6 +3301,7 @@ function createActions(doc, win, SEL, reader) {
       key('Escape');
       await sleep(300);
       const tied = i ? await constrain('Equal', [rims[i], rims[0]]) : await circleDiameter(vp, x, y, r, typed.diameter || diameter);
+      if (!i) labels = labels.concat(labelsOf(frame, [['diameter', tied, diameter]]));
       const read = tied && tied.ok ? await diameterAt(vp, ...rims[i]) : null;
       const state = await sketchState();
       const ok = read !== null && Math.abs(read - diameter) <= 1e-3 && state === 'defined';
@@ -3283,7 +3312,7 @@ function createActions(doc, win, SEL, reader) {
         return Object.assign({}, box, { ok: false, circles, state, reason: reason + ' at ' + JSON.stringify(corners[i]) });
       }
     }
-    return Object.assign({}, box, { ok: true, circles, state: circles[3].state });
+    return Object.assign({}, box, { ok: true, labels, circles, state: circles[3].state });
   }
 
   /**
@@ -3322,6 +3351,7 @@ function createActions(doc, win, SEL, reader) {
    * mirror copies earlier shapes across the plane's axis u = 0 or v = 0 (see mirrorShapes); pattern
    * repeats them count times in all, spacing mm apart along u or v (see patternShapes).
    * cornerRadius rounds all four corners with one radius (see placedRounded).
+   * equal: false on a circle gives it its own diameter, and no later circle is made Equal to it.
    * A circle with the same diameter as an earlier one gets an Equal constraint to it instead of its own
    * diameter. Drawing stops at the first shape that fails; ok needs every shape drawn, placed and read
    * back, and the sketch fully defined.
@@ -3399,6 +3429,9 @@ function createActions(doc, win, SEL, reader) {
       if (o.construction !== undefined && typeof o.construction !== 'boolean') {
         return { ok: false, reason: 'Shape ' + i + ': construction must be true or false' };
       }
+      if (o.equal !== undefined && (kinds[0] !== 'circle' || typeof o.equal !== 'boolean')) {
+        return { ok: false, reason: 'Shape ' + i + ': equal is for a circle, and true or false' };
+      }
       const at = Array.isArray(o.center) && o.center.length === 2 ? o.center : null;
       if (kinds[0] === 'circle' && !(at && finiteMm(o.diameter, ...at) && o.diameter > 0)) {
         return { ok: false, reason: 'Shape ' + i + ': a circle needs diameter > 0 and center: [u, v] in mm' };
@@ -3435,9 +3468,11 @@ function createActions(doc, win, SEL, reader) {
         // Equal ties two holes together, so only circles typed the same way (the same number, or the same
         // variable) are paired: a 12 mm hole is not made equal to one driven by #w = 12 mm.
         const text = options.typed && options.typed.diameter;
-        const twin = circles.find((c) => c.diameter === options.diameter && c.text === text);
+        // equal: false keeps a circle out of it: the same size today, for another purpose.
+        const alone = options.equal === false;
+        const twin = alone ? undefined : circles.find((c) => c.diameter === options.diameter && c.text === text);
         r = await placedCircle({ diameter: options.diameter, center: options.center, equalTo: twin && twin.center, typed: options.typed }, frame);
-        if (r.ok && !twin) circles.push({ diameter: options.diameter, center: options.center, text });
+        if (r.ok && !twin && !alone) circles.push({ diameter: options.diameter, center: options.center, text });
       }
       // Drawn and placed first, then turned to construction: its dimensions and constraints stay.
       let construction;
@@ -3449,7 +3484,7 @@ function createActions(doc, win, SEL, reader) {
       // value did not land.
       const detail = r.ok ? undefined : Object.fromEntries(Object.entries(r).filter(([k]) => !['ok', 'reason', 'state', 'frame'].includes(k)));
       done.push({
-        kind, ok: !!r.ok, reason: r.reason, state: r.state, equal: r.equal ? !!r.equal.ok : undefined,
+        kind, ok: !!r.ok, reason: r.reason, state: r.state, labels: r.labels, equal: r.equal ? !!r.equal.ok : undefined,
         construction: options.construction ? !!(construction && construction.ok) : undefined, detail,
       });
       if (!r.ok) break;
@@ -5204,6 +5239,9 @@ function createActions(doc, win, SEL, reader) {
     if (!now.ok) return now;
     const zoomed = now.pxPerMm > frame.pxPerMm * 1.02;
     const seen = onCanvas(now, [from, to, [0, 0]].map((p) => toPx(now, p)));
+    // A window almost as large as the canvas hardly changes the view (seen live 2026-12-25: zoomTo called twice with the
+    // same area said it had failed). With the area in view there was nothing left to do.
+    if (!zoomed && seen && frame.size[0] / (x1 - x0) < 1.3) return { ok: true, pxPerMm: now.pxPerMm, before: frame.pxPerMm };
     return { ok: zoomed && seen, missed: zoomed ? undefined : true, pxPerMm: now.pxPerMm, before: frame.pxPerMm,
       reason: !zoomed ? 'The view did not zoom' : seen ? undefined : 'The area or the Origin is off screen after the zoom' };
   }
@@ -5746,21 +5784,21 @@ function createActions(doc, win, SEL, reader) {
     const vp = viewport();
     const a = toPx(frame, from);
     const b = toPx(frame, to);
-    const line = await drawLineBetween(vp, a, b);
-    if (!line) return { ok: false, reason: 'The centre line could not be drawn' };
+    await drawLineBetween(vp, a, b);
     // From here the sketch holds what was drawn: a failure says so rather than undoing an unknown number
     // of steps, which could take back the caller's own geometry.
     const left = (result) => Object.assign(result, { ok: false, sketchModified: true,
       reason: result.reason + '. The centre line and slot drawn so far are left in the sketch: cancelSketch() to start again' });
-    const mid = toPx(frame, along(0.5, 0));
-    const lenRead = SEL.lengthReadout.exec((await readoutAt(vp, mid[0], mid[1])) || '');
+    // Read at more spots than the middle: another shape's dimension text can lie there (seen live 2026-12-25).
+    const drawnLen = await sideLength(frame, from, to, 4 / frame.pxPerMm);
+    if (drawnLen === null) return left({ reason: 'The centre line does not read where it was drawn' });
     // Whether the slot is there: a side at Onshape's usual width, as long as the centre line. null: no side can be seen.
     const drawnSides = async () => {
       const spots = [0.35, 0.65].flatMap((t) => [1, -1].map((d) => toPx(frame, along(t, (d * SEL.slotWidth) / 2)))).filter((p) => onCanvas(frame, [p]));
-      if (!spots.length || !lenRead) return null;
+      if (!spots.length) return null;
       for (const p of spots) {
         const m = SEL.lengthReadout.exec((await readoutAt(vp, p[0], p[1])) || '');
-        if (m && Math.abs(Number(m[1]) - Number(lenRead[1])) <= 0.01 * Number(lenRead[1])) return true;
+        if (m && Math.abs(Number(m[1]) - drawnLen) <= 0.01 * drawnLen) return true;
       }
       return false;
     };
@@ -5816,10 +5854,8 @@ function createActions(doc, win, SEL, reader) {
       return null;
     };
     const A = await readArea();
-    if (!lenRead || (alone && A === null)) {
-      return left({ reason: 'The slot was not found after placing it (centre line ' + !!lenRead + ', region ' + (A !== null) + ')' });
-    }
-    const L = Number(lenRead[1]);
+    if (alone && A === null) return left({ reason: 'The slot was not found after placing it: no region reads inside it' });
+    const L = drawnLen;
     // Else Onshape's usual width: the width label has to read it before anything is typed there.
     const placedWidth = A === null ? SEL.slotWidth : (-L + Math.sqrt(L * L + Math.PI * A)) / (Math.PI / 2);
     measuredView = { sketch: openSketchName(), frame };
@@ -5857,7 +5893,8 @@ function createActions(doc, win, SEL, reader) {
         ? await placeFrom(frame, b, upAt(b), to[1], 1, landedAt(frame, to, 1), textAt('to', 1))
         : await constrain(kind === 'horizontal' ? 'Horizontal' : 'Vertical', [pressLine]));
     }
-    if (!placed.every((d) => d && d.ok)) return left({ placedWidth, length, placed, reason: 'The slot\'s place was not set' });
+    const loose = placed.find((d) => !(d && d.ok));
+    if (loose !== undefined) return left({ placedWidth, length, placed, reason: 'The slot\'s place was not set' + (loose && loose.reason ? ': ' + loose.reason : '') });
     // Onshape's width label stands straight up (+v) from the `to` end, about twice the width out (read live
     // 2026-12-24: 40 mm for 20 mm, level and sloping slots alike); spots around there are tried, then the
     // same along the slot's side, and the value read is checked before anything is typed.
@@ -5870,6 +5907,9 @@ function createActions(doc, win, SEL, reader) {
     const spots = [[0, 1], n].flatMap((d) => [0, 4, 9, -4, 14].map((px) => toPx(frame, [to[0] + d[0] * out(px), to[1] + d[1] * out(px)])));
     const widthSet = await editLabelNear(vp, spots.filter((p) => onCanvas(frame, [p])), placedWidth, typed.width || width + ' mm');
     if (!widthSet.ok) return left({ placedWidth, length, placed, widthSet, reason: 'The slot\'s width was not set: ' + widthSet.reason });
+    // The text stands off the `to` end in proportion to the width, so typing the width moved it (read live 2026-12-25:
+    // from 40 mm out at 20 mm to 8 mm out at 4 mm).
+    widthSet.label = toMm(frame, widthSet.spot).map((n, i) => to[i] + ((n - to[i]) * width) / placedWidth);
     // Back to the view the caller had, to read the ends and for the next shape: from far off, a narrow slot's side
     // is picked for its centre (seen live 2026-12-25: a 4 mm slot at 2.4 px/mm was exact, and refused).
     if (before) {
@@ -5891,7 +5931,8 @@ function createActions(doc, win, SEL, reader) {
     const placedEnds = [await checkPoint(frame, from), await checkPoint(frame, to)];
     const state = await sketchState();
     const ok = areaOk && placedEnds.every((e) => e.ok) && state === 'defined';
-    return { ok, sketchModified: !ok || undefined, tries, placedWidth, length, placed, widthSet, area, ends: placedEnds, state,
+    const labels = labelsOf(frame, [['length', length, length.expected], ['width', widthSet, width], ['u', placed[0]], ['v', placed[1]]]);
+    return { ok, sketchModified: !ok || undefined, labels, tries, placedWidth, length, placed, widthSet, area, ends: placedEnds, state,
       reason: ok ? undefined : !areaOk ? 'The slot\'s area reads ' + area + ' mm², not ' + wantArea.toFixed(3)
         : !placedEnds.every((e) => e.ok) ? 'The slot\'s ends are not where they should be' : 'The sketch is ' + state };
   }
@@ -5976,7 +6017,8 @@ function createActions(doc, win, SEL, reader) {
     const cornerRead = await checkPoint(frame, corner);
     const state = await sketchState();
     const ok = centre.ok && cornerRead.ok && state === 'defined';
-    return { ok, sketchModified: !ok || undefined, placed, horizontal, size, centre, corner: cornerRead, state,
+    const labels = labelsOf(frame, [[size.kind === 'diameter' ? 'diameter' : 'half the diameter', size, size.expected], ['u', placed[0]], ['v', placed[1]]]);
+    return { ok, sketchModified: !ok || undefined, labels, placed, horizontal, size, centre, corner: cornerRead, state,
       reason: ok ? undefined : !centre.ok || !cornerRead.ok ? 'The centre or the bottom-right corner is not where it should be' : 'The sketch is ' + state };
   }
 
@@ -6010,12 +6052,12 @@ function createActions(doc, win, SEL, reader) {
         await sleep(900);
         return { ok: false, old, state, reason: 'The value left the sketch in error (' + state + '): undone' };
       }
-      return { ok: true, old, value: text };
+      return { ok: true, old, value: text, spot: [x, y] };
     }
     return { ok: false, reason: 'No width label found near the slot' };
   }
 
-  /** A line between two px points (from the viewport centre), drawn unsnapped; true once drawn. */
+  /** A line between two px points (from the viewport centre), drawn unsnapped. */
   async function drawLineBetween(vp, a, b) {
     await activate(SEL.sketchTools.line);
     await sleep(300);
@@ -6026,8 +6068,6 @@ function createActions(doc, win, SEL, reader) {
     });
     key('Escape');
     await sleep(300);
-    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    return isCurveReadout((await readoutAt(vp, mid[0], mid[1])) || '');
   }
 
   const slot = (options) => withSizes(options, ['width', 'from', 'to'], (o) => iconsHidden(() => slotSketch(o)));
@@ -6742,7 +6782,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, sumText, placingEdge, slotTwin, seenBox, bentLine, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, doubledText, readAll, labelSpot, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, sumText, placingEdge, slotTwin, seenBox, bentLine, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),

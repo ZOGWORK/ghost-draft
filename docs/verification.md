@@ -16,6 +16,41 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Labels of every size, and equal: false (0.57.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), Top plane, 7.7 to 8.8 px/mm
+after `zoomTo`, other parts in view (some parts of this tab are hidden by hand, so Ghost Draft hides none while it draws).
+
+One sketch with `shapes`: a rectangle `#width` by 24, a Ø 5.5 circle at [12, 6], one at [-12, -6] with `equal: false`, and one at
+[12, -6] (`Sketch 62`), extruded 3 mm as Part 56 (`Extrude 63`). Then `editDimension` with the `label` and `mm` that came back:
+
+| Step | Volume | Computed |
+| --- | --- | --- |
+| as drawn; only the third circle is Equal to the first | 2666.17535 | 2666.17535 |
+| `diameter` of the first circle 5.5 to 7: two holes change, the `equal: false` one stays | 2577.81806 | 2577.81806 |
+| `u` of the first circle 12 to 15 | 2577.81806, centre [-0.87747, 0.1659] | the same |
+| `height` 24 to 30, then `u` again from the same label, 15 to 10 | 3297.81806, centre [-0.51085, 0.12968] | the same |
+
+With `from: 99` on a dimension of 15 mm nothing was changed. A second sketch (`Sketch 63`, cut through Part 56 by `Extrude 64`)
+with a `profile` 8 by 7, a `slot` 12 long and 4 wide and a hexagon 6 across: 2854.5882, computed 2854.58821. After editing
+the profile to 10, the slot to 14 by 5 and the hexagon to 7: 2691.60746, computed 2691.60746.
+
+Found on the way and fixed:
+
+- `slot` gave up with "The centre line could not be drawn" because the profile's "8" lay over the middle of the line.
+- The label of a slot's width was reported where Onshape first shows it, and nothing was there afterwards: the text moves in
+  with the width, from 40 mm out at 20 mm to 8 mm out at 4 mm. After the fix [6, -3] came back, where the text is.
+- `zoomTo` called twice with the same area said that the view did not zoom.
+
+One failure without a known cause: of four slots drawn like this one, one stopped with "The slot's place was not set" and was
+cancelled. Old parts cover the planes there, so all four were placed from the Origin, the last thing tried. The reason now
+says what was measured.
+
+Not run live: the labels of `cornerCircles` and of a sloping slot, and planes other than Top. The radius of rounded corners
+has no label.
+
+Feature tree after: `… Fillet 5, Sketch 62, Extrude 63, Sketch 63, Extrude 64` (175 features). Nothing was deleted.
+
 ## Edges from several views in one feature (0.56.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1044 × 505), with `showOnly('Part 55')`: the

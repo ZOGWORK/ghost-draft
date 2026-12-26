@@ -72,7 +72,7 @@ await G.newSketch('Top');
 await G.shapes([
   { rectangle: { width: 60, height: 40, center: [0, 0], cornerRadius: 5 } },
   { circle: { diameter: 6, center: [-22, -12] } },   // typed
-  { circle: { diameter: 6, center: [22, -12] } },    // Equal to the first
+  { circle: { diameter: 6, center: [22, -12] } },    // Equal to the first (equal: false keeps its own size)
   { circle: { diameter: 6, center: [-22, 12] } },
   { circle: { diameter: 6, center: [22, 12] } },
 ]);
@@ -148,6 +148,16 @@ await G.dimension({ kind: 'angle', lines: [[[-70, -30], [-45, -30]], [[-72, -34]
 await G.dimension({ kind: 'parallel', lines: [[[-70, -10], [-45, -10]], [[-70, -18], [-45, -18]]], value: 10 });
 await G.closeSketch();
 await G.editDimension({ sketch: 'Sketch 34', view: 'Top', label: [38.1, -25], value: 10, from: 8 });
+```
+
+`rectangle`, `circle`, `profile`, `slot`, `polygon` and each shape in `shapes` return where their own dimensions are, so
+those can be changed the same way:
+
+```js
+const r = await G.shapes([{ circle: { diameter: 5.5, center: [12, 6] } }]);
+const { label, mm } = r.shapes[0].labels.find((d) => d.of === 'diameter');   // also 'u' and 'v', its place
+await G.closeSketch();
+await G.editDimension({ sketch: 'Sketch 62', view: 'Top', label, from: mm, value: 7 });
 ```
 
 Geometry that is not fully defined moves when a value is typed: give each later dimension the positions the
@@ -383,7 +393,7 @@ part count changed the way the operation should.
 | `slot({ from, to, width })` | In the open sketch: a straight slot whose round ends are centred on `from` and `to` (`[u, v]`), `width` wide, fully defined. Each coordinate and the width is a number of mm, a variable or an expression (`from: ['-#w / 2 + 8 mm', 0]`). An end that has the same u or v as the other only at the variables' values now is refused: give both the same text. Ends in mirror image about a plane are held Symmetric about it, so the slot stays centred; otherwise it is placed by plane distances and a Horizontal or Vertical constraint. ok when both ends read back exactly and the sketch is defined; `area` is the region's area when it could be read, else null. A failure after drawing returns `sketchModified: true`: the slot drawn so far stays, so `cancelSketch()` before trying again. Needs the slot at least 16 px wide on screen. |
 | `trim({ at })` | In the open sketch: each `[u, v]` (mm) on a piece of curve to remove; Onshape trims it back to the nearest crossings. Checked before (a curve is there) and after (none is left). Returns `{ ok, trimmed: [{ at, ok, before, after }], state }`. |
 | `dimension({ kind, from, to, lines, center, size, angle, value })` | In the open sketch, mm in the plane: `horizontal` / `vertical` / `aligned` between points `from` and `to`; `parallel` / `angle` between `lines` (two segments `[[u, v], [u, v]]`); `diameter` / `radius` of the circle or arc at `center` with radius `size` now (pressed at `angle` degrees, or each of a list of angles in turn, else the diagonals then the axes). Typed only when Onshape measures what the picks describe (3 %); a mismatch or an over-defined sketch is undone. Returns `{ ok, measured, expected, label, state }`. |
-| `editDimension({ sketch, view, label, value, from })` | Change a dimension of an existing sketch with no new feature: `view` is its plane's named view, `label` the text's position in mm (`dimension()`'s `label`), `from` the value it must show now. Cancelled, with nothing changed, on any mismatch. |
+| `editDimension({ sketch, view, label, value, from })` | Change a dimension of an existing sketch with no new feature: `view` is its plane's named view, `label` the text's position in mm (from `dimension()`, or from the `labels` of a shape), `from` the value it must show now. Cancelled, with nothing changed, on any mismatch. |
 | `budget(max)` | Cap the features one build may add: `budget(30)`; feature actions past it return `overBudget: true` untouched. `budget()` reads `{ max, used, left }`; `budget(null)` removes it. |
 | `surfaceExtrude({ sketch, depth })` | Open surface from a sketch's curves, Blind; `surfacesAfter` must be one more. |
 | `thicken({ surfaces, thickness, opposite, operation, scope })` | Surfaces (rows of the Surfaces group, used up) into a wall, one way by `thickness`; the same way for every operation, `opposite: true` the other way. `operation` and `scope` as for `loft`. |
