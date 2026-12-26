@@ -16,6 +16,24 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Ribs and open profiles (0.61.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows. Volumes in mm³.
+
+| Step | Volume | Computed |
+| --- | --- | --- |
+| an L, 30 by 30 and 4 thick, drawn on Front, 20 wide (`Extrude 70`, Part 61) | 4480 | 4480 |
+| `profile({ points: [[24, 4], [4, 24]], open: true })` on Front, `rib` 3 thick (`Rib 1`) | 5080 | 5080 |
+| open path with a line, an arc of radius 10 and a line, a Ø 4 circle swept along it (`Sweep 5`, Part 62) | 473.85224 | 473.85224 |
+| line 20 long, 5 above the floor of an open box 30 wide (Part 59), `rib` with `direction: 'normal'`, `extend: true`, `thickness: '#thk / 6'` (`Rib 2`) | 1542.00003 | 1392.00003 + 150 |
+
+- `Rib 1` first went away from the part: "None of the ribs intersected a part". The Rib dialog says nothing of it before OK. The
+  feature was undone and made the other way, 39 s in all.
+- The sweep first stopped, and was cancelled: Onshape had turned New into Add, since the path starts beside other parts. With New
+  chosen once more it made a part of its own. `loft` and `thicken` share that code; it did not come up for them.
+
+Not run live: `merge: false`, `opposite`, several lines in one rib, an open profile with variables or inside `shapes`.
+
 ## Circles lined up by constraints (0.60.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows, Top plane at about 8 px/mm. One `shapes` call
@@ -848,7 +866,7 @@ Found on the way: a rounded-rectangle path near other parts could not be dimensi
 Feature tree after: `… Ø 4 mm THRU, Sketch 17, Loft top, Sketch 18, Loft 1, Sketch 19, Sketch 20,
 Sweep 1`; parts `Part 1 … Part 16`. Nothing was deleted.
 
-Not run live: a loft through three profiles, a sweep along an open path, and several profiles in one sweep.
+Not run live: a loft through three profiles, and several profiles in one sweep. (A sweep along an open path: see 0.61.0.)
 
 ## Hole (0.30.0)
 

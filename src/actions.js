@@ -2192,8 +2192,10 @@ function createActions(doc, win, SEL, reader) {
    * or with a tangent arc when close is 'tangent'. Returns the segments (each arc with its centre and
    * radius), the enclosed area in mm², and the unit tangent where each segment ends.
    */
-  function planProfile({ points, close } = {}) {
-    if (!Array.isArray(points) || points.length < 3) return { ok: false, reason: 'A profile needs at least 3 points' };
+  function planProfile({ points, close, open } = {}) {
+    if (open !== undefined && typeof open !== 'boolean') return { ok: false, reason: 'open must be true or false' };
+    if (open && close) return { ok: false, reason: 'An open profile has no closing segment: leave out close' };
+    if (!Array.isArray(points) || points.length < (open ? 2 : 3)) return { ok: false, reason: open ? 'An open profile needs at least 2 points' : 'A profile needs at least 3 points' };
     const verts = [];
     const kinds = [];
     for (const [i, p] of points.entries()) {
@@ -2206,7 +2208,7 @@ function createActions(doc, win, SEL, reader) {
       if (i) kinds.push(arc ? 'tangent' : 'line');
     }
     if (close && close !== 'tangent') return { ok: false, reason: 'close must be "tangent" or left out' };
-    kinds.push(close ? 'tangent' : 'line');
+    if (!open) kinds.push(close ? 'tangent' : 'line');
     const n = verts.length;
     const unit = ([x, y]) => {
       const l = Math.hypot(x, y);
@@ -2215,7 +2217,7 @@ function createActions(doc, win, SEL, reader) {
     const segs = [];
     let area = 0;
     let dir = null;
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < kinds.length; i++) {
       const S = verts[i];
       const E = verts[(i + 1) % n];
       const d = [E[0] - S[0], E[1] - S[1]];
@@ -2243,7 +2245,7 @@ function createActions(doc, win, SEL, reader) {
       dir = unit([-(E[1] - C[1]) * s, (E[0] - C[0]) * s]);
       segs.push({ kind: 'tangent', from: S, to: E, center: C, radius: Math.abs(r), sweep, endDir: dir });
     }
-    return { ok: true, vertices: verts, segments: segs, area: Math.abs(area) };
+    return { ok: true, vertices: verts, segments: segs, area: open ? null : Math.abs(area) };
   }
 
   /** Twice a length given as text: '#w / 2' is half of a size that has a name, so that size. */
@@ -2311,8 +2313,8 @@ function createActions(doc, win, SEL, reader) {
   const rootOf = (g, i) => (g[i] === i ? i : (g[i] = rootOf(g, g[i])));
 
   /**
-   * A closed profile of lines and tangent arcs (see planProfile for points and close), drawn as one chain
-   * in the open sketch so its ends are coincident, then fully defined the way a drafter would: lines
+   * A profile of lines and tangent arcs (see planProfile for points, close and open), drawn as one chain
+   * in the open sketch so its ends are coincident (with open: true it stays open: a rib's line, a sweep's path), then fully defined the way a drafter would: lines
    * drawn level or upright keep Onshape's Horizontal and Vertical constraints, vertices in mirror image about a
    * plane are held Symmetric with their whole distance as the dimension (see profileTies), and every other freedom
    * is taken by a dimension from a default plane to a vertex (or a Coincident constraint at 0), typed as the text its
@@ -2347,7 +2349,7 @@ function createActions(doc, win, SEL, reader) {
     const pressAt = (q, joins) => (joins ? pressCanvas(vp, q[0], q[1]) : unsnapped(() => pressCanvas(vp, q[0], q[1])));
     let drawing = false;
     for (const [i, sg] of plan.segments.entries()) {
-      const last = i === plan.segments.length - 1;
+      const last = !options.open && i === plan.segments.length - 1;
       const a = px(sg.from);
       const b = px(sg.to);
       if (sg.kind === 'line') {
@@ -4611,6 +4613,19 @@ function createActions(doc, win, SEL, reader) {
     return scope === undefined ? [] : pickInto(SEL.labels.mergeScope, [].concat(scope));
   }
 
+  /**
+   * Wait for the preview, and choose New once more when Onshape changed it: a new body that touches a part turns the
+   * operation to Add by itself a moment after the picks (read live 2026-12-25, a sweep). The check before OK decides.
+   */
+  async function keepOperation(operation = 'New') {
+    await sleep(1500);
+    if (operation !== 'New') return;
+    const active = () => inspectDialog().choices.some((c) => c.options.includes(operation) && c.active.includes(operation));
+    if (active()) return;
+    await ensureOption(operation);
+    await sleep(1500);
+  }
+
   /** Why a loft or sweep request cannot be run, or null. Exported for tests. */
   function bodyProblem(kind, { profiles, path, operation, scope } = {}) {
     const op = operationProblem({ operation, scope });
@@ -4644,7 +4659,7 @@ function createActions(doc, win, SEL, reader) {
     for (const [label, names] of fields) picked[label] = await pickInto(label, names);
     // After the profiles: choosing Add, Remove or Intersect first can let a later pick land in Merge scope.
     const scopePicked = await setOperation(operation, scope);
-    await sleep(1500);
+    await keepOperation(operation);
     for (const [label, names] of fields) {
       const now = entries(dialogParam(label));
       if (now.length !== names.length || names.some((n, i) => !sameEntry(now[i], n))) {
@@ -4801,7 +4816,7 @@ function createActions(doc, win, SEL, reader) {
     const set = { thickness: await setNumber(SEL.labels.thickness1, opts.thickness) };
     set.second = await setNumber(SEL.labels.thickness2, 0);
     const flipped = await setDirection(!!opts.opposite);
-    await sleep(1000);
+    await keepOperation(opts.operation);
     const now = entries(dialogParam(SEL.labels.thickenFaces));
     if (now.length !== names.length || names.some((n, i) => !sameEntry(now[i], n))) {
       throw new Error(SEL.labels.thickenFaces + ' changed while the dialog was set up: ' + now.join(', '));
@@ -4810,6 +4825,59 @@ function createActions(doc, win, SEL, reader) {
     await confirmDialog();
     return settle(before, SEL.tools.thicken, { surfaces: picked, ...set, flipped, operation: opts.operation || 'New', scopePicked },
       partsFor(opts.operation), counts.parts);
+  }
+
+  /** Why a rib request cannot be run, or null. Exported for tests. */
+  function ribProblem({ sketch, parts, thickness, direction = 'parallel', extend, merge, opposite } = {}) {
+    if (!rowNames(sketch, 1)) return 'sketch needs the name of the sketch with the open line, or a list of them';
+    if (!rowNames(parts, 1)) return 'parts needs the part the rib stands on, or a list of them';
+    if (!isSize(thickness)) return 'thickness must be ' + SIZE;
+    if (!Object.prototype.hasOwnProperty.call(SEL.labels.ribDirections, direction)) return "direction must be 'parallel' or 'normal' to the sketch plane";
+    if ([extend, merge, opposite].some((b) => b !== undefined && typeof b !== 'boolean')) return 'extend, merge and opposite are true or false';
+    return null;
+  }
+
+  /**
+   * A rib from an open line in a sketch: rib({ sketch: 'Sketch 5', parts: 'Part 1', thickness: 3 }). The line is the rib's free
+   * edge. It fills the space between that and the part, along the sketch plane (direction 'parallel') or away from it
+   * ('normal'), with half the thickness on each side of the line. Which side of the line that is depends on how it was
+   * drawn: a rib that misses the part is undone and made once more the other way. opposite: true or false settles the
+   * side, and then nothing else is tried. extend: true makes a line that stops short of the part reach it; merge: false leaves the rib as a part of its own. Every box is set
+   * every time, Draft off. Merged, the part count must stay the same.
+   */
+  async function rib(opts = {}) {
+    const problem = ribProblem(opts);
+    if (problem) return { ok: false, reason: problem };
+    const first = await ribOnce(opts);
+    return ribMissed(opts, first) ? ribOnce({ ...opts, opposite: true }) : first;
+  }
+
+  // Only a rib that is out of the tree again may be made a second time. Exported for tests.
+  const ribMissed = (opts, result) => opts.opposite === undefined && !result.ok && result.undone === true && SEL.ribMissedPattern.test(result.reason);
+
+  async function ribOnce(opts) {
+    const { sketch, parts, thickness, direction = 'parallel', extend = false, merge = true, opposite } = opts;
+    if (!(await clearSelection())) return selectionFailure();
+    const before = mark();
+    const partsBefore = await partCountNow();
+    if (!Number.isInteger(partsBefore)) return { ok: false, reason: 'Cannot read the starting part count' };
+    await activate(SEL.tools.rib);
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Rib dialog did not open' };
+    await sleep(500);
+    const profiles = await pickInto(SEL.labels.ribProfiles, [].concat(sketch));
+    const partsPicked = await pickInto(SEL.labels.ribParts, [].concat(parts));
+    const set = { thickness: await setNumber(SEL.labels.ribThickness, thickness) };
+    set.direction = await fill(SEL.labels.ribDirection, SEL.labels.ribDirections[direction]);
+    await fill(SEL.labels.ribDraft, false);
+    set.extend = await fill(SEL.labels.ribExtend, extend);
+    set.merge = await fill(SEL.labels.ribMerge, merge);
+    if (opposite) await flipDirection();
+    await sleep(1000);
+    checkControl(SEL.labels.ribProfiles, profiles, 'selection');
+    checkControl(SEL.labels.ribParts, partsPicked, 'selection');
+    await confirmDialog();
+    return settle(before, SEL.tools.rib, { profiles, parts: partsPicked, ...set, opposite: !!opposite },
+      merge ? (b, a) => a === b : (b, a) => a > b, partsBefore);
   }
 
   /** Why a variable request cannot be run, or null. Exported for tests. */
@@ -6976,7 +7044,7 @@ function createActions(doc, win, SEL, reader) {
     linearPattern: adding(linearPattern, true), circularPattern: adding(circularPattern, true),
     draft: adding(draft, true), hole: adding(hole, true),
     loft: adding(loft, true), sweep: adding(sweep, true),
-    surfaceExtrude: adding(surfaceExtrude, true), thicken: adding(thicken, true), revealGroup, isPartRow,
+    surfaceExtrude: adding(surfaceExtrude, true), thicken: adding(thicken, true), rib: adding(rib, true), ribProblem, ribMissed, revealGroup, isPartRow,
     variable: adding(variable, true), setVariable: standalone(setVariable, true),
     shell: adding(shell, true), renameFeature: standalone(renameFeature), mateConnector: adding(mateConnector),
     offsetPlane: adding(offsetPlane, true),

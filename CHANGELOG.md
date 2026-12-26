@@ -2,6 +2,18 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.61.0
+
+- `rib({ sketch, parts, thickness })` makes a rib from an open line, with Onshape's Rib tool: the line is the free edge, and the rib
+  fills the space to the part. Which side of the line that is depends on how it was drawn, and Onshape only says so once the
+  feature is made, so a rib that misses the part is undone and made once more the other way. `direction: 'normal'` goes away from
+  the sketch plane, `extend: true` makes a short line reach the part, `merge: false` keeps the rib as its own part, and
+  `thickness` can be a variable.
+- `profile({ points, open: true })` draws an open chain of lines and tangent arcs, fully defined like a closed one: the line of
+  a rib, or the path of a sweep.
+- `sweep`, `loft` and `thicken` with `operation: 'New'` work next to another part. Onshape turns New into Add by itself when the
+  new body touches a part; the action then stopped with "did not retain New". New is now chosen once more.
+
 ## 0.60.0
 
 - Circles in one `shapes` call are lined up the way a person does it. A hole level with an earlier one is held Horizontal to it,

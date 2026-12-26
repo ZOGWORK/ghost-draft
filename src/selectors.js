@@ -113,6 +113,8 @@ var GD_SELECTORS = {
   flipRotationIcons: ['#svg-icon-flip-rotation-opposite', '#svg-icon-flip-rotation'],
   noticeMessage: '.osx-bubble-message',
   noIntersectPattern: /do not intersect/i,
+  // A rib that goes away from its part (read live 2026-12-25): only once the feature is in the tree, not in the dialog.
+  ribMissedPattern: /None of the ribs intersected a part/i,
   // Both seen live when Onshape refuses constraint picks.
   unusableEntitiesPattern: /could not be used|must involve something from the sketch/i,
   // Bottom-right readout for the current selection: "Point:0.000mm19.060mm-24.919mm" for one point
@@ -222,6 +224,7 @@ var GD_SELECTORS = {
     loft: 'Loft',
     sweep: 'Sweep',
     thicken: 'Thicken',
+    rib: 'Rib',
     variable: 'Variable',
     shell: 'Shell',
     mateConnector: 'Mate connector',
@@ -319,6 +322,15 @@ var GD_SELECTORS = {
     variableName: 'Name',
     variableValue: 'Value',
     midPlane: 'Mid plane',
+    // Rib (read live 2026-12-25). Merge ribs was on, the other two boxes off.
+    ribProfiles: 'Sketch profiles',
+    ribParts: 'Parts',
+    ribThickness: 'Thickness',
+    ribDirection: 'Rib extrusion direction',
+    ribDirections: { parallel: 'Parallel to sketch plane', normal: 'Normal to sketch plane' },
+    ribDraft: 'Draft',
+    ribExtend: 'Extend profiles to part',
+    ribMerge: 'Merge ribs',
     thickness1: 'Thickness 1',
     thickness2: 'Thickness 2',
     operationNew: 'New',
