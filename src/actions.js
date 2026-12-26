@@ -321,8 +321,8 @@ function createActions(doc, win, SEL, reader) {
    */
   async function scrollPartsToTop() {
     const box = partsScroller();
-    if (!box || box.scrollTop === 0) return;
-    await scrollBox(box, 0, 400);
+    if (box && box.scrollTop !== 0) await scrollBox(box, 0, 400);
+    return box;
   }
 
   /** The "Parts (n)" count with the heading brought back into the page first; null if still unreadable. */
@@ -618,7 +618,7 @@ function createActions(doc, win, SEL, reader) {
     // after its settings (a hole reads "Ø 5 mm THRU").
     const named = fresh.filter((f) => !expectPrefix ||
       (typeof expectPrefix === 'function' ? expectPrefix(f) : f.name.indexOf(expectPrefix) === 0));
-    await scrollPartsToTop();
+    const partsBox = await scrollPartsToTop();
     const partsAfter = reader.partCount();
     const partsOk = !expectParts || (Number.isInteger(partsBefore) && Number.isInteger(partsAfter) && expectParts(partsBefore, partsAfter));
     // A dialog can take a moment to go once the feature is in the list: give it that before judging.
@@ -642,6 +642,9 @@ function createActions(doc, win, SEL, reader) {
             (undone ? ' (undone)' : failed ? ' (Undo did not remove it: it is still in the tree)' : '')
             : dialogLeft ? 'A dialog was still open after the feature was made'
               : 'The part count went from ' + partsBefore + ' to ' + partsAfter + ', not as this operation should';
+    // A split leaves its halves where the part was, not at the end of the list, so which is new is not told.
+    const more = ok && expectPrefix !== SEL.tools.split && Number.isInteger(partsBefore) ? partsAfter - partsBefore : 0;
+    const newParts = more > 0 ? await lastParts(more, partsBox) : undefined;
     return Object.assign(
       {
         ok,
@@ -649,6 +652,7 @@ function createActions(doc, win, SEL, reader) {
         made: fresh.map((f) => f.name + (f.error ? ' [error: ' + f.message + ']' : f.warning ? ' [warning: ' + f.message + ']' : '')),
         partsBefore,
         partsAfter,
+        newParts,
         undone,
         snapshot: failed ? reader.snapshot() : snapshot,
       },
@@ -753,7 +757,7 @@ function createActions(doc, win, SEL, reader) {
   async function newSketch(plane, { view } = {}) {
     measuredView = null;
     if (typeof plane !== 'string' || !plane.trim()) return { ok: false, reason: 'Expected a plane name' };
-    if (view !== undefined && !SEL.namedViews[view]) return { ok: false, reason: 'view must be Top, Front or Right' };
+    if (view !== undefined && !lookFrom(view)) return { ok: false, reason: 'view must be Top, Front or Right' };
     if (!(await clearSelection())) return selectionFailure();
     press(await revealRow(plane));
     notePlanes();
@@ -823,6 +827,8 @@ function createActions(doc, win, SEL, reader) {
     return Object.assign(made, { ok, name, renamed, at, reason: ok ? undefined : 'The plane did not read back ' + want + ' mm from ' + from });
   }
 
+  const lookFrom = (view) => SEL.namedViews[view] || SEL.backViews[view];
+
   /**
    * Look straight at a default plane through its named view (Top, Front, Right), so canvas offsets map to
    * sketch directions and two sketches on the same plane share one camera. Other planes fall back to "n",
@@ -830,7 +836,7 @@ function createActions(doc, win, SEL, reader) {
    */
   function viewFor(plane) {
     forgetView();
-    const v = SEL.namedViews[plane];
+    const v = lookFrom(plane);
     if (!v) {
       key('n');
       return;
@@ -1381,12 +1387,14 @@ function createActions(doc, win, SEL, reader) {
   /**
    * Where a model point shows on screen in a named view: the view is measured in a throwaway sketch on
    * its default plane (cancelled, so nothing is left behind) and keeps that camera afterwards. `at` is
-   * [u, v] in that plane's mm. Returns { ok, look, spot } with spot in px from the viewport's centre.
+   * [u, v] in that plane's mm. Returns { ok, look, spot } with spot in px from the viewport's centre. Back, Left and
+   * Bottom are measured on Front, Right and Top, and take their mm: only the side they are seen from is another.
    */
   async function aimAt(view, at) {
     const count = reader.featureCount();
-    const opened = await newSketch(view);
-    if (!opened.ok) return { ok: false, reason: 'Could not open a sketch on ' + view + ' to calibrate the view' };
+    const { plane = view } = SEL.backViews[view] || {};
+    const opened = await newSketch(plane, { view });
+    if (!opened.ok) return { ok: false, reason: 'Could not open a sketch on ' + plane + ' to calibrate the view' };
     const look = await frameThenCancel(count);
     if (openDialog()) return { ok: false, reason: 'The calibration sketch did not close' };
     if (!look.ok) return { ok: false, reason: 'Calibration: ' + look.reason };
@@ -1511,7 +1519,7 @@ function createActions(doc, win, SEL, reader) {
   // negative: a dimension is never less than 0).
   async function placeFrom(frame, at, label, distance, which, landed, text) {
     const place = labelSpot(frame, label);
-    const typed = text ? (distance < 0 ? '-(' + text + ')' : text) : null;
+    const typed = text ? (distance < 0 ? plainText('-(' + text + ')') : text) : null;
     const plane = zeroPlane(frame, which);
     if (Math.abs(distance) < 1e-9) return constrain('Coincident', [at, plane]);
     const vp = viewport();
@@ -2163,6 +2171,22 @@ function createActions(doc, win, SEL, reader) {
   const hasSurfaceIcon = (row) => Array.from(row.querySelectorAll('use')).some((u) => (u.getAttribute('href') || u.getAttribute('xlink:href')) === SEL.surfaceIcon);
   const surfaceRowsInPage = () => Array.from(doc.querySelectorAll(SEL.listItem))
     .filter((el) => !el.classList.contains(SEL.notSelectableClass) && !el.classList.contains(SEL.userFeatureClass) && hasSurfaceIcon(el));
+
+  /**
+   * The last n names of the parts list, where Onshape puts what a new feature made, or undefined when they cannot be read.
+   * A long list keeps only the rows near the visible ones in the page, so comparing parts() before and after misses them.
+   */
+  async function lastParts(n, box = partsScroller()) {
+    if (box) await scrollBox(box, box.scrollHeight, 400);
+    let names = partRowsInPage().map((r) => reader.text(r));
+    if (box) await scrollBox(box, 0, 400);
+    if (names.length < n) {
+      const all = new Set();
+      await walkParts(() => { for (const r of partRowsInPage()) all.add(reader.text(r)); });
+      names = Array.from(all);
+    }
+    return names.length < n ? undefined : names.slice(-n);
+  }
 
   /** Run visit() with every stretch of the virtualized parts list in the page, from the top, and end at the top. */
   async function walkParts(visit) {
@@ -5263,9 +5287,9 @@ function createActions(doc, win, SEL, reader) {
 
   /** Why an edges option cannot be used, or null. Exported for tests. */
   function edgesProblem(edges) {
-    if (!edges || !SEL.namedViews[edges.view] || !Array.isArray(edges.at) || !edges.at.length ||
+    if (!edges || !lookFrom(edges.view) || !Array.isArray(edges.at) || !edges.at.length ||
         !edges.at.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) {
-      return "edges needs { view: 'Top' | 'Front' | 'Right', at: [[u, v], ...] }";
+      return "edges needs { view: 'Top' | 'Front' | 'Right' | 'Bottom' | 'Back' | 'Left', at: [[u, v], ...] }";
     }
     // A second press on an edge takes it out of the selection again.
     const keys = edges.at.map((p) => p.join());
@@ -8306,7 +8330,7 @@ function createActions(doc, win, SEL, reader) {
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
     finishEdit: inDialog(finishEdit), draw: inDialog(withMm(draw, false)), dimensionAt: inDialog(dimensionAt),
     trim: inDialog(trim), offset: inDialog(offset), slot: inDialog(slot), polygon: inDialog(polygon), sketchFillet: inDialog(sketchFillet), zoomTo: inDialog(zoomTo), zoomWindow, windowShows, furtherOut, offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan,
-    placingTries, pickRow, byHand, setAllParts, hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
+    placingTries, pickRow, lastParts, byHand, setAllParts, hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };
 }
 

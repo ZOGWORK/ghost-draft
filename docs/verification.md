@@ -16,6 +16,24 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Two models design from the skill alone, and views from behind (0.85.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), with 81 parts in it. Two models that had
+seen neither Ghost Draft nor its code got `skill/SKILL.md`, `skill/designing-parts.md` and one sentence each. They wrote a plan and a
+script without being able to run it. The scripts then ran as written, but for one line: the new part's name comes from `newParts`.
+
+| Request | Result |
+| --- | --- |
+| "a bracket to mount a NEMA 17 stepper motor on a flat wall …" (Opus) | ran to the end in one go, about 11 min. 15 features of 30: 8 variables, 3 sketches (all `defined`), 3 extrudes, 1 fillet. Part 82: 28338.80408, computed 28338.8041. `flexTest` of the thickness to 8 and 5, the height, the motor's axis and the leg: all `ok`, centred on z, volumes as computed |
+| "a saddle clamp that holds a 12 mm hose down on a flat board …" (Sonnet) | sketches `defined` (a 12-point outline with two tangent arcs, dimensioned by whole widths; one hole and its mirror), volumes as computed up to the front corners' fillet, 2891.92884. Then it stopped: Onshape refuses a `mirror` of a fillet alone ("Could not create all instances as entered"), which was undone |
+| the clamp's back corners instead with one `fillet` from `'Back'` and `'Left'` | 2880.34034, computed 2880.3403. 13 features. `flexTest` of the hose to 16 and 10, the wall, the spacing and the width: all `ok`, centred on x and y, volumes as computed |
+
+`newParts` named Part 82 and Part 83 when neither was among the rows of `parts()`. `renameFeature` renamed the clamp ("Hose clamp 12 mm").
+A distance on the negative side was typed as `-(-#axis_off)` in the first run; the plain text since then is in the unit tests only.
+Mechanical judgement (stiffness, fit, printing) was the models' own and has not been checked by a print.
+
+Not run live: `'Bottom'`, faces picked from behind, and `newParts` of a pattern, a mirror, a loft, a sweep, a revolve or a thicken.
+
 ## Lost constraints and shorter waits (0.84.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), on Top. All sketches cancelled.

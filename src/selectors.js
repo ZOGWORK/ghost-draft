@@ -436,6 +436,12 @@ var GD_SELECTORS = {
     Right: { key: '$', code: 'Digit4', keyCode: 52 },
     Top: { key: '%', code: 'Digit5', keyCode: 53 },
   },
+  // The views from behind, each with the default plane it looks straight at: for picks on the far side of a part.
+  backViews: {
+    Back: { key: '@', code: 'Digit2', keyCode: 50, plane: 'Front' },
+    Left: { key: '#', code: 'Digit3', keyCode: 51, plane: 'Right' },
+    Bottom: { key: '^', code: 'Digit6', keyCode: 54, plane: 'Top' },
+  },
 
   operations: { newSolid: 'New', remove: 'Remove' },
   endTypes: ['Blind', 'Up to next', 'Up to face', 'Up to part', 'Through all'],
