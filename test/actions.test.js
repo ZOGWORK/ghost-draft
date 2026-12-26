@@ -2561,12 +2561,93 @@ describe('faster in a crowded Part Studio (0.58.0)', () => {
   });
 });
 
+describe('bolt circle (0.63.0)', () => {
+  const { gd } = setup();
+  const bolt = (o) => ({ count: 4, pitchDiameter: 40, diameter: 5.5, center: [0, 0], ...o });
+
+  it('puts the holes evenly on the pitch circle, the first at angle', () => {
+    expect(gd.boltHoles(bolt())).toEqual([[20, 0], [0, 20], [-20, 0], [0, -20]]);
+    const holes = gd.boltHoles(bolt({ count: 6, center: [10, -5], angle: 90 }));
+    expect(holes).toHaveLength(6);
+    expect(holes[0]).toEqual([10, 15]);
+    for (const [u, v] of holes) expect(Math.hypot(u - 10, v + 5)).toBeCloseTo(20, 9);
+    for (const [i, p] of holes.entries()) {
+      const q = holes[(i + 1) % 6];
+      expect(Math.hypot(p[0] - q[0], p[1] - q[1])).toBeCloseTo(20, 9);
+    }
+  });
+
+  it('holds it by a hole level or upright, else by two level or upright holes', () => {
+    expect(gd.boltHold(bolt())).toEqual({ holes: [0], axis: 1 });
+    expect(gd.boltHold(bolt({ count: 3, angle: 90 }))).toEqual({ holes: [0], axis: 0 });
+    expect(gd.boltHold(bolt({ count: 6, angle: 30 }))).toEqual({ holes: [1], axis: 0 });
+    expect(gd.boltHold(bolt({ angle: 45 }))).toEqual({ holes: [0, 1], axis: 1 });
+    expect(gd.boltHold(bolt({ angle: -45 })).axis).toBe(1);
+    expect(gd.boltHold(bolt({ count: 8, angle: 22.5 })).holes).toHaveLength(2);
+    expect(gd.boltHold(bolt({ angle: 10 }))).toBeNull();
+    // Whatever holds it is true of the points.
+    for (const count of [3, 4, 5, 6, 7, 8, 12]) {
+      for (const angle of [0, 90, 180, 270, 180 / count, -180 / count, 90 + 180 / count]) {
+        const o = bolt({ count, angle, center: [7, 3] });
+        const { holes, axis } = gd.boltHold(o);
+        const p = gd.boltHoles(o);
+        const other = holes.length === 2 ? p[holes[1]] : o.center;
+        expect(p[holes[0]][axis]).toBeCloseTo(other[axis], 6);
+      }
+    }
+  });
+
+  it('refuses what cannot be drawn, before anything is', async () => {
+    expect(gd.boltProblem(bolt())).toBeNull();
+    expect(gd.boltProblem(bolt({ count: 2 }))).toMatch(/3 to 36/);
+    expect(gd.boltProblem(bolt({ count: 4.5 }))).toMatch(/whole number/);
+    expect(gd.boltProblem(bolt({ center: undefined }))).toMatch(/needs center/);
+    expect(gd.boltProblem(bolt({ pitchDiameter: 0 }))).toMatch(/pitchDiameter/);
+    expect(gd.boltProblem(bolt({ angle: '45' }))).toMatch(/degrees/);
+    expect(gd.boltProblem(bolt({ angle: 10 }))).toMatch(/level/);
+    expect(gd.boltProblem(bolt({ pitchDiameter: 6 }))).toMatch(/would touch: their centres are 4\.243 mm/);
+    const { gd: open } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
+    expect((await open.shapes([{ boltCircle: bolt({ count: 1 }) }])).reason).toMatch(/^Shape 0: boltCircle count/);
+    expect((await open.shapes([{ boltCircle: bolt() }, { mirror: { of: [0], about: 'u' } }])).reason).toMatch(/mirror of construction/);
+  });
+
+  it('presses each hole to a side of outward, away from the first one\'s label', () => {
+    const c = [100, 50];
+    const r = 14;
+    for (const out of [0, -45, -90, 30]) {
+      const a = (out * Math.PI) / 180;
+      const px = [[c[0] + 80 * Math.cos(a), c[1] + 80 * Math.sin(a)], [c[0] - 80, c[1]]];
+      const rims = gd.boltRims(c, px, r);
+      expect(Math.hypot(rims[0][0] - px[0][0], rims[0][1] - px[0][1])).toBeCloseTo(r, 9);
+      // The label runs from the circle's rim up and to the right (y is down).
+      const label = [px[0][0] + r * Math.SQRT1_2, px[0][1] - r * Math.SQRT1_2];
+      expect(Math.hypot(rims[0][0] - label[0], rims[0][1] - label[1])).toBeGreaterThan(r * 0.75);
+      // Off the line straight out from the centre, where a dimension of the centre can run.
+      for (const [i, rim] of rims.entries()) {
+        const [dx, dy] = [px[i][0] - c[0], px[i][1] - c[1]];
+        expect(Math.abs(dx * (rim[1] - c[1]) - dy * (rim[0] - c[0])) / 80).toBeCloseTo(r * Math.SQRT1_2, 9);
+        expect(Math.hypot(rim[0] - c[0], rim[1] - c[1])).toBeGreaterThan(80 + r / 2);
+      }
+    }
+  });
+
+  it('measures how clear a label is of what is drawn', () => {
+    const circle = { circles: [{ center: [0, 0], diameter: 60 }], segments: [] };
+    const side = { circles: [], segments: [{ kind: 'line', from: [-10, 0], to: [10, 0] }] };
+    expect(gd.clearance([29, 0], [circle])).toBeCloseTo(1, 9);
+    expect(gd.clearance([0, 4], [circle, side])).toBeCloseTo(4, 9);
+    expect(gd.clearance([13, 4], [side])).toBeCloseTo(5, 9);
+    expect(gd.clearance([0, 3], [{ points: [], lines: [[[-5, 0], [5, 0]]] }])).toBeCloseTo(3, 9);
+    expect(gd.clearance([1, 1], [])).toBe(Infinity);
+  });
+});
+
 describe('rows found faster, and nothing left selected out of the page (0.62.0)', () => {
   /**
    * A feature list and a parts list of 60 rows each, every one in its own box that keeps `spare` rows in the page above
    * and below the five that show. Selected rows are remembered when they leave the page, as Onshape does.
    */
-  function twoLists({ spare = 6, space = true, native = false } = {}) {
+  function twoLists({ spare = 6, space = true, native = false, names = {} } = {}) {
     const H = 26;
     const page = '<button data-bs-original-title="Display mass and section properties"></button>';
     const { window, doc, gd } = setup(page);
@@ -2591,7 +2672,7 @@ describe('rows found faster, and nothing left selected out of the page (0.62.0)'
         const first = Math.floor(box.scrollTop / H);
         box.replaceChildren();
         for (let i = Math.max(0, first - spare); i < Math.min(60, first + 5 + spare); i++) {
-          const name = kind + ' ' + (i + 1);
+          const name = (kind === 'Sketch' && names[i + 1]) || kind + ' ' + (i + 1);
           const row = doc.createElement('div');
           row.className = 'os-list-item' + (kind === 'Sketch' ? ' ' + SEL.userFeatureClass : '') + (selected.has(name) ? ' selected' : '');
           row.innerHTML = '<div class="os-list-item-label"><span class="os-list-item-name">' + name + '</span></div>';
@@ -2664,6 +2745,15 @@ describe('rows found faster, and nothing left selected out of the page (0.62.0)'
       expect(nameOf(await gd.revealRow('Part ' + n))).toBe('Part ' + n);
     }
     await expect(gd.revealRow('Sketch 99')).rejects.toThrow(/Sketch 99/);
+    await expect(gd.revealRow(undefined)).rejects.toThrow(/No row named "undefined"/);
+  });
+
+  it('takes the last row of a variable that is defined twice', async () => {
+    const { gd } = twoLists({ names: { 2: '#w = 12 mm', 30: '#w = 80 mm', 31: '#t = 6 mm' } });
+    // The first of the two is in the page; the last one is not.
+    await gd.revealRow('Top').catch(() => null);
+    expect((await gd.lengthNow('#w / 2 + #t')).mm).toBe(46);
+    expect((await gd.lengthNow('#w')).mm).toBe(80);
   });
 
   it('sends no scroll event of its own where the browser sends one', async () => {

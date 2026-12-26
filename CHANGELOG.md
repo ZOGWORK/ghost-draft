@@ -2,6 +2,16 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.63.0
+
+- `shapes` draws a bolt circle: `{ boltCircle: { count, pitchDiameter, diameter, center, angle } }`. The holes sit on the corners of
+  a construction polygon in a construction pitch circle, one hole has the diameter and the others are Equal to it, and one
+  constraint keeps the ring from turning. Two sizes, whatever the count, and the outline, the bore and the holes of a flange fit in
+  one sketch and one extrude. `pitchDiameter`, `diameter` and `center` can be variables or expressions.
+- Fixed: where a variable is defined twice, the last one counts, as in Onshape. Ghost Draft took the first one it came across, so
+  shapes were worked out from the wrong value, and `setVariable` could change the wrong row.
+- `dimension` with `kind: 'diameter'` or `'radius'` uses `place` for the label.
+
 ## 0.62.0
 
 - Fixed: `massProperties` could return the volume of two parts as one. A part that was still selected but scrolled out of the

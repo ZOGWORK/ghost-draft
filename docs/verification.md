@@ -16,6 +16,31 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Bolt circles, and variables defined twice (0.63.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows, Top plane at 3.86 px/mm. Onshape's Circumscribed polygon
+takes a press for the centre and one for a corner; its construction circle runs through the corners.
+
+| `boltCircle` | Result |
+| --- | --- |
+| 6 holes Ø 8 on Ø 40, centre [0, 0] | defined, 91 s: Ø 40, Ø 8 and Onshape's "6x"; cancelled |
+| 4 holes `#thk + 1 mm` (7) on `#gd_w / 2` (40) at 45 degrees, with a Ø 60 outline and a Ø 16 bore in the same sketch (`Sketch 74`) | defined, 126 s; extruded 4 mm (`Extrude 71`, Part 63): 9889.73367 mm³, computed 9889.73367 |
+| the same, pitch diameter then changed to 46 with `editDimension` | all four holes moved out; the same volume, as it should be |
+| 10 holes Ø 7 on Ø 56, centre [0, 0] | defined; the polygon's sides are too close to the pitch circle, so 28 mm from the centre to a hole was typed; cancelled |
+| 3 holes Ø 7 on Ø 24 at 90 degrees, centre [-14, -5], and 4 on `#base_len / 2 - 1 mm` (24), centre [14, 6], in one sketch | defined, 154 s for both; cancelled |
+| 4 holes Ø 7 on Ø 40 at 45 degrees in a Ø 60 outline, once more with the final code | defined, 96 s; cancelled. A first try, with the computer busy, stopped before drawing: "The calibration line was not undone" |
+
+Found on the way, and changed:
+
+- `#gd_w` is defined twice in this tab, 12 mm and further down 80 mm. The first one was read, so the pitch circle came out at 6 mm and
+  was refused. The last one counts now.
+- The label of the pitch circle landed on the outline, which Onshape takes as a second pick. The label now goes where nothing is drawn.
+- With the centre off the planes, Vertical was given after the centre's distances, whose line runs through the hole above the
+  centre: the press took that line, and the ring could still turn. The constraint comes first now, and the holes are pressed beside
+  such lines.
+
+Not run live: planes other than Top, `setVariable` on a variable defined twice, more than ten holes.
+
 ## Rows found faster, and one part measured alone (0.62.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio (200 features, 62 parts), Chrome on Windows.
