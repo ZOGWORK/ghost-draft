@@ -1418,7 +1418,7 @@ describe('rectangles and slots placed by variables (0.52.0)', () => {
     for (const [text, plain] of [
       ['#w / 2 + 5 mm - #w / 2', '5 mm'], ['2 * (#w / 2 - 8 mm)', '#w - 16 mm'], ['(#w - (#w - 2 * #t)) / 2', '#t'],
       ['(#w - #l) / 2 - (#w / 2 - #l)', '#l / 2'], ['#w / 2 - #w / 2', '0 mm'], ['-(3 mm - #w)', '#w - 3 mm'],
-      ['#w + #w / 2', '1.5 * #w'], ['(#w / 3) + 1 mm + 1 mm', '#w / 3 + 2 mm'], ['-(#w + 2 mm) - 1 mm', '-#w - 3 mm'],
+      ['#w + #w / 2', '1.5 * #w'], ['(#w / 3) + 1 mm + 1 mm', '#w / 3 + 2 mm'], ['-(#w + 2 mm) - 1 mm', '-#w - 3 mm'], ['-(-#w)', '#w'],
     ]) {
       expect(plainText(text)).toBe(plain);
       expect(lengthOf(plain, read).mm).toBeCloseTo(lengthOf(text, read).mm, 9);
@@ -2707,7 +2707,8 @@ describe('fillet and chamfer on edges picked by model mm (0.27.0)', () => {
     expect(gd.edgeViewsProblem([top, front])).toBe(null);
     expect(gd.edgeViewsProblem(top)).toBe(null);
     expect(gd.edgeViewsProblem([])).toMatch(/edges needs/);
-    expect(gd.edgeViewsProblem([top, { view: 'Back', at: [[1, 1]] }])).toMatch(/edges needs .* for each view/);
+    expect(gd.edgeViewsProblem([top, { view: 'Behind', at: [[1, 1]] }])).toMatch(/edges needs .* for each view/);
+    expect(gd.edgeViewsProblem([front, ...['Back', 'Left', 'Bottom'].map((view) => ({ view, at: [[1, 1]] }))])).toBe(null);
     expect((await gd.fillet({ edges: [top, front, top], radius: 1 })).reason).toMatch(/names a view twice/);
     expect((await gd.chamfer({ edges: [top, { view: 'Front', at: [] }], distance: 1 })).reason).toMatch(/edges needs/);
   });
@@ -3253,7 +3254,7 @@ describe('mirror and shell (0.59.0)', () => {
     const { gd } = setup();
     const top = { view: 'Top', at: [[0, 0]] };
     const why = async (o) => (await gd.shell(o)).reason;
-    expect(await why({ faces: { view: 'Back', at: [[0, 0]] }, thickness: 1 })).toMatch(/^faces needs/);
+    expect(await why({ faces: { view: 'Behind', at: [[0, 0]] }, thickness: 1 })).toMatch(/^faces needs/);
     expect(await why({ faces: [top, top], thickness: 1 })).toMatch(/^faces names a view twice/);
     expect(await why({ faces: top, parts: 'Part 1', thickness: 1 })).toMatch(/one of faces, parts/);
     expect(await why({ faces: top, thickness: '2' })).toMatch(/thickness must be/);
@@ -3340,6 +3341,18 @@ describe('faster in a crowded Part Studio (0.58.0)', () => {
     expect(again.shown).toHaveLength(58);
     // The part the user hid stays hidden.
     expect(Array.from(hidden)).toEqual(['Part 7']);
+  });
+
+  it('names the last parts of a list too long to be in the page (0.85.0)', async () => {
+    const { gd } = longList(5, 6);
+    expect(gd.parts()).not.toContain('Part 60');
+    expect(await gd.lastParts(1)).toEqual(['Part 60']);
+    expect(await gd.lastParts(2)).toEqual(['Part 59', 'Part 60']);
+    // More than are in the page at once: the whole list is read.
+    expect(await gd.lastParts(30)).toHaveLength(30);
+    expect(await gd.lastParts(61)).toBeUndefined();
+    // Back at the top, where the heading with the part count is.
+    expect(gd.parts()).toContain('Part 1');
   });
 
   it('takes larger steps where rows below the visible ones are in the page', async () => {

@@ -13,14 +13,14 @@ Do these in order. Steps 1 to 4 happen before you touch Onshape.
 1. **Say what the part does** in one sentence. "Holds a sensor to a wall." If you can't, ask.
 2. **List the interfaces**: everything the part touches (screws, shafts, boards, walls, hands). They fix most sizes.
 3. **Sort the sizes**: given, derived from an interface, or chosen by you. Write down the ones you chose.
-4. **Write the plan**: process, origin, base feature, variables, ordered feature list with a count. Aim for 10 to 20 features (rule of thumb). If a simple part needs more than 30, plan again.
+4. **Write the plan**: process, origin, base feature, variables, ordered feature list with a count. Aim for 10 to 20 features, variables included (rule of thumb). If a simple part needs more than 30, plan again.
 5. **Set a budget**: `G.budget(30)`. Then create the variables.
 6. **Base sketch**: draw near true size, add geometric constraints, add dimensions last, reach `'defined'`.
 7. **Base feature**, then check its volume against your arithmetic.
 8. **Main features** (adds, then cuts), each tied to the origin planes or variables, not to small details.
 9. **Holes**, then **patterns and mirrors**.
 10. **Draft and shell**, if the process needs them. Then **fillets and chamfers**, last.
-11. **Name** the sketches and features. If a failed attempt is left in the tree, report it and ask before deleting it.
+11. **Name** the sketches, the features and the part (`renameFeature` does all three). If a failed attempt is left in the tree, report it and ask before deleting it.
 12. **Flex test**: change a driving variable, check errors, volume and symmetry, then change it back (section 8).
 13. **Report** what you built, the sizes you assumed, and anything you couldn't check.
 
@@ -35,6 +35,8 @@ Ask only when a wrong guess would make the part useless: the size of the thing i
 | How is it made? | Fixes walls, corners, draft, hole sizes | Assume FDM 3D printing for a one-off, and say so |
 | How big may it be? | Fixes the envelope | Smallest size that clears the interfaces |
 | What will change later? | Fixes which sizes become variables | Overall sizes, thickness, hole size |
+
+If it mates with a **standard part** (a motor size, a bearing, a profile), use that standard's published sizes, list them in your report, and ask the user to check them against the part they have. A size you only remember is an assumption.
 
 **Work outward from the interfaces.** Start with what is fixed and build material around it. A bracket isn't "60 by 40 with some holes". It is "two M5 screws, room for their heads, enough edge material, and a thickness that carries the load". The outline is a result.
 
@@ -54,7 +56,7 @@ Ask only when a wrong guess would make the part useless: the size of the thing i
 | Turned part | On the axis, at the seating face | The axis is free, and lengths start at the shoulder |
 | Part fitted to another part | The shared interface | A change on one side doesn't move the interface |
 
-**Stand the part as it is used.** Z up, bottom on the Top plane. Plane axes are Top (X, Y), Front (X, Z), Right (Y, Z).
+**Stand the part as it is used.** Z up, bottom on the Top plane, unless the part is symmetric top to bottom: then Top is its middle plane, and half of it lies below. Plane axes are Top (X, Y), Front (X, Z), Right (Y, Z).
 
 **Choose the base feature** by asking which single sketch explains most of the shape:
 - Same outline all the way through: **extrude** the outline. An L-bracket is one L, not two plates joined.
@@ -201,7 +203,8 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 - **Shell**: outer corners must be rounded first if you want a uniform wall at the corners.
 - **Patterns and mirrors**: model one, repeat the feature. `mirror({ features, plane })` repeats a boss or a cut on the other side, and `mirror({ parts, plane, operation: 'Add' })` turns half a part into a whole one that stays symmetric. Holes in one sketch are simpler with the sketch `mirror`.
 - **Fillets**: inner corners for strength, outer edges for hands. Larger first. Group equal radii in one feature.
-- **Chamfers**: on edges that lead a screw or shaft in, and on the bottom edges of printed parts.
+- **Which view shows an edge**: one where it is seen as a line, not end-on, with nothing in front of it, since the nearest edge is picked. Upright edges show in Front and Right, not in Top. For the far side there are `'Back'`, `'Left'` and `'Bottom'`, with the same `[u, v]` as Front, Right and Top. A block's four upright corners are two from Front and two from Back, in one feature. Don't mirror a fillet by itself: Onshape refuses that.
+- **Chamfers**: on edges that lead a screw or shaft in, and on the edges that lie on the print bed.
 
 ### Default sizes
 | Item | Value | Source |
@@ -237,7 +240,7 @@ If a supplier, a datasheet or the user gives a different number, use theirs.
 const r = await G.flexTest({ name: 'width', value: 60, parts: 'Part 1', centred: 'y', volumes: 33733.34 });
 // r.ok, or r.reason: 'Part 1 did not stay centred: its centre of mass moved from y = 0 to 10 mm'
 ```
-- `centred` names the axes along which the part should stay put (`'x'`, `'y'`, `'z'` or a list). This is the check that volume can't make: a plate that slides off centre has the same volume. It needs a material on the part, because Onshape shows no centre of mass without one: `await G.assignMaterial({ part: 'Part 1', material: 'Aluminum - 6061' })`, with the material that you planned for.
+- `centred` names the axes along which the part should stay put (`'x'`, `'y'`, `'z'` or a list). This is the check that volume can't make: a plate that slides off centre has the same volume. It needs a material on the part, because Onshape shows no centre of mass without one: `await G.assignMaterial({ part: 'Part 1', material: 'Aluminum - 6061' })`, with the material that you planned for (`'ABS'` for a printed part whose plastic is not known).
 - `volumes` is your own arithmetic for the new size. Leave it out only if you can't work it out.
 - If `r.restored` is false, the model is still at the test size. Set it back before you do anything else.
 
@@ -299,7 +302,7 @@ Do the same on Right with `center: [-10, 36]` and `about: 'u'`. The 36 is measur
 **Checks:** body 22,869.03 mm³, holes remove 570.20, corners remove 185.42, final **22,113.41**. Set `thk` to 8 and expect **28,741.54**. Run live from start to finish: 13 features, 22,113.41 at the end and 28,741.54 with `thk` 8, both as computed. (That run drew the base sketch by hand, with Equal for the second thickness, and used two fillets. The `profile` above was run on its own, with its fillet, and a fillet from several views on another part.) Both thicknesses must change and the back must stay on the wall plane. Change `width` to 60: the holes stay 20 apart and centred.
 
 ## 10. Worked example 2: printed enclosure with lid
-**Request:** "A box for a 60 × 40 × 20 electronics module, with a lid." **Reasoning.** Assume FDM. Wall 2 (S10). The module needs 0.5 around it (S10), so the inside is 41 wide. The lid needs four M3 screws. Bosses beside the module's ends keep the box narrow, and that makes the inside 78 long. Pilot hole 3 − 0.25 = 2.75 (S10), and at least 3 of plastic round it (S10), so the boss is Ø9. Lid holes: 3.4 + 0.25 = 3.65, so use 3.6. Base height is 2 floor + 20 module + 0.5 clearance + 2 lid lip + 0.5 spare = 25.
+**Request:** "A box for a 60 × 40 × 20 electronics module, with a lid." **Reasoning.** Assume FDM. Wall 2 (S10). The module needs 0.5 around it (S10), so the inside is 41 wide. The lid needs four M3 screws. Bosses beside the module's ends keep the box narrow, and that makes the inside 78 long. Pilot hole 3 − 0.25 = 2.75 (S10), and at least 3 of plastic round it (S10), so the boss is Ø9. Lid holes: 3.4 + 0.25 = 3.65. Base height is 2 floor + 20 module + 0.5 clearance + 2 lid lip + 0.5 spare = 25.
 
 **Origin and base:** centre of the footprint, bottom on Top. Extrude solid, shell from the top. **Variables:** `inner_l` 78, `inner_w` 41, `wall` 2, `base_h` 25, `outer_l` `'#inner_l + 2 * #wall'`, `outer_w` `'#inner_w + 2 * #wall'`, `boss_dx` `'#inner_l - 8 mm'`, `boss_dy` `'#inner_w - 8 mm'`, `lip_l` `'#boss_dx - 10 mm'`, `lip_w` `'#inner_w - 0.6 mm'`. So the outside is 82 × 45, and the bosses are 70 × 33 apart. Each boss overlaps the walls by 0.5 instead of just touching them, and clears the module by 0.5.
 
@@ -326,12 +329,12 @@ One Ø9 sizes all four, and the spacings follow `inner_l` and `inner_w`, so the 
 - Marker sketch on Rim with the same rules as the bosses, then `hole({ diameter: 2.75, end: 'Blind', depth: 12, … })`. If the volume doesn't drop, the hole went upward: use `opposite: true`.
 - Lid outline on Rim, same recipe as the base. Extrude 2.5, `operation: 'New'`.
 - Lip: `rectangle({ width: '#lip_l', height: '#lip_w', center: [0, 0] })`, 60 × 40.4. That is 0.3 a side (S9) and passes between the bosses. Extrude 2 with `flip: true`, `operation: 'Add'`, and scope the lid only.
-- Lid holes: marker sketch, `hole` Ø3.6 Through all, scope the lid.
+- Lid holes: marker sketch, `hole` Ø3.65 Through all, scope the lid.
 - Chamfer the bottom outside edge by 0.6 for the print bed (view `'Front'` at `[[20, 0]]`), and the lid's top edge.
 
 **Tree, 26 features:** 10 variables, base sketch, extrude, shell, boss sketch, bosses, plane, pilot sketch, pilots, lid sketch, lid, lip sketch, lip, lid-hole sketch, lid holes, 2 chamfers. That is two parts, still under 30.
 
-**Checks** (computed, before chamfers): block 91,713.50, after shell 18,337.19, with bosses 23,891.83, pilots remove 285.10. Lid with lip and holes 13,917.56. Set `inner_l` to 88 and expect base with bosses 25,711.83 and lid 15,850.56. The bosses must stay in the corners and the lip must stay centred. The holes should follow, because they sit on the marker sketches. No ports, vents or module mounts are modelled: ask where they go.
+**Checks** (computed, before chamfers): block 91,713.50, after shell 18,337.19, with bosses 23,891.83, pilots remove 285.10. Lid with lip and holes 13,914.71. Set `inner_l` to 88 and expect base with bosses 25,711.83 and lid 15,847.71. The bosses must stay in the corners and the lip must stay centred. The holes should follow, because they sit on the marker sketches. No ports, vents or module mounts are modelled: ask where they go.
 
 ## 11. Worked example 3: turned flanged bushing
 **Request:** "A bushing for a 12 mm shaft that bolts to a plate." **Reasoning.** It is round, so revolve one half section. The bore is nominally 12. A running fit needs a tolerance, so ask for the shaft's size and fit, and report 12.00 as nominal. Hub Ø30 gives a 9 mm wall. Four M5 screws on a Ø44 circle: the hole radius is 22, so an Ø8.5 head starts at 17.75 and clears the hub at 15. Flange Ø64 leaves 10 to the edge, which is 2 × 5 (S8). Flange 8 thick, total height 30.

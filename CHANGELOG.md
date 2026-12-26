@@ -2,6 +2,16 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.85.0
+
+- Features that add parts say which: `newParts: ['Part 82']`. The guide's way, comparing `parts()` before and after, missed the new part
+  in a long list, which has only the rows near the visible ones in the page.
+- Edges and faces can be picked from behind too: `view: 'Back'`, `'Left'` and `'Bottom'`, in the same mm as Front, Right and Top. The four
+  upright corners of a block are now one `fillet`.
+- A distance below or left of a plane is typed plainly: `#axis_off - 15.5 mm`, where it was `-(15.5 mm - #axis_off)`.
+- The skill and the design guide answer what two models asked that had only those files to design from: what each call returns, renaming a
+  part, material names, which view shows an edge, sizes of standard parts, and what `about: 'u'` mirrors.
+
 ## 0.84.0
 
 - A constraint is no longer lost beside a point that was just read. Onshape shows that point's constraint icons for about a second, and
