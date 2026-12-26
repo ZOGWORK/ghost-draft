@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { createRequire } from 'node:module';
@@ -164,6 +164,66 @@ describe('notices', () => {
 });
 
 describe('pointAt', () => {
+  // A canvas whose presses set the readout with take(x, y), and Space clears it when spaceDrops. The clock runs on by
+  // what is slept, so that waits can be read off it.
+  const canvasPage = (take, spaceDrops = true) => {
+    const page = setup('<canvas></canvas><div class="primary-measurements"></div>');
+    const { window, doc } = page;
+    const canvas = doc.querySelector('canvas');
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 400 });
+    const out = doc.querySelector('.primary-measurements');
+    let now = 1e6;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    window.setTimeout = (fn, ms) => { now += ms || 0; Promise.resolve().then(fn); };
+    const presses = [];
+    canvas.addEventListener('click', (e) => {
+      presses.push({ x: e.clientX, y: e.clientY, at: now });
+      out.textContent = take(e.clientX, e.clientY, presses);
+    });
+    const keys = [];
+    doc.addEventListener('keydown', (e) => {
+      keys.push(e.key);
+      if (e.key === ' ' && spaceDrops) out.textContent = '';
+    });
+    return { ...page, presses, keys, vp: { el: canvas, cx: 500, cy: 200 }, clock: () => now };
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it('lets go with Space, without a second press', async () => {
+    const { gd, vp, presses, keys } = canvasPage(() => 'Point:1.000mm2.000mm0.000mm');
+    expect(await gd.pointAt(vp, 10, 10)).toEqual([1, 2, 0]);
+    expect(presses.length).toBe(1);
+    expect(keys).toEqual([' ', 'Escape']);
+  });
+
+  it('presses once more, not as a double press, where Space leaves the selection', async () => {
+    const { gd, vp, presses } = canvasPage((x, y, all) => (all.length % 2 ? 'Point:1.000mm2.000mm0.000mm' : ''), false);
+    expect(await gd.pointAt(vp, 10, 10)).toEqual([1, 2, 0]);
+    expect(presses.length).toBe(2);
+    expect(presses[1].at - presses[0].at).toBeGreaterThanOrEqual(550);
+  });
+
+  it('gives up early when the press took something else, and waits in full for a readout that never comes', async () => {
+    const line = canvasPage(() => 'Length:20.000mm');
+    let from = line.clock();
+    expect(await line.gd.pointAt(line.vp, 10, 10)).toBe(null);
+    expect(line.clock() - from).toBeLessThan(1500);
+    vi.restoreAllMocks();
+    const none = canvasPage(() => '');
+    from = none.clock();
+    expect(await none.gd.pointAt(none.vp, 10, 10)).toBe(null);
+    expect(none.clock() - from).toBeGreaterThanOrEqual(2500);
+  });
+
+  it('waits for the constraint icons of a press close by, not of one further away (0.64.0)', async () => {
+    const { gd, vp, presses } = canvasPage(() => 'Point:1.000mm2.000mm0.000mm');
+    await gd.pointAt(vp, 0, 0);
+    await gd.pointAt(vp, 0, -30);
+    await gd.pointAt(vp, 200, -30);
+    expect(presses[1].at - presses[0].at).toBeGreaterThanOrEqual(1300);
+    expect(presses[2].at - presses[1].at).toBeLessThan(1000);
+  });
+
   it('parses the selection readout and presses the point again to deselect it', async () => {
     const { window, doc, gd } = setup('<canvas></canvas><div class="primary-measurements"></div>');
     const canvas = doc.querySelector('canvas');
@@ -1758,6 +1818,51 @@ describe('small rounded corners (0.53.0)', () => {
       expect(Math.PI - angle).toBeGreaterThan(0.02);
     }
   });
+
+  // A fake sketch: Line draws two segments, Sketch fillet adds a third step, Undo takes one back. foreign: spots with
+  // another sketch's point; blind: the line is drawn but never read.
+  const helperPage = ({ foreign = [], blind = false } = {}) => {
+    const page = setup('<div class="tool" data-bs-original-title="Line (l)"></div>' +
+      '<div class="tool" data-bs-original-title="Sketch fillet (shift+f)"></div><canvas></canvas><div class="primary-measurements"></div>');
+    const { window, doc, gd } = page;
+    window.setTimeout = (fn) => fn();
+    const canvas = doc.querySelector('canvas');
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 400, right: 1000, bottom: 400 });
+    const out = doc.querySelector('.primary-measurements');
+    const s = { steps: 1, line: [], undos: 0 };
+    let mode = null;
+    gd.findTool('Line').addEventListener('click', () => { mode = 'line'; });
+    gd.findTool('Sketch fillet').addEventListener('click', () => { mode = 'fillet'; });
+    gd.findTool('Undo').addEventListener('click', () => { s.undos += 1; s.steps -= 1; });
+    doc.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') mode = null;
+      if (e.key !== 'Shift') out.textContent = '';
+    });
+    canvas.addEventListener('click', (e) => {
+      const at = [e.clientX - 500, e.clientY - 200];
+      if (mode === 'line') {
+        s.line.push(at);
+        if (s.line.length > 1) s.steps += 1;
+      } else if (mode === 'fillet') s.steps += 1;
+      else if (foreign.some((p) => Math.hypot(p[0] - at[0], p[1] - at[1]) < 6)) out.textContent = 'Point:14.141mm95.178mm0.000mm';
+      else if (!blind && s.steps > 1 && Math.abs(at[1] - s.line[0][1]) < 2 && at[0] > s.line[0][0] && at[0] < s.line[1][0]) out.textContent = 'Length:15.000mm';
+    });
+    return { ...page, s, frame: { size: [1000, 400], pxPerMm: 4 } };
+  };
+
+  it('undoes the whole helper line, and draws it clear of points of other sketches (0.64.0)', async () => {
+    const { gd, s, frame } = helperPage({ foreign: [[-290, 120]] });
+    const r = await gd.primeRadius(frame, [], '6 mm');
+    expect(s.line[1]).toEqual([0, 120]);
+    expect(r.undone).toBe(3);
+    expect(s.steps).toBe(1);
+  }, 60000);
+
+  it('says that the sketch changed when the helper line cannot be read after drawing it (0.64.0)', async () => {
+    const { gd, s, frame } = helperPage({ blind: true });
+    expect(await gd.primeRadius(frame, [], '6 mm')).toMatchObject({ ok: false, sketchModified: true, undone: 0, reason: expect.stringMatching(/not found/) });
+    expect([s.undos, s.steps]).toEqual([0, 3]);
+  }, 60000);
 
   it('presses a corner under the drag handle from beyond it, and others where they are', () => {
     const { gd } = setup();

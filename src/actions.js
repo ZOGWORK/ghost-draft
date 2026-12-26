@@ -434,6 +434,9 @@ function createActions(doc, win, SEL, reader) {
     dispatch(vp.el, mouseEvent('mousemove', init));
   }
 
+  // Two presses in one place within half a second are a double press, which opens or selects something else.
+  let lastPress = { at: 0, x: NaN, y: NaN };
+
   /** Press the viewport at a point given in px from its centre, moving the pointer there first. */
   async function pressCanvas(vp, dx, dy, beforePress, double = false) {
     // Never on the view cube: that turns the view, and every press after it is in the wrong place. The caller finds
@@ -444,9 +447,23 @@ function createActions(doc, win, SEL, reader) {
     const y = vp.cy + dy;
     move(vp, x, y);
     await sleep(120);
+    const since = Date.now() - lastPress.at;
+    if (since < 550 && Math.hypot(x - lastPress.x, y - lastPress.y) < 8) await sleep(550 - since);
+    lastPress = { at: Date.now(), x, y };
     if (beforePress) beforePress();
     press(vp.el, { x, y, target: vp.el, double, shift: shiftHeld });
     await sleep(250);
+  }
+
+  /**
+   * Wait until the constraint icons of the last press are gone, before a press beside it that is read. Onshape shows a
+   * corner's icons about 40 px from it until 1.2 s after the press, and an icon takes the press meant for what lies under
+   * it (read live 2026-12-25: a bracket's corner 30 px from the one before read nothing, five times out of five).
+   */
+  async function iconsGone(vp, dx, dy) {
+    const since = Date.now() - lastPress.at;
+    const far = Math.hypot(vp.cx + dx - lastPress.x, vp.cy + dy - lastPress.y);
+    if (since < 1300 && far >= 8 && far < 70) await sleep(1300 - since);
   }
 
   /**
@@ -1010,38 +1027,60 @@ function createActions(doc, win, SEL, reader) {
 
   const readout = () => reader.text(doc.querySelector(SEL.selectionReadout));
 
-  // Whether Escape dropped the selection the last time. In some browsers it never does (read live 2026-12-25), and a
-  // full second's wait for it at every read made up a fifth of the time a slot took.
-  let escapeDrops = true;
+  /**
+   * Let go of everything selected with Space, Onshape's own key for it: the readout is empty about 0.1 s later (read live
+   * 2026-12-25), where Escape does nothing in some browsers. Returns whether it is empty.
+   */
+  async function letGo() {
+    // Sent to a focused field the key would be typed into it.
+    if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.blur) doc.activeElement.blur();
+    key(' ');
+    return !!(await waitFor(() => !readout(), 500, 30));
+  }
 
   /**
-   * Drop what a press at (x, y) selected. Escape first: a second press on the same spot within half a second is a
-   * double press, which can leave a selection behind and spoil the next read (seen live: one corner in a row of
-   * profile corners read nothing). A press is the fallback where Escape leaves the readout showing (seen live: a
-   * circle left selected blocked the next extrude's selection check).
+   * What the readout shows for a press once fits(text) says it is the one asked for, or null. A press that took something
+   * else is known by its own readout staying: the full wait is only for a readout that never comes.
+   */
+  async function readoutFor(fits, wait) {
+    let other = '';
+    let since = 0;
+    const r = await waitFor(() => {
+      const text = readout();
+      if (text && fits(text)) return { text };
+      if (!text || text !== other) {
+        other = text;
+        since = Date.now();
+        return null;
+      }
+      return Date.now() - since >= 500 ? { text: null } : null;
+    }, wait, 50);
+    return r ? r.text : null;
+  }
+
+  /**
+   * Drop what a press at (x, y) selected: Space, and Escape for a tool that is still on. The same press again is the
+   * fallback, for a selection that stays (seen live: a circle left selected blocked the next extrude's selection check).
    */
   async function deselect(vp, x, y) {
+    const dropped = await letGo();
     key('Escape');
-    escapeDrops = !!(await waitFor(() => !readout(), escapeDrops ? 1000 : 200));
-    if (!escapeDrops) {
-      await sleep(400);
-      if (readout()) {
-        await pressCanvas(vp, x, y);
-        await waitFor(() => !readout(), 1000);
-      }
+    if (!dropped) {
+      await pressCanvas(vp, x, y);
+      await waitFor(() => !readout(), 1000);
     }
-    await sleep(200);
+    await sleep(100);
   }
 
   /**
    * Model coordinates [x, y, z] in mm of the sketch point under a viewport press, read from Onshape's
-   * selection readout ("Point: 0.000mm 19.060mm -24.919mm"). Presses the point again afterwards to
-   * deselect it, since selections in a sketch accumulate. null when the press did not select exactly one
-   * point.
+   * selection readout ("Point: 0.000mm 19.060mm -24.919mm"). Lets go of it afterwards, since selections in a
+   * sketch accumulate. null when the press did not select exactly one point.
    */
   async function pointAt(vp, x, y, wait = 2500) {
+    await iconsGone(vp, x, y);
     await pressCanvas(vp, x, y);
-    const text = await waitFor(() => (/^Point:/.test(readout()) ? readout() : null), wait);
+    const text = await readoutFor((t) => /^Point:/.test(t), wait);
     await deselect(vp, x, y);
     if (!text) return null;
     const nums = (text.match(/-?[\d.]+(?=\s*mm)/g) || []).map(Number);
@@ -1060,8 +1099,9 @@ function createActions(doc, win, SEL, reader) {
 
   /** The selection readout for a press at (x, y) once it matches pattern (any text when none), or null. */
   async function readoutAt(vp, x, y, pattern, wait = 2500) {
+    await iconsGone(vp, x, y);
     await pressCanvas(vp, x, y);
-    const text = await waitFor(() => (readout() && (!pattern || pattern.test(readout())) ? readout() : null), wait);
+    const text = await readoutFor((t) => !pattern || pattern.test(t), wait);
     await deselect(vp, x, y);
     return text;
   }
@@ -2800,16 +2840,14 @@ function createActions(doc, win, SEL, reader) {
     };
     // Press until a point gives this entity's own readout; a press on a dimension's text or another
     // entity is let go and the next point tried. Returns the point in px, or null.
-    // Let go of what a press at px selected: Escape, then the same press again where Escape leaves a
-    // sketch entity selected (as in readoutAt).
+    // Let go of what a press at px selected, as deselect does; px null when nothing was pressed here.
     const release = async (px) => {
-      key('Escape');
-      if (!(await waitFor(() => !readout(), 1000)) && px) {
-        await sleep(400);
-        await pressCanvas(vp, px[0], px[1]);
-        await waitFor(() => !readout(), 1000);
+      if (px) await deselect(vp, px[0], px[1]);
+      else {
+        await letGo();
+        key('Escape');
+        await sleep(100);
       }
-      await sleep(200);
       return !readout();
     };
     // Not clearSelection: the open sketch's own row stays selected in the feature list (seen live), so it
@@ -2818,6 +2856,7 @@ function createActions(doc, win, SEL, reader) {
       if (readout() && !(await release(null))) return null;
       for (const p of e.at) {
         const px = toPx(frame, p);
+        await iconsGone(vp, px[0], px[1]);
         await pressCanvas(vp, px[0], px[1]);
         const text = await waitFor(() => readout() || null, 2000);
         if (readoutFits(e, text)) return px;
@@ -5926,19 +5965,25 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * Make `text` the radius that Sketch fillet tries first, where the one it has does not fit: a bent line is drawn in
-   * an empty spot, rounded with it, and undone. The spot is read before, and the undoing stops as soon as it reads as
-   * it did, so nothing drawn earlier is taken back. Returns { ok, undone } or { ok: false, reason, sketchModified }.
+   * an empty spot, rounded with it, and undone. The spot has to read empty before and as a line once it is drawn: only
+   * then does a spot that no longer reads as one mean that the line is gone (seen live 2026-12-25: a point of another
+   * sketch lay there, and the line stayed). Nothing drawn earlier is taken back. Returns { ok, undone } or { ok: false, reason, sketchModified }.
    */
   async function primeRadius(frame, avoid, text) {
     const vp = viewport();
-    const isCurve = async ([x, y]) => SEL.lengthReadout.test((await readoutAt(vp, x, y, null, 600)) || '');
-    const middle = ([a, b]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const at600 = async ([x, y]) => (await readoutAt(vp, x, y, null, 600)) || '';
+    const isCurve = async (p) => SEL.lengthReadout.test(await at600(p));
+    // Nothing, or the face of a closed shape, which does not take a press meant for a line on it.
+    const isEmpty = async (p) => /^(Area|$)/.test(await at600(p));
+    // Where each leg is looked for: 20 px from its free end, so clear of the fillet (at most 30 px of the 60).
+    const marksOf = ([a, b, c]) => [[a, b], [c, b]].map(([end, bend]) => [0, 1].map((i) => end[i] + (bend[i] - end[i]) / 3));
     const spots = [0.3, 0, -0.3].flatMap((v) => [-0.25, 0, 0.2].map((u) => [u * frame.size[0], v * frame.size[1]]));
     let line = null;
     for (const at of spots) {
       const pts = bentLine(at, lastRadius() * frame.pxPerMm);
       if (!onCanvas(frame, pts) || avoid.some((p) => Math.hypot(p[0] - at[0], p[1] - at[1]) < 90)) continue;
-      if ((await isCurve(middle(pts))) || (await isCurve(middle(pts.slice(1))))) continue;
+      const [m1, m2] = marksOf(pts);
+      if (!(await isEmpty(m1)) || !(await isEmpty(m2))) continue;
       line = pts;
       break;
     }
@@ -5950,6 +5995,9 @@ function createActions(doc, win, SEL, reader) {
     });
     key('Escape');
     await sleep(300);
+    const marks = marksOf(line);
+    const drawn = async () => (await isCurve(marks[0])) || (await isCurve(marks[1]));
+    if (!(await drawn())) return { ok: false, sketchModified: true, undone: 0, reason: 'the line drawn for it was not found' };
     await activate(SEL.sketchTools.fillet);
     await sleep(300);
     const [x, y] = line[1];
@@ -5964,15 +6012,16 @@ function createActions(doc, win, SEL, reader) {
     }
     key('Escape');
     await sleep(300);
-    // The first leg goes last: once it is gone, all of the line is.
-    const first = [line[0][0] + 12, line[0][1]];
+    // The last step is this line's own, so one is always undone; then until neither leg is there.
     let undone = 0;
-    while (undone < 8 && (await isCurve(first))) {
+    let left = true;
+    while (left && undone < 8) {
       await activate(SEL.tools.undo);
       await sleep(900);
       undone += 1;
+      left = await drawn();
     }
-    if (await isCurve(first)) return { ok: false, sketchModified: true, undone, reason: 'the line drawn for it could not be undone' };
+    if (left) return { ok: false, sketchModified: true, undone, reason: 'the line drawn for it could not be undone' };
     return settled.box ? { ok: true, undone } : { ok: false, undone, reason: 'no radius box opened there either' };
   }
 
@@ -7267,7 +7316,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, sumText, placingEdge, slotTwin, seenBox, bentLine, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, boltHoles, boltHold, boltProblem, boltRims, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, sumText, placingEdge, slotTwin, seenBox, bentLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),

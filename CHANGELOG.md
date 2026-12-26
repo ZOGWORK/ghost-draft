@@ -2,6 +2,18 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.64.0
+
+- Sketching is faster. Every point and size that is read back is now let go with Onshape's own key for it (Space), which takes 0.1 s,
+  where Escape did nothing in some browsers and the point had to be pressed again. A six-sided bracket outline takes 120 s instead
+  of 181, a slot 73 s instead of 81, `zoomTo` 21 s instead of 33.
+- Fixed: `sketchFillet` could leave its helper line in the sketch and still say `ok: true`, with the sketch underdefined. It draws one
+  to set a radius smaller than the last one used, and looked for it on a spot where another sketch had a point. The spot now has
+  to be empty before and show the line after, and both ends of it are checked when it is undone.
+- A press that is read, up to 70 px from the one before, waits until the constraint icons of that one are gone: such an icon
+  could cover the next corner and take the press.
+- Two presses on one spot are never sent as a double press.
+
 ## 0.63.0
 
 - `shapes` draws a bolt circle: `{ boltCircle: { count, pitchDiameter, diameter, center, angle } }`. The holes sit on the corners of
