@@ -196,6 +196,22 @@ describe('pointAt', () => {
     expect(keys).toEqual([' ', 'Escape']);
   });
 
+  it('lets go of what is still selected before it presses, so an earlier point is not read again (0.76.0)', async () => {
+    // As Onshape does: the readout changes some time after the press, and shows the earlier selection until then.
+    const { window, doc, gd, vp } = canvasPage(() => out.textContent);
+    const out = doc.querySelector('.primary-measurements');
+    out.textContent = 'Point:60.000mm30.000mm0.000mm';
+    vp.el.addEventListener('click', () => window.setTimeout(() => { out.textContent = 'Point:30.000mm30.000mm0.000mm'; }, 230));
+    expect(await gd.pointAt(vp, 10, 10)).toEqual([30, 30, 0]);
+  });
+
+  it('reads nothing when what is selected stays selected (0.76.0)', async () => {
+    const { doc, gd, vp, presses } = canvasPage(() => 'Point:1.000mm2.000mm0.000mm', false);
+    doc.querySelector('.primary-measurements').textContent = 'Point:60.000mm30.000mm0.000mm';
+    expect(await gd.pointAt(vp, 10, 10)).toBe(null);
+    expect(presses.length).toBe(0);
+  });
+
   it('presses once more, not as a double press, where Space leaves the selection', async () => {
     const { gd, vp, presses } = canvasPage((x, y, all) => (all.length % 2 ? 'Point:1.000mm2.000mm0.000mm' : ''), false);
     expect(await gd.pointAt(vp, 10, 10)).toEqual([1, 2, 0]);
@@ -2967,6 +2983,33 @@ describe('circles lined up with earlier ones (0.60.0)', () => {
     expect(gaps(own, [w])[0]).toEqual(['u from the left edge of shape 0', 10, '(#w - (#w - 20 mm)) / 2', 50]);
     expect(gaps({ ...own, typed: { center: own.typed.center } }, [w])[0][2]).toBe('(#w - 60 mm) / 2');
     expect(gaps(holes, [w])[0]).toBeUndefined();
+  });
+
+  it('gives a slot by its middle and length, tied like holes are (0.76.0)', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 9 Sketch plane Top plane</div>');
+    const slot = { center: [40, 20], length: 30, width: 8 };
+    expect(gd.slotEnds(slot)).toMatchObject({ from: [25, 20], to: [55, 20], width: 8, span: 30, typed: { from: [undefined, undefined], to: [undefined, undefined] } });
+    expect(gd.slotEnds({ ...slot, along: 'v' })).toMatchObject({ from: [40, 5], to: [40, 35] });
+    const typed = { length: '#l', center: ['#c', '#h / 2'] };
+    expect(gd.slotEnds({ ...slot, typed })).toMatchObject({ span: '#l', typed: { from: ['#c - #l / 2', '#h / 2'], to: ['#c + #l / 2', '#h / 2'] } });
+    expect(gd.slotEnds({ ...slot, center: [0, 20], typed: { length: '#l - 2 mm' } }).typed.from[0]).toBe('-(#l - 2 mm) / 2');
+    // The outline closes smoothly round both ends.
+    const plan = gd.planProfile(gd.slotOutline(gd.slotEnds(slot)));
+    expect(plan.ok).toBe(true);
+    expect(plan.area).toBeCloseTo(30 * 8 + Math.PI * 16, 9);
+    // In the middle of a plate: from the left edge to the nearer end, from the lower edge to the centre line.
+    const plate = { rectangle: { width: 80, height: 50, center: [40, 20], typed: { height: '#h' } } };
+    const related = gd.centredIn(gd.boxOf('slot', slot), [plate], 1);
+    expect(related.map((r) => [r.name, r.mm, r.text])).toEqual([['u from the left edge of shape 0', 25, undefined], ['v from the bottom edge of shape 0', 25, '#h / 2']]);
+    // Its side at Onshape's 20 mm would lie on an edge 10 mm away: pressed beside it, where there is room.
+    const low = { target: { rectangle: { width: 80, height: 50, center: [40, 20] } }, edge: 'bottom' };
+    expect(gd.edgeBeside(low, [15, 5], [35, 5], 10, 2)).toEqual([62.5, -5]);
+    expect(gd.edgeBeside(low, [10, 5], [70, 5], 10, 2)).toBeUndefined();
+    const why = async (o) => (await gd.shapes([{ slot: { ...slot, ...o } }])).reason;
+    expect(await why({ length: undefined })).toMatch(/Shape 0: a slot needs center/);
+    expect(await why({ along: 'x' })).toMatch(/along: 'u' or 'v'/);
+    expect(await why({ construction: true })).toMatch(/cannot be construction/);
+    expect(await why({ center: [{ of: 2, edge: 'left', by: 4 }, 0] })).toMatch(/of must be the index of an earlier rectangle/);
   });
 
   it('refuses align on a profile, and what is not true or false', async () => {

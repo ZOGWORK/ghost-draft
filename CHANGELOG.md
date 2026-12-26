@@ -2,6 +2,14 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.76.0
+
+- `shapes` draws slots: `{ slot: { center, length, width, along: 'u' | 'v' } }`, with `length` between the centres of the round ends.
+  In a plate away from the Origin it belongs to that plate, as holes and windows do: with the plate's `center`, or with
+  `{ of: 0, edge: 'top', by: 10 }`, it is dimensioned from the plate's edges and moves with it. On the Origin it is held Symmetric.
+- A point is not read as the one before it any more. On a busy page Onshape can take more than half a second to let go of a point; the
+  next read then returned that point again, and a slot that was exact was refused. Every read now starts with nothing selected.
+
 ## 0.75.0
 
 - Corner holes, pockets and windows in `shapes` belong to the plate they are in. `cornerCircles` or a `rectangle` with the same `center`
