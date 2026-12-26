@@ -2,6 +2,17 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.77.0
+
+- `shapes` draws polygons: `{ polygon: { sides, diameter, center } }`, one edge flat along the bottom, `diameter` across the circle
+  touching every edge. On the `center` of an earlier circle it is drawn on that centre and held there; level with or upright from an
+  earlier circle or polygon it is held Horizontal or Vertical to it; one of the same size is Equal to the first.
+- A circle, a bolt circle or a polygon in the middle of a plate away from the Origin is measured from the plate's left and lower edge
+  and moves with it, as corner holes, windows and slots do. `align: false` measures from the planes.
+- A hole can go inside a polygon. The label of its diameter was put 40 px from the hole whatever was there, and on the polygon's edge
+  Onshape took that edge instead. The label now goes where nothing else is drawn.
+- A shape can be measured from a polygon's centre: `{ of: 1, by: 20 }`.
+
 ## 0.76.0
 
 - `shapes` draws slots: `{ slot: { center, length, width, along: 'u' | 'v' } }`, with `length` between the centres of the round ends.

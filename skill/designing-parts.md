@@ -102,7 +102,8 @@ A drawn rectangle has 4 left: width, height and two for position. A person spend
 | Circle at the origin | Coincident with Origin (`circle({center: [0, 0]})` does this) | Two zero dimensions |
 | Level or upright line | Horizontal or Vertical | A 0° or 90° angle, or matching end heights |
 | Same-size holes, arcs, sides | Equal, with one dimension on the group | The same number typed on each |
-| Hole centred on a rounded end, bolt circle round a bore | Concentric | Two distances |
+| Hole centred on a rounded end, bolt circle round a bore, nut pocket on its screw hole | Concentric, or the same centre point: `shapes` does this for shapes with the same `center` | Two distances |
+| Hole in the middle of a plate | Half the plate's sizes from its edges: `shapes` does this for the plate's own `center` | Its distances from the planes |
 | Holes in a row or a column | Horizontal or Vertical between the centres: `shapes` does this for circles with the same `v` or `u` | The same distance on each |
 | Line running into an arc | Tangent at both ends of the arc: `profile` does this where the points are smooth | Guessed end points |
 | Rounded corner in an outline | Its radius, and Equal for the next corner of that size: `profile` does this | Two distances to the ends of the arc |
@@ -148,7 +149,7 @@ Best first: the feature that does the work (hole to hole, or hole to the face th
 | `mirror`, `pattern` in `shapes` | Matching holes. A mirrored circle is Equal to its original and Symmetric about the plane | Can't take a mirror, a pattern or construction shapes. Other shapes are mirrored about a helper line that adds two dimensions |
 | `cornerCircles` in `shapes` | Four matching holes or bosses at the corners of a rectangle: two spacings and one Ø, centred with the rectangle | `width` and `height` are the spacings between centres, not the plate. Draw them after the plate, with the same `center`: off the Origin they are then measured from its edges and move with it. Can't be mirrored or patterned |
 | `boltCircle` in `shapes` | Three or more equal holes round a centre: a pitch Ø and a hole Ø, in the same sketch as the flange's outline and bore | Draw it after the outline, with the same `center`: it is then Concentric to it and moves with it. Give the pitch circle its own variable: it matches the other part, not the flange. Two holes: a circle and its `mirror` |
-| `slot`, `polygon` | Slots and hexagons. A slot whose ends mirror each other about a plane is held centred on it. `width` and `diameter` take a number, a variable or an expression, and so do a polygon's `center` and a slot's `from` and `to` | Elsewhere they are placed by plane distances. A slot in a plate goes in `shapes` after the plate, as `{ slot: { center, length, width, along } }`: with the plate's `center`, or `{ of: 0, edge: 'top', by: 10 }`, it is measured from the plate's edges and moves with it |
+| `slot`, `polygon` | Slots and hexagons. A slot whose ends mirror each other about a plane is held centred on it. `width` and `diameter` take a number, a variable or an expression, and so do a polygon's `center` and a slot's `from` and `to` | Elsewhere they are placed by plane distances. A slot in a plate goes in `shapes` after the plate, as `{ slot: { center, length, width, along } }`: with the plate's `center`, or `{ of: 0, edge: 'top', by: 10 }`, it is measured from the plate's edges and moves with it. So does `{ polygon: { sides, diameter, center } }`; for a nut pocket give it the `center` of its screw hole, after the hole |
 
 If plane distances are the sizes you want, or nothing will ever change, use the quick action. Otherwise draw the shape and constrain it yourself with the recipe below.
 

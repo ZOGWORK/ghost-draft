@@ -2134,7 +2134,7 @@ describe('circles placed from an edge or another circle (0.65.0)', () => {
     const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
     const why = async (center, extra = {}) => (await gd.shapes([plate, hole, { mirror: { of: 1, about: 'v' } }, { circle: { diameter: 6, center, ...extra } }])).reason;
     expect(await why([{ of: 4, by: 8 }, 0])).toMatch(/^Shape 3: center: of must be the index of an earlier/);
-    expect(await why([{ of: 2, by: 8 }, 0])).toMatch(/of must be the index of an earlier rectangle or circle/);
+    expect(await why([{ of: 2, by: 8 }, 0])).toMatch(/of must be the index of an earlier rectangle, circle or polygon/);
     expect(await why([{ of: 0, edge: 'top', by: 8 }, 0])).toMatch(/u needs edge: 'left' or 'right' of rectangle 0/);
     expect(await why([0, { of: 0, by: 8 }])).toMatch(/v needs edge: 'bottom' or 'top'/);
     expect(await why([{ of: 0, edge: 'toString', by: 8 }, 0])).toMatch(/u needs edge/);
@@ -2142,7 +2142,7 @@ describe('circles placed from an edge or another circle (0.65.0)', () => {
     expect(await why([{ of: 0, edge: 'left', by: 60 }, 0])).toMatch(/less than 60 mm/);
     expect(await why([{ of: 0, edge: 'left' }, 0])).toMatch(/by must be a number of mm/);
     expect(await why([{ of: 0, edge: 'left', by: '#nope' }, 0])).toMatch(/#nope/);
-    expect(await why([{ of: 1, by: 0 }, 0])).toMatch(/give both circles the same u/);
+    expect(await why([{ of: 1, by: 0 }, 0])).toMatch(/give both shapes the same u/);
     expect(await why([{ of: 1, edge: 'left', by: 9 }, 0])).toMatch(/shape 1 is a circle/);
     // A good one gets as far as looking for the view.
     await expect(gd.shapes([plate, { circle: { diameter: 6, center: [{ of: 0, edge: 'right', by: '8 mm' }, 0] } }])).rejects.toThrow(/No 3D viewport/);
@@ -3010,6 +3010,64 @@ describe('circles lined up with earlier ones (0.60.0)', () => {
     expect(await why({ along: 'x' })).toMatch(/along: 'u' or 'v'/);
     expect(await why({ construction: true })).toMatch(/cannot be construction/);
     expect(await why({ center: [{ of: 2, edge: 'left', by: 4 }, 0] })).toMatch(/of must be the index of an earlier rectangle/);
+  });
+
+  it('measures a round shape in the middle of a plate from the plate (0.77.0)', () => {
+    const { gd } = setup();
+    const plate = { rectangle: { width: 80, height: 50, center: [45, 30], typed: { width: '#w' } } };
+    const from = (kind, o, list = [plate]) => gd.centredIn(gd.boxOf(kind, o), list, 1).map((r) => r && [r.name, r.mm, r.text]);
+    const middle = [['u from the left edge of shape 0', 40, '#w / 2'], ['v from the bottom edge of shape 0', 25, undefined]];
+    expect(from('circle', { diameter: 10, center: [45, 30] })).toEqual(middle);
+    expect(from('polygon', { sides: 6, diameter: 10, center: [45, 30] })).toEqual(middle);
+    expect(from('boltCircle', { count: 4, pitchDiameter: 30, diameter: 5, center: [45, 30] })).toEqual(middle);
+    // Level with its middle only, or no plate round it.
+    expect(from('circle', { diameter: 10, center: [20, 30] })).toEqual([undefined, middle[1]]);
+    expect(from('circle', { diameter: 10, center: [45, 30] }, [])).toEqual([undefined, undefined]);
+    // Its own diameter as text has nothing to do with where the centre is.
+    expect(from('circle', { diameter: 10, center: [45, 30], typed: { diameter: '#d' } })).toEqual(middle);
+  });
+
+  it('knows a polygon\'s corners and where its circle can be pressed (0.77.0)', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 9 Sketch plane Top plane</div>');
+    const hex = { sides: 6, diameter: 20, center: [30, 10] };
+    const corners = gd.polygonCorners(hex);
+    expect(corners.length).toBe(6);
+    expect(corners[0][0]).toBeCloseTo(30 + 10 * Math.tan(Math.PI / 6), 9);
+    expect(corners[0][1]).toBeCloseTo(0, 9);
+    expect(gd.planProfile({ points: corners }).area).toBeCloseTo(2 * Math.sqrt(3) * 100, 6);
+    // Towards the lower left corner, 1.34 mm from the edges beside it: too close at 5 px/mm.
+    expect(gd.polygonRim(hex, 5)).toBe(null);
+    const [u, v] = gd.polygonRim(hex, 6);
+    expect(u).toBeCloseTo(25, 9);
+    expect(v).toBeCloseTo(10 - 10 * Math.cos(Math.PI / 6), 9);
+    const why = async (o, more = []) => (await gd.shapes([{ polygon: { ...hex, ...o } }, ...more])).reason;
+    expect(await why({ sides: 2 })).toMatch(/^Shape 0: polygon: sides must be/);
+    expect(await why({ diameter: 0 })).toMatch(/diameter must be/);
+    expect(await why({ construction: true })).toMatch(/cannot be construction/);
+    expect(await why({ align: 1 })).toMatch(/align is for a circle, boltCircle, polygon/);
+    expect(await why({ equal: 'no' })).toMatch(/equal is for a circle or polygon/);
+    expect(await why({}, [{ mirror: { of: [0], about: 'u' } }])).toMatch(/mirror of construction/);
+    expect(await why({}, [{ circle: { diameter: 4, center: [{ of: 0, edge: 'left', by: 4 }, 0] } }])).toMatch(/shape 0 is a polygon/);
+    // On the same centre as a polygon and a circle: the circle, whose rim can be picked.
+    const lined = [{ center: [30, 10], diameter: 20, polygon: true }, { center: [30, 10], diameter: 8 }];
+    expect(gd.circleTies([30, 10], undefined, lined)).toEqual({ both: lined[1] });
+    expect(gd.circleTies([30, 10], undefined, lined.slice(0, 1))).toEqual({ both: lined[0] });
+    expect(gd.circleTies([50, 10], undefined, lined).v).toBe(lined[0]);
+    // A hole can be measured from a polygon's centre as from a circle's.
+    expect(gd.relatedTo({ of: 0 }, 0, [{ polygon: hex }], 15).at).toBe(45);
+  });
+
+  it('keeps the label of a diameter off what is drawn already (0.77.0)', () => {
+    const { gd } = setup();
+    const places = (clear) => gd.diameterSpots(0, 0, 60, clear).map((s) => s.place.map(Math.round));
+    // Nothing near: 40 px out, up and to the right first, then the other corners.
+    expect(places()).toEqual([[71, -71], [-71, -71], [-71, 71], [71, 71]]);
+    // Inside a circle of 100 px: further out on every side. Pressed on the circle all the same.
+    const ring = (p) => Math.abs(Math.hypot(...p) - 100);
+    expect(places(ring)[0]).toEqual([88, -88]);
+    expect(gd.diameterSpots(0, 0, 60, ring)[0].at.map(Math.round)).toEqual([42, -42]);
+    // A line above only: below, as close as ever.
+    expect(places((p) => (p[1] < 0 ? 3 : 50))[0]).toEqual([-71, 71]);
   });
 
   it('refuses align on a profile, and what is not true or false', async () => {

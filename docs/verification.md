@@ -16,6 +16,26 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Polygons in `shapes`, and round shapes tied to their plate (0.77.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), on Top, default planes hidden. Volumes in
+mm³ after a 4 mm extrude. `#gd_w` is 80 mm, `#gd_s` 10.
+
+| Check | Result |
+| --- | --- |
+| `rectangle` `#gd_w` × 50 on `['#gd_w / 2 + 5 mm', 30]`; `circle` Ø 8 and a hexagon of 20 on the same center; a hexagon of 20 on `[{ of: 0, edge: 'right', by: 14 }, 30]`; a square of 14 on [18, 18] | `defined`, 148 s. The hole is `#gd_w / 2` and 25 from the plate's edges, the second hexagon Equal to the first and Horizontal to the hole. Sketch 86, Extrude 83, Part 75: 12444.71871, computed 12444.7187. The first hexagon was held with Concentric here, which 0.77.0 no longer uses |
+| 70 × 50 plate on [45, 30]; hexagon of `#gd_s * 2`, hole Ø 8 and 4 holes Ø 5 on Ø 40 on the same center | `defined`, 174 s; the hole is held on the hexagon's centre. Sketch 87, Extrude 84, Part 76: 12300.20009, computed 12300.2001 |
+| the plate's 5 mm from the plane changed to 25 with `editDimension` | 12300.20009 again: everything moved with the plate (left behind, two holes and the hexagon would cut its edge) |
+| 70 × 50 plate, hexagon of 24, hole Ø 10 and 4 holes Ø 5 on Ø 44 on one center; a hexagon of 7 on `[{ of: 2, by: 28 }, 30]` | `defined`, 188 s; 35 and 25 are given once, the bolt circle is Concentric to the hole, the small hexagon Horizontal to it with its size typed as 3.5 up from its lower edge; cancelled |
+| no plate: hole Ø 10 on [45, 30], hexagon of 24 on the same center, a second one on `[{ of: 0, by: -32 }, 30]` | `defined`, 78 s; held on the hole's centre, then Equal and Horizontal; cancelled |
+
+What was wrong before it worked: the Ø 8 hole in the hexagon got no diameter, because its label lay on the hexagon's edge on every side.
+Then Concentric between the hole and the hexagon's circle, pressed 10 px from a corner, took the corner. It was refused both times. The
+hole is now drawn on the hexagon's centre with Onshape's snapping on, and what is held there is not dimensioned again.
+
+Not run live: `align: false` and `equal: false` on a polygon, a polygon upright from a circle, a circle measured from a polygon, a bolt
+circle on a polygon without a hole, and planes other than Top.
+
 ## Slots in `shapes`, tied to their plate (0.76.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), on Top, default planes hidden. Volumes in
