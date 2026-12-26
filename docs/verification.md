@@ -16,6 +16,25 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Circles lined up by constraints (0.60.0)
+
+Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows, Top plane at about 8 px/mm. One `shapes` call
+(`Sketch 68`, 204 s): a rectangle `#width` (40) by 30 on the Origin, and five circles.
+
+| Circle | Tied by | Dimensions of its own |
+| --- | --- | --- |
+| Ø 5 at [12, 9] | | diameter, 12, 9 |
+| Ø 5 at [-6, 9] | Equal, Horizontal | 6 |
+| Ø 4 at [12, -7] | Vertical | diameter, 7 |
+| Ø 8 at [-9, -7] | Horizontal | diameter, 9 |
+| Ø 11 at [12, 9], construction | Concentric | diameter |
+
+The sketch read fully defined. Extruded 3 mm (`Extrude 69`, Part 60): 3293.69472 mm³, computed 3293.69472. Then one
+`editDimension` with the first circle's `v` label, 9 to 8: the volume stays 3293.69472 and the centre of mass reads
+[0.1674, 0.11446], computed [0.1674, 0.11446] with both Ø 5 holes moved (it would be 0.09657 had only one moved).
+
+Not run live: `align: false`, coordinates with variables, a constraint that does not take, and planes other than Top.
+
 ## Mirror features and halves, shell by mm (0.59.0)
 
 Run live 2026-12-25 in the "Ghost Draft 2" Part Studio, Chrome on Windows. Volumes in mm³.
