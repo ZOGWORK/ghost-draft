@@ -2,6 +2,13 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.78.0
+
+- `zoomTo` also zooms out. A sketch opens on a view that fits the model, and a sketch larger than that could not be drawn: the area
+  was reported off screen after the zoom. It now steps out with Onshape's Z key first, measures the view and zooms in on the area from
+  there. A 400 x 240 mm plate can be drawn in a Part Studio whose parts are small.
+- The messages about something being off screen say what to call: `zoomTo`.
+
 ## 0.77.0
 
 - `shapes` draws polygons: `{ polygon: { sides, diameter, center } }`, one edge flat along the bottom, `diameter` across the circle
