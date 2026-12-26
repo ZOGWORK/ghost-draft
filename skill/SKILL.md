@@ -376,13 +376,13 @@ part count changed the way the operation should.
 | `constrain(name, picks, { mm })` | `name` from `SEL.constraints` (Coincident, Concentric, Parallel, Tangent, Horizontal, Vertical, Perpendicular, Equal, Midpoint, Normal, Pierce, Symmetric, Fix, Curvature). `picks`: points on the geometry, or row names such as `'Origin'`. With `{ mm: true }` the points are `[u, v]` in the plane's mm, each is checked to be on something first, and `took` lists what it selected; without it they are viewport px `[dx, dy]`. Returns `{ ok, state }`; an unsolvable result is undone. `draw(tool, points, { mm: true })` takes mm the same way. |
 | `sketchState()` | `'defined'`, `'underdefined'` or `'error: …'` for the open sketch. |
 | `closeSketch()` | Confirms the sketch; `made[0]` is its name. Shows the parts again if they were hidden for it (`partsShown`). |
-| `hideParts()`, `restoreParts()` | Hide every part in the open sketch (false, hiding nothing, when the user hid one already); show the parts Ghost Draft hid again. |
+| `hideParts()`, `restoreParts()` | Hide every part in the open sketch (false, hiding nothing, when two parts have the same name and only one of them shows); show the parts Ghost Draft hid again. |
 | `extrude({ sketch, depth, operation, scope, flip, end, upTo, symmetric, regions })` | `operation`: New, Add, Remove, Intersect. `scope`: part(s) a Remove/Add/Intersect acts on. Flips by itself when Onshape says the cut misses. `end`: `'Blind'` (default, needs `depth`), `'Through all'`, `'Up to next'`, `'Up to part'` (`upTo: 'Part 3'`) or `'Up to face'` (`upTo: { view: 'Top', at: [u, v] }`, the face as `sketchOnFace` takes it). `symmetric: true` for Blind (depth is the total) or Through all. `regions: { view, at: [[u, v], ...] }` extrudes only the sketch regions under those points (one point inside each region, in the view's plane mm; the sketch must be shown). |
 | `revolve({ sketch, axisAt, axisLabel, operation })` | Pick a line at a viewport offset. Optional `axisLabel` requires the exact observed selection text. For a separate solid use `operation: 'New'` to require exactly one additional part. New checks unverified live. |
 | `fillet({ edges, radius })` | `radius` in mm, or text with a variable (`'#r'`, `'#thk / 6'`) that it then follows. `edges: { view: 'Top' \| 'Front' \| 'Right', at: [[u, v], ...] }`: a point on each edge in that view's plane mm; all edges go into one feature and each pick must read "Edge of …". For edges that no single view shows, give a list with each view once: `edges: [{ view: 'Top', at: [...] }, { view: 'Right', at: [...] }]`. The view is turned between picks and checked on the view cube. Where two edges overlap in the view, the one nearest the camera is picked. The older `edgesAt` (viewport px) is unchecked. |
 | `chamfer({ edges, distance })` | Equal-distance chamfer; `distance` as `radius`, and `edges` as for `fillet`. |
 | `variable({ name, value, type })` | `#name = value`. `type`: 'Length' (default, mm), 'Angle' (deg), 'Number'. Use as `'#name'` in any value. |
-| `showOnly(parts)`, `showAgain()` | Hide every other part that shows now, so that edges and faces of the named part(s) can be picked in a crowded tab, then show exactly those again. Parts the user hid stay hidden. Not inside a sketch. About 2 s a part. Always call `showAgain()` when done. |
+| `showOnly(parts)`, `showAgain()` | Hide every other part that shows now, so that edges and faces of the named part(s) can be picked in a crowded tab, then show exactly those again. Parts the user hid stay hidden. Not inside a sketch. About 10 s for 25 parts. Always call `showAgain()` when done. |
 | `assignMaterial({ part, material })` | A material from Onshape's library, by its exact name (any case); a name that only finds others is refused with what was found. Returns `mass` and `centre`. |
 | `flexTest({ name, value, parts, centred, volumes })` | Try a variable at another size and put it back, to find a design that reads `defined` but comes apart when resized. ok when nothing errors, something changed, each part's centre of mass stayed put along the `centred` axes (`'x'`, `'y'`, `'z'` or a list; needs a material on the part), the volumes are the `volumes` you expect (mm³, one per part, optional), and the model came back exactly. Returns `{ ok, reason, before, flexed, after, restored }`. |
 | `setVariable({ name, value, type })` | New value for `#name` through Edit; ok when its row reads it and nothing fails to regenerate. |
@@ -449,8 +449,9 @@ and re-read `parts()`: Onshape renumbers parts when one is consumed.
 The first rectangle, circle or profile in a sketch hides every part (the eye on the "Parts (n)" heading),
 so a press meant for the sketch cannot take a part's edge that lies under it. `closeSketch()` shows them
 again; a cancelled sketch gets them back from Onshape. To pick a part's edge in the sketch (Use, a
-dimension to it), call `await G.restoreParts()` first. `await G.hideParts()` hides them by hand; it hides
-nothing, and returns false, when the user has hidden a part already.
+dimension to it), call `await G.restoreParts()` first. `await G.hideParts()` hides them by hand. Parts the
+user hid stay hidden afterwards. It hides nothing, and returns false, when two parts have the same name and
+only one of them shows: nobody could tell later which one to show again.
 
 ## Avoid interrupting an open sketch
 

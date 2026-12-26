@@ -2,6 +2,19 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.58.0
+
+- Sketching in a crowded Part Studio works as well when some parts are hidden already. Ghost Draft hides the parts while it
+  draws, but hid none when the user (or `showOnly`) had hidden one, so that their view would not be lost. Every press could
+  then land on an old part. Now the parts that show are hidden one by one, and exactly those are shown again afterwards.
+- `showOnly` and `showAgain` press all the eyes in one walk through the parts list, instead of searching the list for each part,
+  and the walk takes larger steps: 7.5 s instead of 60 s for 25 parts.
+- Reading a point or an edge back is about 0.8 s faster where Escape does not drop the selection: Ghost Draft notices, and no
+  longer waits a second for it each time.
+- A shape is placed from the Origin at once when the default plane it would be placed from is hidden. Before, four presses per
+  distance looked for a line that is not drawn. The Origin is then tried twice.
+- Which parts are hidden for a sketch is kept on the page, so it survives injecting Ghost Draft again.
+
 ## 0.57.0
 
 - Every size a shape is drawn with can be changed later. `rectangle`, `circle`, `profile`, `slot`, `polygon` and each shape in
