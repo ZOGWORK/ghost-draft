@@ -2,6 +2,15 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.60.0
+
+- Circles in one `shapes` call are lined up the way a person does it. A hole level with an earlier one is held Horizontal to it,
+  one straight above or below is held Vertical, and one on the same centre is Concentric, instead of getting the same distance
+  from a plane again. Five holes in a plate have 5 position dimensions where they had 10, and changing one moves its whole row.
+  Only coordinates written the same way count (the same number, or the same text with a variable).
+- `align: false` on a circle keeps it out of that. Where a constraint does not take, the dimension is used as before.
+- Each circle in the result says what it is `tied` by. A coordinate held by a constraint has no `u` or `v` label.
+
 ## 0.59.0
 
 - `mirror({ features, plane })` repeats features on the other side of their part: a boss, a cut, a fillet. One feature, where a

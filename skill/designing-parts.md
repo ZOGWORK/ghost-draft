@@ -103,6 +103,7 @@ A drawn rectangle has 4 left: width, height and two for position. A person spend
 | Level or upright line | Horizontal or Vertical | A 0° or 90° angle, or matching end heights |
 | Same-size holes, arcs, sides | Equal, with one dimension on the group | The same number typed on each |
 | Hole centred on a rounded end | Concentric | Two distances |
+| Holes in a row or a column | Horizontal or Vertical between the centres: `shapes` does this for circles with the same `v` or `u` | The same distance on each |
 | Line running into an arc | Tangent | Guessed end points |
 | Holes in mirror image | `mirror` in `shapes`, or Symmetric | Both positions dimensioned |
 | Two holes about a centre line | Symmetric, plus one spacing dimension between them | Each from an edge |
@@ -139,7 +140,7 @@ Best first: the feature that does the work (hole to hole, or hole to the face th
 | Action | Good for | Watch out for |
 | --- | --- | --- |
 | `rectangle({width, height, center})` | Centred shapes: with `u` or `v` at 0 it is held by Symmetric about that plane and stays centred at any size | Off an axis, its nearer edge is placed by a plane distance that keeps the centre where you put it. `width`, `height` and `center` take numbers, variables or expressions |
-| `circle({diameter, center: [0, 0]})` | Bores and discs on the origin | Away from the origin it is placed by two plane distances |
+| `circle({diameter, center: [0, 0]})` | Bores and discs on the origin | Away from the origin it is placed by two plane distances. In `shapes`, it lines up with earlier circles instead |
 | `profile({points})` | Outlines with a corner on the origin, where distances from the planes are the sizes, and outlines centred on a plane, which are held Symmetric with whole widths. Points take variables and expressions | No Equal: give equal sizes the same variable. Elsewhere it is placed by plane distances |
 | `cornerRadius` on a rectangle | Rounded plates: width, height and one radius for all four corners, each a number or a variable | Corners that a person would round last, as edges, belong in a `fillet`. |
 | `mirror`, `pattern` in `shapes` | Matching holes. A mirrored circle is Equal to its original and Symmetric about the plane | Can't take a mirror, a pattern or construction shapes. Other shapes are mirrored about a helper line that adds two dimensions |
@@ -371,7 +372,7 @@ await G.circularPattern({ of: 'Bolt hole', type: 'feature', count: 4,
 | Dimensioning everything until it turns black | One change breaks symmetry and matching sizes, and centred shapes slide | Constraints first, then few dimensions |
 | Starting to draw at once | Wrong base feature, long tree | Write the plan and the count first |
 | Building from joined boxes, or one sketch and cut for every hole | Tree of 100 or more, with seams | One profile and one extrude. One sketch per hole depth, or a pattern |
-| Same number treated as the same purpose | Changing the screw hole also changes a vent. Ghost Draft adds Equal to circles of equal diameter in one `shapes` call | `equal: false` on the vent, or a variable of its own |
+| Same number treated as the same purpose | Changing the screw hole also changes a vent. Ghost Draft adds Equal to circles of equal diameter in one `shapes` call | `equal: false` on the vent, or a variable of its own. `align: false` when it is level with them only by chance |
 | Fillets early or in the base sketch | Later features lose their edges | Fillets last |
 | Using Fix, or accepting an underdefined sketch | Hidden freedom, surprises later | Find the free point |
 | Trusting a screenshot or one `ok` | Holes that miss or stop short | Check the volume after each main feature |

@@ -2370,6 +2370,46 @@ describe('construction rollback (Loopy review)', () => {
   });
 });
 
+describe('circles lined up with earlier ones (0.60.0)', () => {
+  const at = (center, text) => ({ center, diameter: 5, text });
+
+  it('finds the circle on the same centre, else one for each coordinate', () => {
+    const { gd } = setup();
+    const a = at([30, 20]);
+    const b = at([-30, 12]);
+    expect(gd.circleTies([30, 12], undefined, [a, b])).toEqual({ u: a, v: b });
+    expect(gd.circleTies([30, 20], undefined, [a, b])).toEqual({ both: a });
+    expect(gd.circleTies([5, 6], undefined, [a, b])).toEqual({ u: undefined, v: undefined });
+    // The first one is the one that carries the dimension.
+    expect(gd.circleTies([0, 20], undefined, [a, at([-30, 20])]).v).toBe(a);
+  });
+
+  it('leaves a coordinate at 0 to the plane, and never ties two centres in one place', () => {
+    const { gd } = setup();
+    const on = at([0, 20]);
+    expect(gd.circleTies([0, 20], undefined, [on])).toEqual({ both: on });
+    expect(gd.circleTies([0, 20], [undefined, '#h'], [on])).toEqual({ u: undefined, v: undefined });
+    expect(gd.circleTies([0, 7], undefined, [at([0, 3])])).toEqual({ u: undefined, v: undefined });
+    expect(gd.circleTies([0, 0], undefined, [at([0, 0])])).toEqual({ u: undefined, v: undefined });
+  });
+
+  it('ties only coordinates written the same way', () => {
+    const { gd } = setup();
+    const w = at([32, 10], ['#w / 2 - 8 mm', undefined]);
+    // 32 today, but it would not follow #w.
+    expect(gd.circleTies([32, 5], undefined, [w]).u).toBe(undefined);
+    expect(gd.circleTies([32, 5], ['#w / 2 - 8 mm', undefined], [w]).u).toBe(w);
+    expect(gd.circleTies([12, 10], undefined, [w])).toEqual({ u: undefined, v: w });
+  });
+
+  it('refuses align on anything but a circle', async () => {
+    const { gd } = setup('<div class="feature-dialog">Sketch 9 Sketch plane Top plane</div>');
+    const why = async (shape) => (await gd.shapes([shape])).reason;
+    expect(await why({ rectangle: { width: 5, height: 5, center: [0, 0], align: false } })).toMatch(/align is for a circle/);
+    expect(await why({ circle: { diameter: 5, center: [0, 0], align: 'no' } })).toMatch(/align is for a circle/);
+  });
+});
+
 describe('mirror and shell (0.59.0)', () => {
   it('says why a mirror cannot be run', async () => {
     const { gd } = setup();
