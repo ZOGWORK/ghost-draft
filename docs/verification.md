@@ -16,6 +16,24 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## Patterns driven by variables, and faster (0.82.0)
+
+Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), on Top. `#gd_n` is 3, `#gd_s` 10 mm. Volumes
+in mm³ after a 4 mm extrude.
+
+| Check | Result |
+| --- | --- |
+| plate 90 × 30 on [50, 20], hole Ø 6 on [20, 20], `pattern` count `#gd_n`, spacing `#gd_s + 8 mm`, along 'u' | `defined`, 130 s for all three. Sketch 91, Extrude 88, Part 80: 10460.70799, computed 10460.7080 |
+| `#gd_n` set to 4 | 10347.61066, computed 10347.6107: a fourth hole |
+| then `#gd_s` set to 14 | 10347.61066, the fourth hole at 86 mm on screen, which is 20 + 3 × 22. Read as "Part 79" then: the older Part 29 joins its neighbour at 14, and Onshape numbers its default names anew |
+| both set back | 80 parts, Part 80 at 10460.70799 again |
+| hole Ø 6 on [40, 10], count `#gd_n`, spacing `-#gd_s`, along 'v' | `defined`, 97 s; both values carry Onshape's fx mark; cancelled |
+| the same from [40, 45] | refused before the tool was used: the vCount label would be off screen; cancelled |
+| the corner holes of 0.81.0 below, 14 × 12 with Ø 6, count 2, spacing 25 | `defined`, 149 s, where it took 252 s; cancelled |
+
+Not run live: a count or spacing from a variable for a slot, corner holes or a bolt circle, and a pattern that fails after it was
+committed (its undo is checked with the shorter wait).
+
 ## Mirror and pattern of slots, holes and polygons (0.81.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows (page 1302 × 633), default planes hidden. Volumes in mm³ after

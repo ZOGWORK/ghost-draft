@@ -2814,6 +2814,22 @@ describe('pattern in shapes (0.24.0)', () => {
     await expect(gd.shapes([slant, { pattern: { of: [0], count: 2, spacing: 30, along: 'u' } }])).rejects.toThrow(/No 3D viewport/);
   });
 
+  it('takes a count and a spacing from variables (0.82.0)', async () => {
+    const row = (text) => '<div class="os-list-item"><div class="os-list-item-label"><span class="os-list-item-name">' + text + '</span></div></div>';
+    const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>' + row('#gd_w = 12 mm') + row('#gd_n = 3'));
+    const p = (o) => gd.shapes([{ circle: { diameter: 6, center: [20, 20] } }, { pattern: { of: [0], count: 2, spacing: 30, along: 'u', ...o } }]);
+    await expect(p({ count: '#gd_n', spacing: '#gd_w' })).rejects.toThrow(/No 3D viewport/);
+    await expect(p({ count: '#gd_n + 1', spacing: '-(#gd_w + 2 mm)' })).rejects.toThrow(/No 3D viewport/);
+    // The values they have now are checked like numbers.
+    expect((await p({ spacing: '#gd_w / 2' })).reason).toMatch(/Shape 1: pattern spacing must be more than the shapes are wide along u \(6 mm\)/);
+    expect((await p({ spacing: '#gd_w - 12 mm' })).reason).toMatch(/non-zero number of mm/);
+    expect((await p({ count: '#gd_n - 2' })).reason).toMatch(/Shape 1: pattern count is the number of instances/);
+    expect((await p({ count: '#gd_n / 2' })).reason).toMatch(/Shape 1: count: "#gd_n \/ 2" works out to 1.5, and has to be a whole number/);
+    expect((await p({ count: '#gd_w' })).reason).toMatch(/Shape 1: count: .*it is not a plain number/);
+    expect((await p({ spacing: '#gd_n' })).reason).toMatch(/Shape 1: spacing: .*it is not a length/);
+    expect((await p({ count: '#gd_x' })).reason).toMatch(/No length or number variable #gd_x/);
+  }, 20000);
+
   it('copies slots, corner holes and bolt circles, and says what a polygon allows (0.81.0)', async () => {
     const { gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane</div>');
     const slot = { slot: { center: [30, 20], length: 20, width: 8, along: 'v' } };
