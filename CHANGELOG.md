@@ -16,6 +16,7 @@ Shapes curved both ways, from few sketches. A case for a wireless mouse was made
 - A document in inches is reported as that, not as a calibration line that can't be read.
 - `renameFeature` clears the selection first. With two parts selected Onshape's menu has no Rename.
 - The taste guide's example is a case that was made, with its real sizes, and says what keeps the feature list clean.
+  It also shows how to mould a bed to a thing from three photos.
 
 ## 0.91.0
 

@@ -69,8 +69,7 @@ Fix what you find in the sketch or the variable that causes it, not with another
 **Report the look as you report the sizes**: the one idea, the radius family, the gap, what you left out, and what you are unsure about. Don't call it finished when nobody has looked.
 
 ## 8. Example: a case for a wireless mouse
-Made live for a mouse of 128.2 x 88.4 x 50.8 mm, 52 rows in the feature list, 19 of them variables. Not printed. The maker gives no side view, so
-the case leaves room above the whole mouse, not a close fit.
+Made live for a mouse of 128.2 x 88.4 x 50.8 mm, 62 rows in the feature list, 19 of them variables. Not printed, and no real mouse was in it.
 
 | | Prototype | The case |
 | --- | --- | --- |
@@ -79,13 +78,25 @@ the case leaves room above the whole mouse, not a close fit.
 | Split | In the middle, flush | One flowing arc R600, an even 0.8 shadow gap all round |
 | Closing | Four screws in the corners | Lip of 5 with 0.2 clearance, a snap bead at each side, a thumb scoop in front under the lid |
 | Edges | One 2 mm fillet everywhere | Top 14, bottom 2, scoop 0.8 |
+| Inside | Straight pocket | A bed moulded to the mouse, in the base and in the lid |
 | Colour | One | Light lid, dark base, so that the seam is what you see |
 
 The one idea is the seam curve. So: no logo, no vents, no ribs outside. What kept the list clean:
 
-- **Six sketches carry everything**: outline, crown, cross, seam, snap profile, thumb scoop. Each holds one shape. The lip is no sketch: it is the wall and
+- **Nine sketches carry everything**: outline, crown, cross, seam, snap profile, thumb scoop, and the mouse from above, from the side and from the
+  front. Each holds one shape. The lip is no sketch: it is the wall and
   the seam as surfaces, offset, that cut the body.
 - Every row has a name that says what it does (`Lip clearance`, not `Move face 1`), given right after it is made. Parts get theirs last.
 - A failed try is deleted before the next one, and so is a variable that nothing uses.
 - At the end: the filter box with `:errors` shows no row, helper surfaces are gone, sketches and planes hidden, `flexTest` or three larger
   mouse sizes pass, and Check interference finds nothing between lid and base.
+
+**A moulded bed.** An empty pocket was the first thing that the user sent back: the thing inside must not move, and should look cast in.
+
+1. Take the outlines from the maker's straight photos, scaled by the listed sizes. Check that length and width give the same scale. Correct a
+   view from slightly above with the known height. Fit a few corners with rounded ones between them, 0.5 to 1 outside the photo, not a traced spline.
+2. `extrude` the view from above as a new part, then the side and the front with `Intersect`. The thing itself always fits in what is left.
+3. Leave the case solid (no shell), split it, and `boolean` Subtract that part from both halves.
+4. Find the height where the thing is widest. Above it, cut the base straight up along the outline, or it can't be lifted out.
+5. Round the rim and the creases. Say how close the fit is: photos give about 1 mm. For no play at all, measure the real thing, print a test, or
+   line the bed with thin felt or foam.
