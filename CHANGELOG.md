@@ -2,6 +2,24 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.92.0
+
+Shapes curved both ways, from few sketches. A case for a wireless mouse was made live with these.
+
+- `arcBetween` draws one arc held by its ends and radius, each with variables, and is ok only when the sketch is fully defined.
+- `sweep` with `surface: true` makes a surface of an open curve along another. It always follows the whole path: Onshape stopped where the
+  profile stands, half way.
+- `offsetSurface` copies surfaces a distance off. `surfaceExtrude` takes `symmetric` and variables, `thicken` takes variables and `keep`.
+- `split` takes a `surface`. Its surface, and the parts of `boolean`, no longer stay because an earlier dialog had Keep tools on.
+- `extrude` with `end: 'Up to part'` goes up to a surface too, also when the Surfaces group is folded.
+- The first change to a new document no longer stops with "Active tab changed": Onshape draws the tab anew. It is followed by its id.
+- A document in inches is reported as that, not as a calibration line that can't be read.
+- `surfaceExtrude`, `offsetSurface` and `thicken` work again in a studio whose surfaces were all deleted. A short parts list without the
+  Surfaces heading counts as none, once every part is in the page.
+- `renameFeature` clears the selection first. With two parts selected Onshape's menu has no Rename.
+- The taste guide's example is a case that was made, with its real sizes, and says what keeps the feature list clean.
+  It also shows how to mould a bed to a thing from three photos.
+
 ## 0.91.0
 
 - New guide `skill/design-taste.md` for parts that people see or hold: decide one idea, the outline, a family of three radii and one gap before the

@@ -15,13 +15,23 @@
 function createActions(doc, win, SEL, reader) {
   'use strict';
 
-  // Pin the original DOM node so even a same-name replacement fails closed.
+  // Pin the original DOM node so even a same-name replacement fails closed, unless it carries the same tab id: Onshape
+  // draws the tab anew at a new document's first change (seen live 2026-12-28, a Variable dialog was left open).
   // A lost tab stays lost through error handlers, including dialog cleanup.
   const tabFailure = 'Active tab changed, missing or ambiguous. Inspect the original tab before retrying.';
   let pinned = null;
+  function currentTab() {
+    const { node, name, id } = pinned;
+    if (!node || node.isConnected || !id) return node;
+    const again = Array.from(doc.querySelectorAll(SEL.tab)).filter((t) => t.getAttribute(SEL.tabIdAttr) === id);
+    if (again.length === 1 && reader.text(again[0].querySelector(SEL.tabName)) === name) pinned.node = again[0];
+    return pinned.node;
+  }
+
   function checkTab(full = false) {
     if (!pinned) return;
-    const { node, name } = pinned;
+    const { name } = pinned;
+    const node = pinned.lost ? pinned.node : currentTab();
     if (!pinned.lost && node && name && node.isConnected && node.classList.contains(SEL.tabActiveClass) &&
         reader.text(node.querySelector(SEL.tabName)) === name) {
       if (!full) return;
@@ -39,6 +49,10 @@ function createActions(doc, win, SEL, reader) {
 
   async function sleep(ms) {
     await new Promise((resolve) => win.setTimeout(resolve, ms));
+    // While the tab is drawn anew there is none for a moment.
+    for (let i = 0; i < 20 && pinned && !pinned.lost && pinned.id && !currentTab().isConnected; i++) {
+      await new Promise((resolve) => win.setTimeout(resolve, 100));
+    }
     checkTab(true);
   }
 
@@ -1397,6 +1411,11 @@ function createActions(doc, win, SEL, reader) {
       if (one === null || two === null || Math.abs(one - two) > 0.01) {
         const ends = [];
         for (const e of [p, q]) ends.push((await readoutAt(vp, e[0], e[1], null, 1500)) || 'nothing');
+        // A new document can be in inches, as this account's are (seen live 2026-12-28).
+        if (ends.some((e) => SEL.otherUnitPoint.test(e))) {
+          return { ok: false, reason: 'This document is not in millimetres: set the length unit to Millimeter in Workspace units (the document menu), ' +
+            'cancel this sketch and open it again (points read ' + ends.join(' and ') + ')' };
+        }
         return { ok: false, reason: 'Could not read the calibration line; nothing was undone (its ends read ' + ends.join(' and ') +
           ', its length ' + one + ' and ' + two + ')' };
       }
@@ -2934,6 +2953,81 @@ function createActions(doc, win, SEL, reader) {
     const d = await dimension(vp, through, [through[0] * 1.3, through[1] * 1.3], withUnits(radius));
     key('Escape');
     return { ok: d.ok, dimensions: [d] };
+  }
+
+  /** The centre and middle of the arc between two points ([u, v] mm) with this radius: the lesser arc, its middle on `side`. */
+  function planArc({ from, to, radius, side = 'above' } = {}) {
+    if (!(isUV(from) && isUV(to))) return { problem: 'from and to need [u, v] in mm: the two ends of the arc' };
+    if (!(finiteMm(radius) && radius > 0)) return { problem: 'radius must be a positive number of mm' };
+    if (side !== 'above' && side !== 'below') return { problem: "side must be 'above' or 'below' the line between the ends" };
+    const chord = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    if (!(chord > 1e-6)) return { problem: 'from and to must differ' };
+    if (Math.abs(to[0] - from[0]) < 1e-6) return { problem: 'The ends lie one over the other: there is no above or below' };
+    if (radius < chord / 2) return { problem: 'radius is less than half the distance between the ends (' + (chord / 2).toFixed(3) + ' mm)' };
+    const n = [-(to[1] - from[1]) / chord, (to[0] - from[0]) / chord];
+    const s = (n[1] > 0) === (side === 'above') ? 1 : -1;
+    const deep = Math.sqrt(radius * radius - (chord * chord) / 4);
+    const mid = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+    const at = (d) => [mid[0] + s * n[0] * d, mid[1] + s * n[1] * d];
+    return { center: at(-deep), through: at(radius - deep), rise: radius - deep };
+  }
+
+  /**
+   * A fully defined arc between two points in the sketch plane, for a curve a surface is made from:
+   * arcBetween({ from: [-80, 44], to: [80, 55], radius: 300, side: 'above' }). Each end takes its two dimensions from
+   * the default planes and the arc its radius, so the sketch is left fully defined; radius and coordinates can be text such as
+   * '#crown_r'. A coordinate of 0 is held on the plane instead. The centre may be far off screen.
+   */
+  const arcBetween = (options) => withSizes(options, ['radius', 'from', 'to'], (o) => iconsHidden(() => drawArcBetween(o)));
+
+  async function drawArcBetween({ from, to, radius, side, typed = {} } = {}) {
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    const plan = planArc({ from, to, radius, side });
+    if (plan.problem) return { ok: false, reason: plan.problem };
+    const frame = await openSketchView();
+    if (!frame.ok) return frame;
+    const pts = [from, to, plan.through].map((p) => toPx(frame, p));
+    if (!onCanvas(frame, pts)) return { ok: false, reason: 'The arc would be off screen: zoom out (zoomTo)' };
+    if (plan.rise * frame.pxPerMm < 8) return { ok: false, reason: 'The arc is too flat to draw at this zoom (it rises ' + plan.rise.toFixed(3) + ' mm)' };
+    await hidePartsForSketch();
+    const vp = viewport();
+    await activate(SEL.sketchTools.arc);
+    await sleep(300);
+    await unsnapped(async () => {
+      for (const [x, y] of pts) await pressCanvas(vp, x, y);
+    });
+    key('Escape');
+    await sleep(300);
+    const deg = (p) => (Math.atan2(p[1] - plan.center[1], p[0] - plan.center[0]) * 180) / Math.PI;
+    const [a, b, m] = [deg(from), deg(to), deg(plan.through)];
+    const dimensions = [];
+    const add = (of, d) => {
+      dimensions.push({ of, ok: d.ok, value: d.value, measured: d.measured });
+      return d.ok ? null : { ok: false, reason: of + ': ' + d.reason, dimensions };
+    };
+    let failed = null;
+    // Each end from the two planes, not from the Origin: a press there took the edge-on plane (seen live 2026-12-28,
+    // 43.8 mm up where 80 mm across was meant).
+    const [ox, oy] = frame.origin;
+    for (const [name, uv, n] of [['from', from, 1], ['to', to, 2]]) {
+      for (const which of [1, 0]) {
+        // Pinning one end slides the other along a flat arc, 4 px for R600 (seen live the same day): press where it is.
+        const drawn = toPx(frame, uv);
+        const read = await pointNear(vp, drawn[0], drawn[1]);
+        const at = read ? toPx(frame, [read[frame.axes[0]], read[frame.axes[1]]]) : drawn;
+        const out = at[0] < ox ? -35 : 35;
+        const label = which ? [at[0] + out, (at[1] + oy) / 2] : [(at[0] + ox) / 2, oy + 30 * n * (at[1] < oy ? 1 : -1)];
+        failed = add(name + (which ? ' up' : ' across'),
+          await placeFrom(frame, at, label, uv[which], which, landedAt(frame, uv, which), typed[name] && typed[name][which]));
+        if (failed) return failed;
+      }
+    }
+    // The radius last: typed first, it slides the free end as well.
+    failed = add('radius', await dimensionBetween({ kind: 'radius', center: plan.center, size: radius,
+      angle: [(a + m) / 2, (b + m) / 2, m], value: typed.radius || radius }, frame));
+    if (failed) return failed;
+    const state = await sketchState();
+    return { ok: state === 'defined', state, dimensions, ...(state === 'defined' ? {} : { reason: 'The arc is not fully defined (' + state + ')' }) };
   }
 
   /** Spline through canvas points; finished with Escape. */
@@ -5237,7 +5331,7 @@ function createActions(doc, win, SEL, reader) {
 
   // Fields that take parts or surfaces, never features: their rows are looked for in the parts list first.
   const BODY_FIELDS = ['mergeScope', 'upToPart', 'entitiesToMirror', 'partsToSplit', 'booleanTools', 'booleanTargets', 'partsToHollow',
-    'ribParts', 'thickenFaces'].map((k) => SEL.labels[k]);
+    'ribParts', 'thickenFaces', 'offsetFaces', 'bodiesToDelete'].map((k) => SEL.labels[k]);
 
   /**
    * Put feature-list or part-list rows into a dialog's selection field, and only those rows.
@@ -5246,9 +5340,8 @@ function createActions(doc, win, SEL, reader) {
    * - Entries Onshape pre-filled from the current selection but that were not asked for are removed.
    * Planes show up as "<name> plane". Throws when a pick does not land.
    */
-  async function pickInto(label, rows) {
+  async function pickInto(label, rows, { part = BODY_FIELDS.includes(label) } = {}) {
     const want = [].concat(rows);
-    const part = BODY_FIELDS.includes(label);
     if (want.some((r) => typeof r !== 'string' || !r.trim()) || new Set(want).size !== want.length) {
       throw new Error('Expected distinct nonempty row names');
     }
@@ -5469,7 +5562,7 @@ function createActions(doc, win, SEL, reader) {
    * part cuts away from it by default); ok stays false if the notice is still there.
    *
    * end: 'Blind' (the default, needs depth), 'Through all', 'Up to next', 'Up to part' or 'Up to face'.
-   * upTo: the part's name for 'Up to part'; for 'Up to face', the face as sketchOnFace takes it,
+   * upTo: the part's or surface's name for 'Up to part'; for 'Up to face', the face as sketchOnFace takes it,
    * { view, at: [u, v] }, pressed in that view before the dialog opens. symmetric: true extrudes both
    * ways about the sketch plane, for Blind (depth is the total) and Through all.
    *
@@ -5512,6 +5605,8 @@ function createActions(doc, win, SEL, reader) {
         if (!onCanvas(aimed.look, regionSpots, 40)) return { ok: false, reason: 'A region point is off the canvas in the ' + view + ' view' };
       }
     }
+    // 'Up to part' takes a surface too, whose row is not in the page while its group is folded (seen live 2026-12-28).
+    if (end === 'Up to part') await revealGroup(SEL.surfacesGroup);
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = await partCountNow();
@@ -5811,16 +5906,26 @@ function createActions(doc, win, SEL, reader) {
       features === undefined && operation === 'New' ? (b, a) => a === b + names.length : partsFor(features === undefined ? operation : 'Add'), partsBefore);
   }
 
-  /** Split parts with a plane, both picked from the lists by name. */
-  async function split({ parts, plane }) {
+  /**
+   * Split parts with a plane or a surface, all picked from the lists by name: split({ parts: 'Body', surface: 'Seam' }).
+   * The surface is used up unless keep is true. The part count must rise.
+   */
+  async function split({ parts, plane, surface, keep } = {}) {
+    if (!rowNames(parts, 1)) return { ok: false, reason: 'parts needs the part to split, or a list of them' };
+    if ((plane === undefined) === (surface === undefined) || !rowNames(plane === undefined ? surface : plane, 1)) {
+      return { ok: false, reason: "Give plane or surface: the name of what to split with" };
+    }
+    if (keep !== undefined && (surface === undefined || typeof keep !== 'boolean')) return { ok: false, reason: 'keep is true or false, for a surface' };
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = await partCountNow();
+    if (surface !== undefined && !(await revealGroup(SEL.surfacesGroup))) return { ok: false, reason: 'No Surfaces group to pick from in the parts list' };
     await activate(SEL.tools.split);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Split dialog did not open' };
     await sleep(500);
     const picked = await pickInto(SEL.labels.partsToSplit, parts);
-    const toolPicked = await pickInto(SEL.labels.splitTool, plane);
+    const toolPicked = await pickInto(SEL.labels.splitTool, surface === undefined ? plane : surface, { part: surface !== undefined });
+    await setKeep(keep);
     await confirmDialog();
     return settle(before, 'Split', { picked, toolPicked }, (b, a) => a > b, partsBefore);
   }
@@ -5836,6 +5941,7 @@ function createActions(doc, win, SEL, reader) {
     if (operation !== 'Union') await chooseOption(operation);
     const picked = await pickInto(SEL.labels.booleanTools, parts);
     const targetPicked = targets ? await pickInto(SEL.labels.booleanTargets, targets) : [];
+    await setKeep(false);
     await confirmDialog();
     return settle(
       before, 'Boolean', { picked, targetPicked },
@@ -6300,9 +6406,11 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /** Why a loft or sweep request cannot be run, or null. Exported for tests. */
-  function bodyProblem(kind, { profiles, path, operation, scope } = {}) {
+  function bodyProblem(kind, { profiles, path, operation, scope, surface } = {}) {
     const op = operationProblem({ operation, scope });
     if (op) return op;
+    if (surface !== undefined && (kind !== 'sweep' || typeof surface !== 'boolean')) return 'surface is true or false, for a sweep';
+    if (surface && (operation !== undefined || scope !== undefined)) return 'A swept surface takes no operation or scope';
     if (kind === 'loft') {
       if (!rowNames(profiles, 2)) return 'profiles needs two or more different sketch names, in order';
       if (path !== undefined) return 'A loft takes profiles, not path';
@@ -6357,11 +6465,25 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * Sweep a profile sketch along the curves of a path sketch: sweep({ profiles: 'Sketch 19', path: 'Sketch 20' }).
-   * A Solid body; both are rows of the feature list. operation and scope as for loft.
+   * A Solid body; both are rows of the feature list. operation and scope as for loft. surface: true sweeps the profile's
+   * open curves into a surface instead, along the whole path wherever the profile stands on it: an arc along an arc is a
+   * surface curved both ways.
    */
   async function sweep(opts = {}) {
     const problem = bodyProblem('sweep', opts);
     if (problem) return { ok: false, reason: problem };
+    if (opts.surface) {
+      return makeSurface(SEL.tools.sweep, async () => {
+        const profiles = await pickInto(SEL.labels.sweepCurves, opts.profiles);
+        const path = await pickInto(SEL.labels.sweepPath, opts.path);
+        // A profile part of the way along went one way only, half the path (seen live 2026-12-28).
+        await fill(SEL.labels.sweepFullPath, true);
+        return { profiles, path };
+      }, () => {
+        checkRows(SEL.labels.sweepCurves, opts.profiles);
+        checkRows(SEL.labels.sweepPath, opts.path);
+      });
+    }
     return bodyFromRows(SEL.tools.sweep, [
       [SEL.labels.sweepProfiles, [].concat(opts.profiles)],
       [SEL.labels.sweepPath, [opts.path]],
@@ -6418,6 +6540,10 @@ function createActions(doc, win, SEL, reader) {
       const m = h && /\((\d+)\)/.exec(reader.text(h.querySelector(SEL.listItemName)));
       surfaces = m ? Number(m[1]) : 0;
       await scrollPartsToTop();
+    } else if (surfaces === null && parts !== null && reader.parts().length === parts) {
+      // A list too short to scroll has all its rows in the page, so no heading means no surfaces: an empty Part Studio, or
+      // two parts whose surfaces were deleted (seen live 2026-12-28). A folded Parts group shows no rows, and stays unknown.
+      surfaces = 0;
     }
     return { parts, surfaces };
   }
@@ -6426,10 +6552,15 @@ function createActions(doc, win, SEL, reader) {
   function surfaceProblem(kind, opts = {}) {
     if (kind === 'extrude') {
       if (typeof opts.sketch !== 'string' || !opts.sketch.trim()) return 'sketch needs the name of the sketch whose curves are extruded';
-      if (!(Number.isFinite(opts.depth) && opts.depth > 0)) return 'depth must be a positive number of mm';
+      if (!isSize(opts.depth)) return 'depth must be ' + SIZE;
+      if (opts.symmetric !== undefined && typeof opts.symmetric !== 'boolean') return 'symmetric must be true or false';
     } else {
       if (!rowNames(opts.surfaces, 1)) return "surfaces needs a surface's name from the Surfaces group, or a list of them";
-      if (!(Number.isFinite(opts.thickness) && opts.thickness > 0)) return 'thickness must be a positive number of mm';
+      const size = kind === 'offset' ? 'offset' : 'thickness';
+      if (!isSize(opts[size])) return size + ' must be ' + SIZE;
+      if (opts.opposite !== undefined && typeof opts.opposite !== 'boolean') return 'opposite must be true or false';
+      if (kind === 'offset') return null;
+      if (opts.keep !== undefined && typeof opts.keep !== 'boolean') return 'keep must be true or false';
       const op = operationProblem(opts);
       if (op) return op;
     }
@@ -6437,41 +6568,91 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
-   * An open surface from a sketch's curves, extruded Blind: surfaceExtrude({ sketch: 'Sketch 21', depth: 10 }).
-   * Surface and New are chosen every time. The part count must not change and the "Surfaces (n)" count must
-   * rise by one.
+   * Set Keep tools, where the open dialog has it. Onshape brings back what the last feature had, of another kind too: after
+   * a split that kept its surface a union kept both parts beside the joined one (seen live 2026-12-28).
    */
-  async function surfaceExtrude(opts = {}) {
-    const problem = surfaceProblem('extrude', opts);
-    if (problem) return { ok: false, reason: problem };
+  async function setKeep(keep) {
+    const now = inspectDialog().fields.find((f) => f.label === SEL.labels.keepTools);
+    if (now) await fill(SEL.labels.keepTools, !!keep);
+    else if (keep) throw new Error('This dialog has no ' + SEL.labels.keepTools);
+  }
+
+  /** Throws unless a dialog's selection field holds exactly these rows. */
+  function checkRows(label, rows) {
+    const names = [].concat(rows);
+    const now = entries(dialogParam(label));
+    if (now.length !== names.length || !names.every((n) => now.some((e) => sameEntry(e, n)))) {
+      throw new Error(label + ' changed while the dialog was set up: ' + now.join(', '));
+    }
+  }
+
+  /**
+   * Run one feature that makes surfaces: the dialog is opened with Surface and New chosen (where it has them), set fills
+   * it, check looks at it once more before OK. The part count must not change and the "Surfaces (n)" count must rise by one,
+   * or by `makes`.
+   */
+  async function makeSurface(toolName, set, check, { body = true, makes = 1 } = {}) {
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const counts = await bodyCounts();
     if (!Number.isInteger(counts.parts) || !Number.isInteger(counts.surfaces)) return { ok: false, reason: 'Cannot read the starting part and surface counts' };
-    await activate(SEL.tools.extrude);
-    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Extrude dialog did not open' };
+    if (!body && !(await revealGroup(SEL.surfacesGroup))) return { ok: false, reason: 'No Surfaces group to pick from in the parts list' };
+    await activate(toolName);
+    if (!(await waitFor(() => openDialog()))) return { ok: false, reason: toolName + ' dialog did not open' };
     await sleep(500);
-    await ensureOption(SEL.labels.bodySurface);
-    await ensureOption(SEL.labels.operationNew);
-    const curves = await pickInto(SEL.labels.extrudeCurves, [opts.sketch]);
-    const depth = await setNumber(SEL.labels.depth, opts.depth);
+    if (body) {
+      await ensureOption(SEL.labels.bodySurface);
+      await ensureOption(SEL.labels.operationNew);
+    }
+    const done = await set();
     await sleep(1000);
-    const now = entries(dialogParam(SEL.labels.extrudeCurves));
-    if (now.length !== 1 || !sameEntry(now[0], opts.sketch)) throw new Error('The curves changed while the dialog was set up: ' + now.join(', '));
+    check();
     await confirmDialog();
-    const result = await settle(before, SEL.tools.extrude, { curves, depth }, (b, a) => a === b, counts.parts);
+    const result = await settle(before, toolName, done, (b, a) => a === b, counts.parts);
     const after = await bodyCounts();
-    if (result.ok && after.surfaces !== counts.surfaces + 1) {
-      return { ...result, ok: false, reason: 'Expected one more surface, saw ' + counts.surfaces + ' then ' + after.surfaces };
+    if (result.ok && after.surfaces !== counts.surfaces + makes) {
+      return { ...result, ok: false, reason: 'Expected ' + (makes === 1 ? 'one more surface' : makes + ' more surfaces') + ', saw ' + counts.surfaces + ' then ' + after.surfaces };
     }
     return { ...result, surfacesBefore: counts.surfaces, surfacesAfter: after.surfaces };
+  }
+
+  /**
+   * An open surface from a sketch's curves, extruded Blind: surfaceExtrude({ sketch: 'Sketch 21', depth: 10 }).
+   * depth takes text with a variable; symmetric: true goes both ways about the sketch plane, depth being the total.
+   */
+  async function surfaceExtrude(opts = {}) {
+    const problem = surfaceProblem('extrude', opts);
+    if (problem) return { ok: false, reason: problem };
+    return makeSurface(SEL.tools.extrude, async () => {
+      const curves = await pickInto(SEL.labels.extrudeCurves, [opts.sketch]);
+      const depth = await setNumber(SEL.labels.depth, opts.depth);
+      if (opts.symmetric !== undefined) await fill(SEL.labels.symmetric, opts.symmetric);
+      return { curves, depth, symmetric: !!opts.symmetric };
+    }, () => checkRows(SEL.labels.extrudeCurves, opts.sketch));
+  }
+
+  /**
+   * A copy of surfaces a distance off them, as new surfaces: offsetSurface({ surfaces: 'Seam', offset: 4 }). The first ones
+   * stay. opposite: true is the other side.
+   */
+  async function offsetSurface(opts = {}) {
+    const problem = surfaceProblem('offset', opts);
+    if (problem) return { ok: false, reason: problem };
+    const names = [].concat(opts.surfaces);
+    return makeSurface(SEL.tools.offsetSurface, async () => {
+      const surfaces = await pickInto(SEL.labels.offsetFaces, names);
+      const offset = await setNumber(SEL.labels.surfaceOffset, opts.offset);
+      const flipped = await setDirection(!!opts.opposite);
+      return { surfaces, offset, flipped };
+    }, () => checkRows(SEL.labels.offsetFaces, names), { body: false, makes: names.length });
   }
 
   /**
    * Thicken surfaces into a part: thicken({ surfaces: 'Surface 1', thickness: 2 }); operation New (default),
    * Add, Remove or Intersect with the parts in scope, as for loft. The surfaces are rows of the Surfaces
    * group (opened if needed) and are used up. Thickness 1 is typed, Thickness 2 set to 0 and Mid plane must be
-   * off, so the wall goes one way, the same for every operation; opposite: true is the other way.
+   * off, so the wall goes one way, the same for every operation; opposite: true is the other way. keep: true leaves the
+   * surfaces for later features.
    */
   async function thicken(opts = {}) {
     const problem = surfaceProblem('thicken', opts);
@@ -6492,6 +6673,7 @@ function createActions(doc, win, SEL, reader) {
     const set = { thickness: await setNumber(SEL.labels.thickness1, opts.thickness) };
     set.second = await setNumber(SEL.labels.thickness2, 0);
     const flipped = await setDirection(!!opts.opposite);
+    await setKeep(opts.keep);
     await keepOperation(opts.operation);
     const now = entries(dialogParam(SEL.labels.thickenFaces));
     if (now.length !== names.length || names.some((n, i) => !sameEntry(now[i], n))) {
@@ -6736,6 +6918,8 @@ function createActions(doc, win, SEL, reader) {
     if (from !== to && (await rowExists(to))) {
       return { ok: false, reason: 'There is already a "' + to + '" in the list: rows are found by name, so give another one' };
     }
+    // With another part still selected the menu is for both, and has no Rename (seen live 2026-12-28, after massProperties).
+    if (!openDialog() && !(await clearSelection())) return selectionFailure();
     const problem = await onRow(from, async (label) => {
       const row = label.closest(SEL.listItem);
       press(label, { button: 2 });
@@ -8937,7 +9121,8 @@ function createActions(doc, win, SEL, reader) {
       try {
         if (action !== createPartStudio && action !== renameTab) {
           const name = reader.activeTab();
-          pinned = { name, node: name && reader.findTab(name) };
+          const node = name && reader.findTab(name);
+          pinned = { name, node, id: node && node.getAttribute(SEL.tabIdAttr) };
           checkTab(true);
         }
         const result = await run(...args);
@@ -8988,14 +9173,14 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, shapeGeometry, patternAnchor, patternLabels, emptySpot, roundPattern, pressSpots, cramped, readCopies, pivotOf, copiesTouch, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, equalReads, clearance, mirrorProblem, revolveProblem, pickPast, setSketchShown, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, plainText, sumText, placingEdge, slotTwin, slotRoom, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), arcBetween: inDialog(arcBetween), planArc, spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, shapeGeometry, patternAnchor, patternLabels, emptySpot, roundPattern, pressSpots, cramped, readCopies, pivotOf, copiesTouch, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, equalReads, clearance, mirrorProblem, revolveProblem, pickPast, setSketchShown, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, plainText, sumText, placingEdge, slotTwin, slotRoom, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, bodyCounts, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),
     linearPattern: adding(linearPattern, true), circularPattern: adding(circularPattern, true),
     draft: adding(draft, true), hole: adding(hole, true),
     loft: adding(loft, true), sweep: adding(sweep, true),
-    surfaceExtrude: adding(surfaceExtrude, true), thicken: adding(thicken, true), rib: adding(rib, true), ribProblem, ribMissed, revealGroup, isPartRow,
+    surfaceExtrude: adding(surfaceExtrude, true), offsetSurface: adding(offsetSurface, true), thicken: adding(thicken, true), rib: adding(rib, true), ribProblem, ribMissed, revealGroup, isPartRow,
     variable: adding(variable, true), setVariable: standalone(setVariable, true),
     shell: adding(shell, true), renameFeature: standalone(renameFeature), mateConnector: adding(mateConnector),
     offsetPlane: adding(offsetPlane, true),

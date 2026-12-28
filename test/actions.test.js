@@ -2837,6 +2837,48 @@ describe('surfaces (0.32.0)', () => {
     expect(gd.surfaceProblem('thicken', { surfaces: 'Surface 1', thickness: 1, operation: 'Intersect', scope: ['Part 1', 'Part 2'] })).toBe(null);
     expect(gd.surfaceProblem('extrude', { sketch: 'Sketch 21', depth: 10 })).toBe(null);
   });
+
+  it('takes sizes with a variable, both ways, and an offset (0.92.0)', async () => {
+    const { gd } = setup();
+    expect(gd.surfaceProblem('extrude', { sketch: 'Seam', depth: '#w + 22 mm', symmetric: true })).toBe(null);
+    expect(gd.surfaceProblem('extrude', { sketch: 'Seam', depth: 10, symmetric: 'yes' })).toMatch(/symmetric must be/);
+    expect(gd.surfaceProblem('thicken', { surfaces: 'Surface 1', thickness: '#gap', keep: true })).toBe(null);
+    expect(gd.surfaceProblem('thicken', { surfaces: 'Surface 1', thickness: 1, keep: 1 })).toMatch(/keep must be/);
+    expect(gd.surfaceProblem('offset', { surfaces: 'Surface 1', offset: '#lip' })).toBe(null);
+    expect((await gd.offsetSurface({ surfaces: 'Surface 1' })).reason).toMatch(/offset must be/);
+    expect((await gd.offsetSurface({ offset: 2 })).reason).toMatch(/surfaces needs/);
+    expect(gd.openDialog()).toBeFalsy();
+  });
+
+  it('sweeps a surface without an operation, and splits by one plane or surface (0.92.0)', async () => {
+    const { gd } = setup();
+    expect(gd.bodyProblem('sweep', { profiles: 'A', path: 'B', surface: true })).toBe(null);
+    expect(gd.bodyProblem('sweep', { profiles: 'A', path: 'B', surface: true, operation: 'Add', scope: 'P' })).toMatch(/no operation/);
+    expect(gd.bodyProblem('loft', { profiles: ['A', 'B'], surface: true })).toMatch(/for a sweep/);
+    expect((await gd.split({ parts: 'Part 1' })).reason).toMatch(/Give plane or surface/);
+    expect((await gd.split({ parts: 'Part 1', plane: 'Top', surface: 'Surface 1' })).reason).toMatch(/Give plane or surface/);
+    expect((await gd.split({ parts: 'Part 1', plane: 'Top', keep: true })).reason).toMatch(/keep is/);
+    expect((await gd.split({ plane: 'Top' })).reason).toMatch(/parts needs/);
+    expect(gd.openDialog()).toBeFalsy();
+  });
+
+  it('works out an arc from its ends and radius (0.92.0)', () => {
+    const { gd } = setup();
+    const up = gd.planArc({ from: [-30, 0], to: [30, 0], radius: 50 });
+    expect(up.center).toEqual([0, -40]);
+    expect(up.through).toEqual([0, 10]);
+    expect(up.rise).toBe(10);
+    expect(gd.planArc({ from: [30, 0], to: [-30, 0], radius: 50 }).through[1]).toBe(10);
+    expect(gd.planArc({ from: [-30, 0], to: [30, 0], radius: 50, side: 'below' }).through[1]).toBe(-10);
+    expect(gd.planArc({ from: [-30, 0], to: [30, 0], radius: 20 }).problem).toMatch(/less than half/);
+    expect(gd.planArc({ from: [0, 0], to: [0, 9], radius: 20 }).problem).toMatch(/one over the other/);
+    expect(gd.planArc({ from: [0, 0], to: [9, 0], radius: 20, side: 'left' }).problem).toMatch(/side must be/);
+  });
+
+  it('knows a point read in another unit than mm (0.92.0)', () => {
+    expect(SEL.otherUnitPoint.test('Point:-2.462in-0.691in0.000in')).toBe(true);
+    expect(SEL.otherUnitPoint.test('Point: 0.000mm 19.060mm -24.919mm')).toBe(false);
+  });
 });
 
 describe('which rows are parts (0.32.0, Loopy review)', () => {
@@ -2859,6 +2901,22 @@ describe('which rows are parts (0.32.0, Loopy review)', () => {
     expect(gd.isPartRow(named('Surfaces (1)'))).toBe(false);
     expect(gd.isPartRow(named('Parts (2)'))).toBe(false);
     expect(gd.isPartRow(null)).toBe(false);
+  });
+
+  it('counts no surfaces in a short list without the heading, and only when every part is in the page (0.92.0)', async () => {
+    const row = (name, cls = '') => '<div class="os-list-item' + cls + '"><div class="os-list-item-inner"><div class="os-list-item-label">' +
+      '<span class="os-list-item-name">' + name + '</span></div></div></div>';
+    const list = (...rows) => '<div id="parts">' + row('Parts (2)', ' ns-list-item-not-selectable os-parts-heading-item') + rows.join('') + '</div>';
+    const counts = (html) => {
+      const { doc, gd } = setup(html);
+      // Only this list: the page of the tests has parts of its own.
+      for (const el of doc.querySelectorAll('.os-list-item')) if (!el.closest('#parts')) el.remove();
+      return gd.bodyCounts();
+    };
+    expect(await counts(list(row('Base'), row('Lid')))).toEqual({ parts: 2, surfaces: 0 });
+    expect(await counts(list(row('Base'), row('Lid'), row('Surfaces (3)', ' ns-list-item-not-selectable')))).toEqual({ parts: 2, surfaces: 3 });
+    expect((await counts(list(row('Base')))).surfaces).toBe(null);
+    expect((await counts(list())).surfaces).toBe(null);
   });
 });
 

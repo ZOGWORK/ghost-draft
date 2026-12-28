@@ -253,6 +253,20 @@ await G.surfaceExtrude({ sketch: 'Sketch 23', depth: 10 });     // a Ø20 circle
 await G.thicken({ surfaces: 'Surface 2', thickness: 2 });       // the newest surface; names come from the Surfaces group
 ```
 
+A body curved both ways needs three small sketches: an outline, a curve along it and a curve across it.
+
+```js
+await G.newSketch('Right');
+await G.arcBetween({ from: ['-#case_l / 2 - 10 mm', '#case_h - 16.8 mm'], to: ['#case_l / 2 + 10 mm', '#case_h - 5.9 mm'], radius: '#crown_r' });
+await G.closeSketch();                                                                    // the other curve the same way, on Front
+await G.sweep({ profiles: 'Cross curve', path: 'Crown curve', surface: true });           // the top, as a surface
+await G.extrude({ sketch: 'Outline', end: 'Up to part', upTo: 'Surface 1' });             // the body, up to it
+await G.split({ parts: 'Part 1', surface: 'Surface 2', keep: true });                     // cut in two along a curved seam
+```
+
+`keep: true` leaves the surface for the next feature. Delete the ones left over at the end with
+`feature('Delete part', { 'Entities to delete': [...] }, { parts: 'same' })`, the last row first: the others are renumbered as one is picked.
+
 Onshape keeps only one copy of a surface where an identical one already lies, so extruding the same
 curves twice as a surface adds nothing the second time (and `surfaceExtrude` reports it).
 
@@ -478,18 +492,20 @@ Everything else you call returns an object with `ok` too, and a `reason` when th
 | `dimension({ kind, from, to, lines, center, size, angle, value })` | In the open sketch, mm in the plane: `horizontal` / `vertical` / `aligned` between points `from` and `to`; `parallel` / `angle` between `lines` (two segments `[[u, v], [u, v]]`); `diameter` / `radius` of the circle or arc at `center` with radius `size` now (pressed at `angle` degrees, or each of a list of angles in turn, else the diagonals then the axes). Typed only when Onshape measures what the picks describe (3 %); a mismatch or an over-defined sketch is undone. Returns `{ ok, measured, expected, label, state }`. |
 | `editDimension({ sketch, view, label, value, from })` | Change a dimension of an existing sketch with no new feature: `view` is its plane's named view, `label` the text's position in mm (from `dimension()`, or from the `labels` of a shape), `from` the value it must show now. Cancelled, with nothing changed, on any mismatch. |
 | `budget(max)` | Cap the features one build may add: `budget(30)`; feature actions past it return `overBudget: true` untouched. `budget()` reads `{ max, start, used, left }`, where `used` counts from the `start` it had at `budget(30)`; `budget(null)` removes it. |
-| `surfaceExtrude({ sketch, depth })` | Open surface from a sketch's curves, Blind; `surfacesAfter` must be one more. |
-| `thicken({ surfaces, thickness, opposite, operation, scope })` | Surfaces (rows of the Surfaces group, used up) into a wall, one way by `thickness`; the same way for every operation, `opposite: true` the other way. `operation` and `scope` as for `loft`. |
+| `surfaceExtrude({ sketch, depth, symmetric })` | Open surface from a sketch's curves, Blind; `surfacesAfter` must be one more. `depth` in mm or text with a variable; `symmetric: true` goes both ways, `depth` in all. |
+| `offsetSurface({ surfaces, offset, opposite })` | A copy of each surface `offset` off it (mm or text with a variable), as new surfaces; the first ones stay. |
+| `arcBetween({ from, to, radius, side })` | In an open sketch: one arc held by its two ends and its radius, all of them mm or text with a variable. `side`: `'above'` (default) or `'below'` the straight line between the ends. ok only when the sketch reads `defined`. |
+| `thicken({ surfaces, thickness, opposite, operation, scope, keep })` | Surfaces (rows of the Surfaces group, used up unless `keep: true`) into a wall, one way by `thickness`; the same way for every operation, `opposite: true` the other way. `operation` and `scope` as for `loft`. |
 | `loft({ profiles, operation, scope })` | Solid loft through two or more profile sketches, in order (rows of the feature list). `operation`: New (default), or Add, Remove, Intersect with the part(s) in `scope` (required then). |
 | `rib({ sketch, parts, thickness, direction, opposite, extend, merge })` | A rib from an open line (`profile` with `open: true`), the rib's free edge: it fills the space between the line and the part, half the `thickness` (mm or text with a variable) on each side. `direction`: `'parallel'` to the sketch plane (default: a gusset drawn from the side) or `'normal'` to it (a rib down to the floor of a box, drawn from above). A rib that misses the part is undone and tried the other way; `opposite: true` or `false` settles the side. `extend: true` lets the line stop short of the walls. `merge: false` leaves a separate part. |
-| `sweep({ profiles, path, operation, scope })` | Solid sweep of profile sketch(es) along the curves of another sketch, closed or open (`profile` with `open: true`). `operation` and `scope` as for `loft`. |
+| `sweep({ profiles, path, operation, scope, surface })` | Solid sweep of profile sketch(es) along the curves of another sketch, closed or open (`profile` with `open: true`). `operation` and `scope` as for `loft`. `surface: true` makes a surface of the profile's open curves instead, along the whole path. |
 | `hole({ points, diameter, end, depth, scope, opposite, counterbore, countersink })` | Metric hole, Simple unless `counterbore: { diameter, depth }` or `countersink: { diameter, angle }` is given. `points: { view, at: [[u, v], ...] }`: sketch points or circle centres in a shown sketch, each read back as "Vertex of …". `end`: `'Through all'` (default) or `'Blind'` with `depth`. `diameter`, `depth` and the counterbore and countersink sizes are mm or text with a variable. Merge scope fills itself with the part the hole goes into; `scope` must match it when given, and is picked when it stayed empty. The feature is named after its size ("Ø 4 mm THRU"). |
 | `draft({ faces, neutral, angle, opposite })` | Neutral-plane draft. `faces: { view, at: [[u, v], ...] }`: a point inside each face in that view's plane mm, each read back as "Face of …". `neutral`: a plane's name (default `'Top'`). `angle` in degrees, more than 0 and under 90. `opposite: true` flips the pull direction (the press is checked). |
 | `linearPattern({ of, type, direction, distance, count, opposite })` | `of`: part or feature name(s); `type`: `'part'` (default) or `'feature'`. `direction: { view, at: [u, v] }`: a point on a straight edge, read back as "Edge of …". `count` includes the original. A part pattern must add `(count − 1)` parts per part; a feature pattern must not change the part count. |
 | `circularPattern({ of, type, axis, count, angle })` | As `linearPattern`, about `axis: { view, at }`, an edge whose axis Onshape uses (a circular edge for its centre). `angle` defaults to 360, spread evenly. |
 | `shell({ faces, thickness, opposite })`, `shell({ parts, thickness })` | Open shell: `faces: { view, at: [[u, v], ...] }` are the faces to remove, a point inside each in the view's plane mm, or a list with each view once, as for `fillet`. Each must read "Face of …". `thickness` in mm or text with a variable. The wall is inside the part, or outside it with `opposite: true`. With `parts` whole parts are hollowed, closed all round. The older `faceAt` (viewport px) is unchecked. |
 | `mirror({ parts, plane, operation, scope })`, `mirror({ features, plane })` | Parts: a new part each, or `operation: 'Add'` to join the copy to its own part (or to `scope`): draw half, mirror the rest. Features: repeats bosses, cuts or fillets on the other side of their part, in one feature. `plane` is a plane's row name. Remove and Intersect need `scope` (unverified). |
-| `split({ parts, plane })`, `boolean({ parts, operation, targets })` | Union and split verified. Subtract and intersect are verified through `feature('Boolean', { operation: 'Subtract' | 'Intersect', Tools, Targets })`. |
+| `split({ parts, plane })`, `split({ parts, surface, keep })`, `boolean({ parts, operation, targets })` | A surface is used up unless `keep: true`. The pieces keep the part's name, so rename them last. Union and split verified. Subtract and intersect are verified through `feature('Boolean', { operation: 'Subtract' | 'Intersect', Tools, Targets })`. |
 | `renameFeature(from, to)` | Gives a feature, a sketch or a part a name that says what it is. Use the new name from then on, and give no two things the same one, a part and a feature included: they are found by name. A name that a feature or part already has is refused. |
 | `massProperties(part)` | `{ ok, volume, area, centre }` for that part alone: `volume` and `area` as Onshape shows them (text), `centre` `[x, y, z]` in mm when the part has a material. A few seconds. If list steps get slow (over 10 s), the tab has been open too long: with no sketch or dialog open, reload it and inject again. `quantity('2937.16815 mm³')` gives the number. |
 

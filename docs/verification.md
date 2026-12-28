@@ -57,6 +57,46 @@ pick, through its row's menu: the eye of a sketch's row only comes with a real p
 Not run live: `revolve` with Add or Intersect, the bolt holes, chamfer and `flange_d` change of the bushing example, and the sign-out message in a real
 sign-out.
 
+## A mouse case from surfaces (0.92.0)
+
+Run live 2026-12-28 in a new document, Edge on a Mac, in many short runs with fixes in between. Volumes in mm³; computed ones by numeric integration.
+
+| Step | Read | Computed |
+| --- | --- | --- |
+| `split` by offset surfaces: the band of the seam | 5810.07 | 5790 |
+| its outer strip, inner strip | 2936.06, 2874.01 | 2925, 2863 |
+| Lip clearance 0.2 | −414.4 | −414 |
+| Shadow gap 0.8 | −469.8 | −468 |
+| Snap groove, each side | −37.53 | −37.5 |
+| Snap bead, each side | +30.79 | +30.8 |
+| Thumb scoop | −343.1 | −339 |
+| `Delete part` with three helper surfaces, last row first | both volumes unchanged | |
+| mouse 135 x 95 x 56, then back | no failing row; both volumes as before | |
+
+Hollow, first version: Base 59502.27, Lid 61299.31, 52 rows, `:errors` shows 0, Check interference on both parts says "No interferences".
+
+Then the bed for the mouse, from three outlines taken from the maker's photos. Computed on a 0.4 mm grid.
+
+| Step | Read | Computed |
+| --- | --- | --- |
+| mouse: three outlines, `extrude` New, Intersect, Intersect | 300727 | 300617 |
+| shell removed | no failing row; Base 349149, Lid 355582 | |
+| `boolean` Subtract from both, Base | −203162 | −203114 |
+| the same, Lid | −97566 | −97502 |
+| cut up from the widest height, Base | −10140 | −10094 |
+
+At the end: Base 135760.94, Lid 258247.86, 62 rows, `:errors` shows 0, "No interferences". The sizes were not varied again after this.
+
+- A ring to print and try, from the same outline: `surfaceExtrude` 4, `thicken` 3. The first went inward (4245, computed 4244), with
+  `opposite: true` outward: 4471, computed 4470. Before the fix `surfaceExtrude` refused here, as the studio had parts and no surfaces left.
+- `profile` with 8 slanted corners took 246 s, 7 and 9 corners 166 and 173 s.
+- The tab froze once while a sketch was drawn. The half-drawn sketch was kept and had to be deleted.
+- `fillet` with `view: 'Bottom'` could not read its calibration line under the lid. The two edges were pressed by hand.
+- Seen and changed: "Active tab changed" at the first change, a sweep over half the path, a folded Surfaces group, tools kept by `boolean`.
+- A sketch is hidden once a feature uses it. A second pick by `regions` failed until `setSketchShown(name, true)`.
+- `extrude` Remove with only the inner of two circles took 17.3 instead of 37.5: with `regions`, a ring and its middle are two regions.
+- Not run: the guide's calls in one go, the new message about inches, a print, and the real mouse in it.
+
 ## A GT2 pulley, and small shapes in a pattern (0.91.0)
 
 Run live 2026-12-28 in the same Part Studio, 341 features and 88 parts before it: the GT2 pulley of the design guide, 20 teeth. Volumes in mm³.

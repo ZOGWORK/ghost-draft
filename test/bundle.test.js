@@ -126,6 +126,35 @@ it.each(['extrude', 'circle', 'closeSketch'])('stops during %s without sending i
   }
 });
 
+it.each([['the same id', 'e1', true], ['another id', 'e2', false]])('goes on in a tab drawn anew only with the same id: %s (0.92.0)', async (_, id, ok) => {
+  const { window, api } = cylinderPage(code);
+  try {
+    const tab = api.findTab('Agent sandbox');
+    tab.setAttribute('data-id', 'e1');
+    const timer = window.setTimeout;
+    let changed = false;
+    window.setTimeout = (fn, ms) => {
+      if (!changed && api.actionInProgress() === 'newSketch' && api.openDialog()) {
+        changed = true;
+        const again = tab.cloneNode(true);
+        again.setAttribute('data-id', id);
+        // Onshape takes the old one away first: for a moment there is none.
+        const place = tab.parentNode;
+        const next = tab.nextSibling;
+        tab.remove();
+        timer(() => place.insertBefore(again, next), 150);
+      }
+      return timer(fn, ms);
+    };
+    const r = await api.newSketch('Top');
+    expect(changed).toBe(true);
+    expect(!!r.ok).toBe(ok);
+    expect(!!r.tabLost).toBe(!ok);
+  } finally {
+    window.close();
+  }
+});
+
 it('does not report an origin-anchored circle as drawn while its sketch stays underdefined', async () => {
   const { window, api } = cylinderPage(code, { anchor: false });
   try {
