@@ -8,6 +8,7 @@ A third fresh model designed a part from the guide alone. What stopped it, and w
 
 - `revolve` takes its axis in mm: `axis: { view: 'Front', at: [0, 20] }`, a point on a line of the same sketch. It asked for screen
   pixels, so the model stacked discs instead. Other parts are hidden while the line is picked, and only a line of that sketch is taken.
+  Another sketch with a line on the same spot is hidden for the pick and shown again (`sketchesHidden`, `sketchesShown`).
   `operation` can also be Add, Remove or Intersect with `scope`: a groove round a shaft. `axisAt` still works.
 - `variable` refuses a name that is there already, and says its value. Onshape takes it without a word.
 - `setVariable` and `flexTest` take the unit from the variable, so a count is tried with `value: 12` and nothing else.

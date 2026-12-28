@@ -1274,6 +1274,66 @@ describe('revolve about a line given in mm (0.90.0)', () => {
     expect(gd.revolveProblem({ sketch: 'Section', axis })).toBe(null);
     expect(gd.revolveProblem({ sketch: 'Section', axis, operation: 'Remove', scope: ['Part 1'] })).toBe(null);
   });
+
+  it('hides only the sketch whose line was taken instead, and picks again', async () => {
+    const { gd } = setup();
+    const lines = ['Edge of Sketch 5', 'Edge of Old layout', 'Edge of Sketch 95'];
+    const away = [];
+    const pick = async () => [lines.find((l) => !away.includes(l.slice(8)))];
+    const hide = async (n) => !!away.push(n);
+    expect(await gd.pickPast('Sketch 95', pick, hide)).toEqual({ picked: ['Edge of Sketch 95'], hidden: ['Sketch 5', 'Old layout'] });
+    // Nothing in the way: nothing is hidden. Sketch 5 is not taken for Sketch 95.
+    away.length = 0;
+    expect(await gd.pickPast('Sketch 5', pick, hide)).toEqual({ picked: ['Edge of Sketch 5'], hidden: [] });
+    expect(away).toEqual([]);
+  });
+
+  it('gives up on a pick that hiding a sketch cannot help', async () => {
+    const { gd } = setup();
+    const run = (picked, hide = async () => true) => gd.pickPast('Section', async () => picked, hide);
+    await expect(run(['Edge of Sketch 5'])).rejects.toThrow(/line of Section, and the press took Edge of Sketch 5, with Sketch 5 hidden/);
+    await expect(run(['Edge of Sketch 5'], async () => false)).rejects.toThrow(/took Edge of Sketch 5$/);
+    const hide = vi.fn(async () => true);
+    await expect(run(['Front plane'], hide)).rejects.toThrow(/took Front plane/);
+    await expect(run([], hide)).rejects.toThrow(/line of Section/);
+    expect(hide).not.toHaveBeenCalled();
+    let n = 0;
+    await expect(gd.pickPast('Section', async () => ['Edge of Sketch ' + ++n], hide)).rejects.toThrow(/took Edge of Sketch 6/);
+  });
+
+  it('hides and shows a sketch with exactly Hide and Show of its menu, and leaves other rows alone', async () => {
+    const page = (sketch) => {
+      const { doc, window, gd } = setup('<div class="os-list-item ns-user-feature" id="it"><div class="os-list-item-label"><span class="os-list-item-name">Layout</span></div></div>');
+      instant(window);
+      const row = doc.getElementById('it');
+      const pressed = [];
+      row.addEventListener('contextmenu', () => {
+        const hidden = row.classList.contains(SEL.hiddenRowClass);
+        for (const t of [hidden ? 'Show' : 'Hide', ...(sketch ? [hidden ? 'Show all sketches' : 'Hide other sketches'] : []), 'Delete']) {
+          const li = doc.createElement('li');
+          li.className = 'context-menu-item';
+          li.textContent = t;
+          li.addEventListener('click', () => {
+            pressed.push(t);
+            row.classList.toggle(SEL.hiddenRowClass, t === 'Hide');
+            doc.querySelectorAll('li.context-menu-item').forEach((e) => e.remove());
+          });
+          doc.body.append(li);
+        }
+      });
+      return { gd, row, pressed };
+    };
+    const { gd, row, pressed } = page(true);
+    expect(await gd.setSketchShown('Layout', false)).toBe(true);
+    expect(row.classList.contains(SEL.hiddenRowClass)).toBe(true);
+    // Hidden already: no press.
+    expect(await gd.setSketchShown('Layout', false)).toBe(true);
+    expect(await gd.setSketchShown('Layout', true)).toBe(true);
+    expect(pressed).toEqual(['Hide', 'Show']);
+    const other = page(false);
+    expect(await other.gd.setSketchShown('Layout', false)).toBe(false);
+    expect(other.pressed).toEqual([]);
+  });
 });
 
 describe('draft (0.29.0)', () => {

@@ -39,8 +39,23 @@ The script did not run through in one go. What stopped it:
   undone. With one copy read in full and a point of each other, the same sketch passed at the first try.
 - The page was reloaded to stop that run. Onshape kept the half drawn sketch as a feature, and the parts hidden for it stayed hidden.
 
-Not run live: `revolve` with `axis` (New and Remove), `setVariable` and `flexTest` on a Number without `type`, a refused `variable` name, the sign-out
-message in a real sign-out, and the revolve example of the design guide.
+The rest was run live 2026-12-27 in the same Part Studio, 332 features and 87 parts before it. The bushing is the revolve example of the design guide, with
+`bu_` before its variable names. Volumes in mm³.
+
+| Step | Result |
+| --- | --- |
+| `variable` with a name that is there (`vc_slot_n`) | refused with its value, 8; still 332 features |
+| `flexTest` on that count, 8 to 10, without `type` | 8620.44701 to 8401.04878, computed 8401.049; back to 8620.44701; 23 s |
+| section sketch: profile, axis, sketch fillet | `defined` |
+| `revolve`, `axis: { view: 'Front', at: [0, 20] }`, New, before the change below | refused: the press took `Edge of Sketch 5`. Nothing was made |
+| the same after it | `Revolve 1`, 37977.20306, computed 37977.20; `sketchesHidden: ['Sketch 5']`, shown again; 21 s |
+| `revolve`, Remove, scope the bushing: a groove 3 wide, Ø30 to Ø26 | `Revolve 2`, 37449.41541, computed 37449.415; 23 s |
+
+Sketch 5 is an old sketch on Right that shows. In the Front view it is edge-on along the axis, and its line was taken first. It is now hidden for the
+pick, through its row's menu: the eye of a sketch's row only comes with a real pointer.
+
+Not run live: `revolve` with Add or Intersect, the bolt holes, chamfer and `flange_d` change of the bushing example, and the sign-out message in a real
+sign-out.
 
 ## Patterns round a point in a sketch (0.89.0)
 

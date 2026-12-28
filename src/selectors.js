@@ -409,6 +409,10 @@ var GD_SELECTORS = {
   menu: {
     rename: 'Rename',
     edit: 'Edit…',
+    // A sketch's row has Hide or Show, and Hide other sketches while it shows (read live 2026-12-27).
+    hide: 'Hide',
+    show: 'Show',
+    hideOtherSketches: 'Hide other sketches',
     // The Parts heading's eye, read live 2026-12-22 (build 1.225.1002124): titled "Hide all parts" while
     // any part shows, "Show all parts" once all are hidden. Hidden inside an open sketch, the parts come
     // back by themselves when the sketch is cancelled, not when it is closed.

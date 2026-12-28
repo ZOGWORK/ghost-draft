@@ -5568,6 +5568,68 @@ function createActions(doc, win, SEL, reader) {
     return !parts.surfacesShow || hideSurfaces(label);
   }
 
+  // The sketches hidden for a pick. On the page, as the hidden parts are, so that a new injection still knows them.
+  const SKETCHES_KEY = '__ghostDraftHiddenSketches';
+  const hiddenSketches = () => win[SKETCHES_KEY] || (win[SKETCHES_KEY] = []);
+
+  /**
+   * Hide or show one sketch with its row's menu: the eye of a sketch's row only comes with a real pointer (read live
+   * 2026-12-27). True once the row reads as asked. Not with a dialog open, where a press on a row can go into its field.
+   */
+  async function setSketchShown(name, show) {
+    if (openDialog()) return false;
+    const done = await onRow(name, async (label) => {
+      const as = () => isHidden(label.closest(SEL.listItem)) !== show;
+      if (as()) return true;
+      press(label, { button: 2 });
+      const items = () => Array.from(doc.querySelectorAll(SEL.contextMenuItem)).filter(visible);
+      const item = await waitFor(() => items().find((e) => reader.text(e) === (show ? SEL.menu.show : SEL.menu.hide)));
+      // Only a sketch's menu speaks of the other sketches: nothing else is hidden here.
+      if (!item || (!show && !items().some((e) => reader.text(e) === SEL.menu.hideOtherSketches))) {
+        key('Escape');
+        return false;
+      }
+      press(item.firstElementChild || item);
+      return !!(await waitFor(as, 3000));
+    });
+    // The right press selected the row.
+    return (await clearSelection()) && done;
+  }
+
+  /** Show the sketches hidden for a pick again. Returns those that are still hidden. */
+  async function restoreSketches() {
+    const left = [];
+    for (const name of hiddenSketches()) {
+      try {
+        if (!(await setSketchShown(name, true))) left.push(name);
+      } catch (e) {
+        // A sketch gone from the list since has nothing to show.
+        if (!(e instanceof MissingRow)) left.push(name);
+      }
+    }
+    win[SKETCHES_KEY] = left;
+    return left;
+  }
+
+  /**
+   * Run pick() until it takes a line of the sketch: { picked, hidden }. A line of another sketch that lies on the same
+   * spot is taken first (seen live 2026-12-27: a sketch on Right, edge-on along the axis in the Front view). What was picked names it,
+   * so that sketch alone is hidden with hide(name) and the pick made again, for up to five of them. Exported for tests.
+   */
+  async function pickPast(sketch, pick, hide) {
+    const hidden = [];
+    for (;;) {
+      const picked = await pick();
+      if (picked.length === 1 && picked[0].endsWith(' of ' + sketch)) return { picked, hidden };
+      const other = picked.length === 1 && SEL.edgeEntryPattern.test(picked[0]) ? picked[0].slice(picked[0].indexOf(' of ') + 4) : null;
+      if (!other || hidden.includes(other) || hidden.length >= 5 || !(await hide(other))) {
+        throw new Error('The axis has to be a line of ' + sketch + ', and the press took ' + picked.join(', ') +
+          (hidden.length ? ', with ' + hidden.join(', ') + ' hidden' : ''));
+      }
+      hidden.push(other);
+    }
+  }
+
   /** Why a revolve with its axis given in mm cannot be run, or null. Exported for tests. */
   function revolveProblem({ sketch, axis, axisAt, axisLabel, operation = 'New', scope } = {}) {
     if (typeof sketch !== 'string' || !sketch.trim()) return 'sketch needs the name of the sketch with the half section';
@@ -5581,12 +5643,29 @@ function createActions(doc, win, SEL, reader) {
   /**
    * Revolve a half section a full turn about a line of the same sketch, given in the sketch's mm:
    * revolve({ sketch: 'Section', axis: { view: 'Front', at: [0, 12] } }). The parts are hidden while the line is picked,
-   * since the nearest thing under a press is taken, and what was picked has to be a line of that sketch. operation New
-   * (default) makes a part; Add, Remove and Intersect need scope.
+   * since the nearest thing under a press is taken, and what was picked has to be a line of that sketch. Another sketch
+   * with a line there is hidden too, until the revolve is done. operation New (default) makes a part; Add, Remove and
+   * Intersect need scope.
    */
   async function revolveAbout(opts) {
     const problem = revolveProblem(opts);
     if (problem) return { ok: false, reason: problem };
+    // Left hidden by a run that was cut short.
+    await restoreSketches();
+    let result;
+    try {
+      result = await revolvePicked(opts);
+    } finally {
+      if (hiddenSketches().length) {
+        if (openDialog()) await cancelDialog();
+        const left = await restoreSketches();
+        if (result) result.sketchesShown = !left.length;
+      }
+    }
+    return result;
+  }
+
+  async function revolvePicked(opts) {
     const { sketch, axis, operation = 'New', scope } = opts;
     const aimed = await aimAt(axis.view, axis.at);
     if (!aimed.ok) return aimed;
@@ -5595,22 +5674,29 @@ function createActions(doc, win, SEL, reader) {
     const partsBefore = await partCountNow();
     if (!Number.isInteger(partsBefore)) return { ok: false, reason: 'Cannot read the starting part count' };
     let axisPicked;
+    let sketchesHidden;
     let partsShown;
     try {
       if (!(await hidePartsForPick('axis of ' + sketch))) return { ok: false, reason: 'Could not hide the parts to pick the axis' };
-      const blocked = await selectSketch(sketch);
-      if (blocked) return blocked;
-      await activate(SEL.tools.revolve);
-      if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Revolve dialog did not open' };
-      await sleep(500);
-      try {
-        axisPicked = await fill(SEL.labels.revolveAxis, { at: aimed.spot });
-      } catch (e) {
-        throw new Error('No axis line was picked at ' + JSON.stringify(axis.at) + ' in the ' + axis.view + ' view. ' + e.message);
-      }
-      if (axisPicked.length !== 1 || !axisPicked[0].endsWith(' of ' + sketch)) {
-        throw new Error('The axis has to be a line of ' + sketch + ', and the press took ' + axisPicked.join(', '));
-      }
+      const count = reader.featureCount();
+      ({ picked: axisPicked, hidden: sketchesHidden } = await pickPast(sketch, async () => {
+        const blocked = await selectSketch(sketch);
+        if (blocked) throw new Error(blocked.reason);
+        await activate(SEL.tools.revolve);
+        if (!(await waitFor(() => openDialog()))) throw new Error('Revolve dialog did not open');
+        await sleep(500);
+        try {
+          return await fill(SEL.labels.revolveAxis, { at: aimed.spot });
+        } catch (e) {
+          throw new Error('No axis line was picked at ' + JSON.stringify(axis.at) + ' in the ' + axis.view + ' view. ' + e.message);
+        }
+      }, async (other) => {
+        await cancelDialog();
+        if (!(await waitFor(() => reader.featureCount() === count, 5000)) || !(await clearSelection())) return false;
+        // Noted before the press: a hide that takes longer than the wait is still undone.
+        hiddenSketches().push(other);
+        return setSketchShown(other, false);
+      }));
     } finally {
       partsShown = await restoreParts();
     }
@@ -5619,7 +5705,7 @@ function createActions(doc, win, SEL, reader) {
     checkControl(SEL.labels.revolveAxis, axisPicked, 'selection');
     checkControl('operation', operation, 'choice');
     await confirmDialog();
-    return settle(before, SEL.tools.revolve, { axisPicked, operation, scopePicked, partsShown }, partsFor(operation), partsBefore);
+    return settle(before, SEL.tools.revolve, { axisPicked, sketchesHidden, operation, scopePicked, partsShown }, partsFor(operation), partsBefore);
   }
 
   /**
@@ -8887,7 +8973,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, shapeGeometry, patternAnchor, patternLabels, emptySpot, roundPattern, readCopies, pivotOf, copiesTouch, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, equalReads, clearance, mirrorProblem, revolveProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, plainText, sumText, placingEdge, slotTwin, slotRoom, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, shapeGeometry, patternAnchor, patternLabels, emptySpot, roundPattern, readCopies, pivotOf, copiesTouch, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, equalReads, clearance, mirrorProblem, revolveProblem, pickPast, setSketchShown, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, plainText, sumText, placingEdge, slotTwin, slotRoom, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),
