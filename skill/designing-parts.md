@@ -383,7 +383,7 @@ await G.shapes([{ circle: { diameter: '#hole_d', center: ['#pcd / 2', 0] } },
 **Checks** (computed): revolve 37,977.20, holes remove 760.27, chamfers remove 165.46, final **37,051.48**. Set `flange_d` to 70 and expect **42,093.74**. The bolt circle must stay at 44, because it matches the plate and not the flange.
 
 ## 12. Worked example 4: GT2 belt pulley
-**Not run live yet**: do it one step at a time. **Request:** "A 20 tooth GT2 pulley for a 6 mm belt on a 5 mm shaft." **Reasoning.** The belt fixes the teeth, so nothing about them is a choice. Pitch 2, and the pitch line lies 0.254 outside the pulley (S19), so the outside diameter is `n * 2 / PI - 0.508`: 12.224 for 20 teeth. Never round it, and never scale a pulley to another tooth count.
+Built live 2026-12-28. **Request:** "A 20 tooth GT2 pulley for a 6 mm belt on a 5 mm shaft." **Reasoning.** The belt fixes the teeth, so nothing about them is a choice. Pitch 2, and the pitch line lies 0.254 outside the pulley (S19), so the outside diameter is `n * 2 / PI - 0.508`: 12.224 for 20 teeth. Never round it, and never scale a pulley to another tooth count.
 
 A groove is 0.75 deep with a round bottom of radius 0.555 and straight sides (S19). That is a slot pointing at the axis, 1.11 wide, its inner centre 0.195 inside the outside diameter. It runs out past the edge so that the cut is open. Real pulleys also round the lip of each groove slightly, which this leaves out, so print or cut a test piece with the real belt.
 
@@ -410,9 +410,11 @@ await G.shapes([
   { pattern: { of: [0], count: '#gt_n', around: [0, 0] } },
 ]);
 const t = await G.closeSketch();
-await G.extrude({ sketch: t.made[0], depth: '#gt_belt_w', operation: 'Remove', scope: body.newParts[0] });
+await G.extrude({ sketch: t.made[0], depth: '#gt_belt_w', operation: 'Remove', scope: body.newParts[0], flip: true });
 ```
-**Checks** (computed): before the teeth 2,140.45, the 20 grooves remove 96.73, final **2,043.71**. Set `gt_n` to 24 and expect **2,955.55**. Then add the set screws, and a small chamfer inside the flange to lead the belt in. This one has a flange on one side only.
+`flip: true` matters: a Remove goes down from its plane by itself, here into the hub. That is a valid part with no error, and only the volume (1,881.43) shows it.
+
+**Checks**, computed and read live: before the teeth 2,140.45, the 20 grooves remove 96.73, final **2,043.71**. `gt_n` at 24 gives **2,955.55**. Then add the set screws, and a small chamfer inside the flange to lead the belt in. This one has a flange on one side only.
 
 **Other belts:** the method is the same, the groove isn't. Take pitch, pitch line offset and groove shape from the belt maker's drawing or the user, and don't use the belt's own tooth as the groove. HTD 5M is not here because no source for its groove could be read, and two that give parts of it disagree.
 

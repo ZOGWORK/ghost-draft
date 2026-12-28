@@ -4245,6 +4245,29 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
+   * Where to press each side, arc and circle of geo to take them all into a pattern, [u, v] each: f of the way along a
+   * line, an arc at its own spot. careful: each line and arc is first pressed alone, until a spot reads as that very entity.
+   * On a small shape a dimension's arrow lies on an edge and takes the press, and nothing is said (seen live 2026-12-28: a
+   * 1.11 mm groove went into its pattern with two of its four edges). One that never reads keeps its usual spot: the
+   * copies are read back in any case. read(spot) gives the readout of a press there. Exported for tests.
+   */
+  async function pressSpots(geo, f, careful, read) {
+    const out = [];
+    for (const g of geo) {
+      for (const [i, sg] of g.segments.entries()) {
+        const usual = sg.kind === 'line' ? [0, 1].map((k) => sg.from[k] + f * (sg.to[k] - sg.from[k])) : g.picks[i];
+        const sure = careful ? await (sg.kind === 'line' ? lineSpot : bendSpot)(sg, 2e-3, read) : null;
+        out.push(sure || usual);
+      }
+      g.circles.forEach((c, i) => out.push(f === 0.5 ? g.picks[i] : [c.center[0], c.center[1] + c.diameter / 2]));
+    }
+    return out;
+  }
+
+  /** Whether two of these places (px) are so close that what Onshape shows by one can cover the other (see iconsGone). */
+  const cramped = (points) => points.some((p, i) => points.slice(0, i).some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 70));
+
+  /**
    * A pattern of earlier shapes of this sketch with Onshape's sketch Linear or Circular pattern, so the copies
    * stay tied to the originals by the pattern's own count and spacing: count instances in all (the
    * originals included), spacing mm apart along the plane's u or v axis (negative for -u or -v), or evenly round pivot. The
@@ -4351,19 +4374,11 @@ function createActions(doc, win, SEL, reader) {
       if (!(await waitFor(() => !reader.text(doc.querySelector(SEL.selectionReadout)), 1500))) {
         return { ok: false, reason: 'Something stayed selected in the sketch; the pattern was not started', tries };
       }
-      // Every entity, each at a point f of the way along it.
-      const presses = [];
-      geo.forEach((g) => {
-        g.segments.forEach((sg, i) => {
-          const p = sg.kind === 'line' ? [sg.from[0] + f * (sg.to[0] - sg.from[0]), sg.from[1] + f * (sg.to[1] - sg.from[1])] : g.picks[i];
-          presses.push(p);
-        });
-        g.circles.forEach((c, i) => {
-          presses.push(f === 0.5 ? g.picks[i] : [c.center[0], c.center[1] + c.diameter / 2]);
-        });
-      });
-      for (const p of presses) {
+      // Every entity. Where they are close together, and on the second try, each at a spot that is known to take it.
+      const careful = f !== 0.5 || cramped((await pressSpots(geo, f, false)).map((p) => toPx(frame, p)));
+      for (const p of await pressSpots(geo, f, careful, (uv) => readoutAt(vp, ...toPx(frame, uv), null, 1200))) {
         const q = toPx(frame, p);
+        await iconsGone(vp, q[0], q[1]);
         await pressCanvas(vp, q[0], q[1]);
         await sleep(300);
       }
@@ -8973,7 +8988,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, shapeGeometry, patternAnchor, patternLabels, emptySpot, roundPattern, readCopies, pivotOf, copiesTouch, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, equalReads, clearance, mirrorProblem, revolveProblem, pickPast, setSketchShown, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, plainText, sumText, placingEdge, slotTwin, slotRoom, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, shapeGeometry, patternAnchor, patternLabels, emptySpot, roundPattern, pressSpots, cramped, readCopies, pivotOf, copiesTouch, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, equalReads, clearance, mirrorProblem, revolveProblem, pickPast, setSketchShown, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, plainText, sumText, placingEdge, slotTwin, slotRoom, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),
