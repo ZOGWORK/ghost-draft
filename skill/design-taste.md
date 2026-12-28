@@ -98,5 +98,7 @@ The one idea is the seam curve. So: no logo, no vents, no ribs outside. What kep
 2. `extrude` the view from above as a new part, then the side and the front with `Intersect`. The thing itself always fits in what is left.
 3. Leave the case solid (no shell), split it, and `boolean` Subtract that part from both halves.
 4. Find the height where the thing is widest. Above it, cut the base straight up along the outline, or it can't be lifted out.
-5. Round the rim and the creases. Say how close the fit is: photos give about 1 mm. For no play at all, measure the real thing, print a test, or
+5. For a cheap try, `surfaceExtrude` the outline 4 mm and `thicken` it outward by 3: a ring to slip over the real thing. Check by volume that
+   the wall is outside.
+6. Round the rim and the creases. Say how close the fit is: photos give about 1 mm. For no play at all, measure the real thing, print a test, or
    line the bed with thin felt or foam.

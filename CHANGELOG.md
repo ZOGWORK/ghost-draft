@@ -14,6 +14,8 @@ Shapes curved both ways, from few sketches. A case for a wireless mouse was made
 - `extrude` with `end: 'Up to part'` goes up to a surface too, also when the Surfaces group is folded.
 - The first change to a new document no longer stops with "Active tab changed": Onshape draws the tab anew. It is followed by its id.
 - A document in inches is reported as that, not as a calibration line that can't be read.
+- `surfaceExtrude`, `offsetSurface` and `thicken` work again in a studio whose surfaces were all deleted. A short parts list without the
+  Surfaces heading counts as none, once every part is in the page.
 - `renameFeature` clears the selection first. With two parts selected Onshape's menu has no Rename.
 - The taste guide's example is a case that was made, with its real sizes, and says what keeps the feature list clean.
   It also shows how to mould a bed to a thing from three photos.

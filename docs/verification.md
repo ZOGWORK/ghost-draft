@@ -87,6 +87,8 @@ Then the bed for the mouse, from three outlines taken from the maker's photos. C
 
 At the end: Base 135760.94, Lid 258247.86, 62 rows, `:errors` shows 0, "No interferences". The sizes were not varied again after this.
 
+- A ring to print and try, from the same outline: `surfaceExtrude` 4, `thicken` 3. The first went inward (4245, computed 4244), with
+  `opposite: true` outward: 4471, computed 4470. Before the fix `surfaceExtrude` refused here, as the studio had parts and no surfaces left.
 - `profile` with 8 slanted corners took 246 s, 7 and 9 corners 166 and 173 s.
 - The tab froze once while a sketch was drawn. The half-drawn sketch was kept and had to be deleted.
 - `fillet` with `view: 'Bottom'` could not read its calibration line under the lid. The two edges were pressed by hand.
