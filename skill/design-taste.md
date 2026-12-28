@@ -69,16 +69,23 @@ Fix what you find in the sketch or the variable that causes it, not with another
 **Report the look as you report the sizes**: the one idea, the radius family, the gap, what you left out, and what you are unsure about. Don't call it finished when nobody has looked.
 
 ## 8. Example: a case for a wireless mouse
-Not run live. Sizes of the mouse come from the user or from measuring it.
+Made live for a mouse of 128.2 x 88.4 x 50.8 mm, 52 rows in the feature list, 19 of them variables. Not printed. The maker gives no side view, so
+the case leaves room above the whole mouse, not a close fit.
 
-| | Prototype | With this guide |
+| | Prototype | The case |
 | --- | --- | --- |
-| Outline | Box round the mouse's largest sizes | Seen from above it follows the mouse: a large radius at the palm end, a smaller one in front, flat sides |
-| Side view | Rectangle | Low in front and higher at the palm, one curve, as the mouse itself |
-| Split | In the middle, flush | Lid of a third, an even 0.8 groove all round |
-| Closing | Four screws in the corners | Snap fit, with a thumb notch in front, on the centre line |
-| Inside | Straight pocket | The mouse's outline + 0.5 all round, soft floor of 1.5 foam (say so), finger room at both sides |
-| Edges | One 2 mm fillet everywhere | Outline 18, faces 3, everything else 0.8 |
-| Bottom | Flat | 1.5 chamfer that lifts it visually, and flat for the print bed |
+| Outline | Box round the mouse's largest sizes | 98 x 138, corners 34 at the palm and 24 in front |
+| Top | Flat, one fillet | One surface curved both ways: an arc R300 along, highest behind the middle, and R220 across |
+| Split | In the middle, flush | One flowing arc R600, an even 0.8 shadow gap all round |
+| Closing | Four screws in the corners | Lip of 5 with 0.2 clearance, a snap bead at each side, a thumb scoop in front under the lid |
+| Edges | One 2 mm fillet everywhere | Top 14, bottom 2, scoop 0.8 |
+| Colour | One | Light lid, dark base, so that the seam is what you see |
 
-The one idea here is the side curve. So: no logo, no vents, no ribs outside.
+The one idea is the seam curve. So: no logo, no vents, no ribs outside. What kept the list clean:
+
+- **Six sketches carry everything**: outline, crown, cross, seam, snap profile, thumb scoop. Each holds one shape. The lip is no sketch: it is the wall and
+  the seam as surfaces, offset, that cut the body.
+- Every row has a name that says what it does (`Lip clearance`, not `Move face 1`), given right after it is made. Parts get theirs last.
+- A failed try is deleted before the next one, and so is a variable that nothing uses.
+- At the end: the filter box with `:errors` shows no row, helper surfaces are gone, sketches and planes hidden, `flexTest` or three larger
+  mouse sizes pass, and Check interference finds nothing between lid and base.

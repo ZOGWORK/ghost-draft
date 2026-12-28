@@ -10,6 +10,10 @@ var GD_SELECTORS = {
   tab: 'tab-list-item',
   tabName: '.os-tab-name',
   tabActiveClass: 'active',
+  // A point's readout in a document that is not in mm: "Point:-2.462in-0.691in0.000in"
+  otherUnitPoint: /^Point:.*\d\s*(?:in|ft|cm|m|yd)(?![a-z])/,
+  // A tab's own id, the one after /e/ in the address (read live 2026-12-28)
+  tabIdAttr: 'data-id',
   insertTabTooltip: 'Insert new tab',
   menuItem: 'a.dropdown-item',
   createPartStudioText: 'Create Part Studio',
@@ -250,6 +254,7 @@ var GD_SELECTORS = {
     loft: 'Loft',
     sweep: 'Sweep',
     thicken: 'Thicken',
+    offsetSurface: 'Offset surface',
     rib: 'Rib',
     variable: 'Variable',
     shell: 'Shell',
@@ -363,6 +368,13 @@ var GD_SELECTORS = {
     loftProfiles: 'Profiles',
     sweepProfiles: 'Faces and sketch regions to sweep',
     sweepPath: 'Sweep path',
+    // Read live 2026-12-28: the Sweep dialog's Surface body, the Offset surface dialog, and Split's and Thicken's Keep tools
+    sweepFullPath: 'Extend to full path',
+    sweepCurves: 'Edges and sketch curves to sweep',
+    offsetFaces: 'Faces, surfaces, and sketch regions to offset',
+    surfaceOffset: 'Offset',
+    keepTools: 'Keep tools',
+    bodiesToDelete: 'Entities to delete',
     holeMetric: 'Metric',
     holeSimple: 'Simple',
     // Counterbore and Countersink add these fields (read live 2026-12-21); their defaults are left from
