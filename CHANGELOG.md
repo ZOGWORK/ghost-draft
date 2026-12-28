@@ -2,6 +2,24 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.90.0
+
+A third fresh model designed a part from the guide alone. What stopped it, and what it had to guess, is changed here.
+
+- `revolve` takes its axis in mm: `axis: { view: 'Front', at: [0, 20] }`, a point on a line of the same sketch. It asked for screen
+  pixels, so the model stacked discs instead. Other parts are hidden while the line is picked, and only a line of that sketch is taken.
+  Another sketch with a line on the same spot is hidden for the pick and shown again (`sketchesHidden`, `sketchesShown`).
+  `operation` can also be Add, Remove or Intersect with `scope`: a groove round a shaft. `axisAt` still works.
+- `variable` refuses a name that is there already, and says its value. Onshape takes it without a word.
+- `setVariable` and `flexTest` take the unit from the variable, so a count is tried with `value: 12` and nothing else.
+- Variables are read through the filter box. A name that is not in the list was reported after 44 s in a tab with 327 features.
+- A pattern in a sketch reads one copy in full and a point of each other copy. It read everything, and undid a pattern that was right when a
+  label covered one corner of one copy.
+- When neither end of the calibration line can be read, the line's length tells that it is there: it is undone and drawn at another spot.
+- When Onshape signs out, also in the middle of an action, the result says so (`signedOut: true`). It said that the active tab had changed.
+- Skill: `shapes` has a section of its own instead of one table cell, there is a section on what to do when a call fails, and the design guide
+  has a complete revolve example, a rule for holes in the outline's sketch or in their own, gaps round a shaft, vents, and printed screw holes.
+
 ## 0.89.0
 
 - `pattern` in `shapes` also goes round a point: `{ pattern: { of: [0], count: 12, around: [0, 0] } }` repeats a hole, a slot or any other

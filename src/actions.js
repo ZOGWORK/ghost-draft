@@ -1385,13 +1385,22 @@ function createActions(doc, win, SEL, reader) {
     const b = await pointAt(vp, q[0], q[1]);
     // How long to wait below for a point that should be gone: as long as one end took to read, deselecting included.
     const patience = Math.max(1000, Math.min(2500, (Date.now() - started) / 2));
-    // Undo only a line that is known to exist: with nothing drawn, Undo would remove the user's
-    // previous edit instead.
-    if (!a && !b) return { ok: false, reason: 'Could not read the calibration line; nothing was undone' };
-    const lengthOn = async () => {
-      const m = SEL.lengthReadout.exec((await readoutAt(vp, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, null, 800)) || '');
+    const lengthOn = async (t = 0.5) => {
+      const m = SEL.lengthReadout.exec((await readoutAt(vp, p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, null, 800)) || '');
       return m ? Number(m[1]) : null;
     };
+    // Undo only a line that is known to exist: with nothing drawn, Undo would remove the user's
+    // previous edit instead. Neither end may read with the line there all the same (seen live 2026-12-26, zoomed out from
+    // a slot): one line under two places along it is the calibration line, and another spot is tried after the Undo.
+    if (!a && !b) {
+      const [one, two] = [await lengthOn(0.35), await lengthOn(0.65)];
+      if (one === null || two === null || Math.abs(one - two) > 0.01) {
+        const ends = [];
+        for (const e of [p, q]) ends.push((await readoutAt(vp, e[0], e[1], null, 1500)) || 'nothing');
+        return { ok: false, reason: 'Could not read the calibration line; nothing was undone (its ends read ' + ends.join(' and ') +
+          ', its length ' + one + ' and ' + two + ')' };
+      }
+    }
     // With one end read, the line gives its length itself: without it a slow Undo could not be told from a corner of a
     // part under that end (seen live 2026-12-26).
     const length = a && b ? Math.hypot(...a.map((n, i) => n - b[i])) : await lengthOn();
@@ -1400,7 +1409,7 @@ function createActions(doc, win, SEL, reader) {
     // Anything but a point under the press (a part's face or edge) says at once that the line's end is gone.
     const ends = async () => [await pointAt(vp, p[0], p[1], patience, 0), await pointAt(vp, q[0], q[1], patience, 0)];
     let left = await ends();
-    if (left[0] || left[1]) {
+    if (left[0] || left[1] || (!a && !b)) {
       // A point is still there: the line's own end, or a corner of a part that was there all along (seen live
       // 2026-12-25). The line itself tells them apart.
       const stays = async () => {
@@ -2586,6 +2595,28 @@ function createActions(doc, win, SEL, reader) {
     return Object.assign((text) => text.indexOf(prefix) === 0, { label: '"' + prefix + ' …"', last: true, filter: '#' + name });
   }
 
+  /** What the row of #name says after its "=", or null when there is no such row. */
+  async function variableNow(name) {
+    const row = variableRow(name);
+    try {
+      return await onRow(row, (label) => reader.text(label).split('=').slice(1).join('=').trim());
+    } catch (e) {
+      if (e instanceof MissingRow && e.row === row) return null;
+      throw e;
+    }
+  }
+
+  /** The type of an existing variable, from the value in its row: a count (8) has no unit. */
+  async function variableType(name) {
+    let q = null;
+    try {
+      q = scalar((await variableNow(name)) || '');
+    } catch {
+      q = null;
+    }
+    return q && q.kind === 'unitless' ? 'Number' : q && q.kind === 'angle' ? 'Angle' : 'Length';
+  }
+
   // The variables read while a sketch is open, for the rest of it: a variable cannot be edited meanwhile, and looking
   // for one goes through the feature list, 3 to 4 s in a long one. Six points with variables took 21 s (read live
   // 2026-12-25). A sketch has its own dialog element, so another one, also under the same name, starts anew.
@@ -2614,6 +2645,20 @@ function createActions(doc, win, SEL, reader) {
         values.set(m[1], q);
       }
     };
+    if (missing() && listScroller() && doc.querySelector(SEL.filterBox)) {
+      // One name at a time through the filter box: a name that is not there took 44 s to miss in a walk through 327
+      // features (read live 2026-12-26).
+      for (const n of names.filter((x) => !values.has(x))) {
+        const row = await variableNow(n);
+        let q = null;
+        try {
+          q = row === null ? null : scalar(row);
+        } catch {
+          q = null;
+        }
+        values.set(n, q);
+      }
+    }
     const box = missing() ? listScroller() : null;
     if (missing() && !box) collect();
     // A second, slower pass, as in revealRow: a busy page can render rows late.
@@ -4081,6 +4126,29 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
+   * Read the copies 1 to count - 1 of a pattern. They all have the same entities, so one that reads as a whole speaks for
+   * the others, and of those a point in its place is enough. A label or its line can cover a corner of one copy for good:
+   * another copy is then the whole one (seen live 2026-12-26 with 8 slots: 80 s to read them all, twice over for one
+   * covered corner, and a pattern that was right undone). whole(k) reads copy k in full, somewhere(k) tells whether a point
+   * of it is there. Exported for tests.
+   */
+  async function readCopies(count, whole, somewhere) {
+    const out = [];
+    let full = null;
+    for (let k = 1; k < count; k++) {
+      if (full && full.every((r) => r.ok)) {
+        out.push({ ok: await somewhere(k), copy: k });
+        continue;
+      }
+      const reads = await whole(k);
+      // Nothing of it there: no need to look at the rest.
+      if (!reads.some((r) => r.ok)) return out.concat(reads);
+      if (!full || reads.every((r) => r.ok)) full = reads;
+    }
+    return out.concat(full || []);
+  }
+
+  /**
    * The point Onshape hangs a pattern's labels on (model mm): the leftmost, then the lowest, of all circle centres and line
    * ends, whichever entity is pressed first (read live 2026-12-26 with holes, a hole and a line, a slot and a triangle).
    * null when the shapes have neither. Pure geometry. Exported for tests.
@@ -4181,9 +4249,9 @@ function createActions(doc, win, SEL, reader) {
    * stay tied to the originals by the pattern's own count and spacing: count instances in all (the
    * originals included), spacing mm apart along the plane's u or v axis (negative for -u or -v), or evenly round pivot. The
    * entities are pressed into the tool, the preview's count and spacing labels are typed into (each box
-   * is taken only when it shows the default it should), and a press on empty canvas commits it. Every
-   * copy's corners, centres, sides and diameters are read back, and nothing is read one spacing past the
-   * last copy. A pattern that fails before it is committed is cancelled; a committed one that does not
+   * is taken only when it shows the default it should), and a press on empty canvas commits it. One copy's
+   * corners, centres, sides and diameters are read back and a point of every other, and nothing is read one spacing past
+   * the last copy. A pattern that fails before it is committed is cancelled; a committed one that does not
    * read back is undone (one undo step) and tried once more with the sides pressed elsewhere.
    */
   async function patternShapes(frame, items, options, drawn, pivot) {
@@ -4322,11 +4390,12 @@ function createActions(doc, win, SEL, reader) {
       await sleep(300);
       // The committed pattern's handles sit by its last copy for a moment and can hide a corner from the
       // read (seen live 2026-12-20), so a read that misses is made once more after a pause.
-      const readAll = async () => {
-        const out = [];
-        for (let k = 1; k < count; k++) out.push(...flatReads(await readMapped(vp, frame, geo, copiesAt(k))));
-        return out;
-      };
+      const readAll = () => readCopies(count,
+        async (k) => flatReads(await readMapped(vp, frame, geo, copiesAt(k))),
+        async (k) => {
+          for (const p of geo.flatMap((g) => g.points).map(copiesAt(k))) if (await pointThere(frame, p)) return true;
+          return false;
+        });
       // A point of the first copy tells whether there are any: reading all of them takes a minute when there are none.
       const [first] = geo.flatMap((g) => g.points).map(copiesAt(1));
       let made = await pointThere(frame, first);
@@ -5490,12 +5559,164 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /**
-   * Revolve a sketch a full turn about an axis picked in the viewport (px from centre), for example a
-   * construction line drawn in the same sketch. Onshape's default revolve type is a full turn.
+   * Hide every part and surface that shows, so that a line of a sketch can be picked with nothing in front of it.
+   * restoreParts() shows them again, as after a sketch: that record outlives a reload of Ghost Draft.
    */
-  async function revolve({ sketch, axisAt, axisLabel, operation }) {
-    if (operation !== undefined && operation !== SEL.operations.newSolid) {
-      return { ok: false, reason: 'Only a new solid can be explicitly requested for revolve' };
+  async function hidePartsForPick(label) {
+    const parts = await partVisibility();
+    if (parts.size && !(await hideForSketch(label, parts, sketchParts()))) return false;
+    return !parts.surfacesShow || hideSurfaces(label);
+  }
+
+  // The sketches hidden for a pick. On the page, as the hidden parts are, so that a new injection still knows them.
+  const SKETCHES_KEY = '__ghostDraftHiddenSketches';
+  const hiddenSketches = () => win[SKETCHES_KEY] || (win[SKETCHES_KEY] = []);
+
+  /**
+   * Hide or show one sketch with its row's menu: the eye of a sketch's row only comes with a real pointer (read live
+   * 2026-12-27). True once the row reads as asked. Not with a dialog open, where a press on a row can go into its field.
+   */
+  async function setSketchShown(name, show) {
+    if (openDialog()) return false;
+    const done = await onRow(name, async (label) => {
+      const as = () => isHidden(label.closest(SEL.listItem)) !== show;
+      if (as()) return true;
+      press(label, { button: 2 });
+      const items = () => Array.from(doc.querySelectorAll(SEL.contextMenuItem)).filter(visible);
+      const item = await waitFor(() => items().find((e) => reader.text(e) === (show ? SEL.menu.show : SEL.menu.hide)));
+      // Only a sketch's menu speaks of the other sketches: nothing else is hidden here.
+      if (!item || (!show && !items().some((e) => reader.text(e) === SEL.menu.hideOtherSketches))) {
+        key('Escape');
+        return false;
+      }
+      press(item.firstElementChild || item);
+      return !!(await waitFor(as, 3000));
+    });
+    // The right press selected the row.
+    return (await clearSelection()) && done;
+  }
+
+  /** Show the sketches hidden for a pick again. Returns those that are still hidden. */
+  async function restoreSketches() {
+    const left = [];
+    for (const name of hiddenSketches()) {
+      try {
+        if (!(await setSketchShown(name, true))) left.push(name);
+      } catch (e) {
+        // A sketch gone from the list since has nothing to show.
+        if (!(e instanceof MissingRow)) left.push(name);
+      }
+    }
+    win[SKETCHES_KEY] = left;
+    return left;
+  }
+
+  /**
+   * Run pick() until it takes a line of the sketch: { picked, hidden }. A line of another sketch that lies on the same
+   * spot is taken first (seen live 2026-12-27: a sketch on Right, edge-on along the axis in the Front view). What was picked names it,
+   * so that sketch alone is hidden with hide(name) and the pick made again, for up to five of them. Exported for tests.
+   */
+  async function pickPast(sketch, pick, hide) {
+    const hidden = [];
+    for (;;) {
+      const picked = await pick();
+      if (picked.length === 1 && picked[0].endsWith(' of ' + sketch)) return { picked, hidden };
+      const other = picked.length === 1 && SEL.edgeEntryPattern.test(picked[0]) ? picked[0].slice(picked[0].indexOf(' of ') + 4) : null;
+      if (!other || hidden.includes(other) || hidden.length >= 5 || !(await hide(other))) {
+        throw new Error('The axis has to be a line of ' + sketch + ', and the press took ' + picked.join(', ') +
+          (hidden.length ? ', with ' + hidden.join(', ') + ' hidden' : ''));
+      }
+      hidden.push(other);
+    }
+  }
+
+  /** Why a revolve with its axis given in mm cannot be run, or null. Exported for tests. */
+  function revolveProblem({ sketch, axis, axisAt, axisLabel, operation = 'New', scope } = {}) {
+    if (typeof sketch !== 'string' || !sketch.trim()) return 'sketch needs the name of the sketch with the half section';
+    if (axisAt !== undefined || axisLabel !== undefined) return 'Give axis: { view, at } in mm or axisAt in px, not both';
+    if (!axis || typeof axis !== 'object' || !SEL.namedViews[axis.view] || !Array.isArray(axis.at) || axis.at.length !== 2 || !finiteMm(...axis.at)) {
+      return "axis needs { view, at: [u, v] }: a point on the axis line in the sketch's own mm, away from its ends, and the view that looks straight at the sketch, such as 'Front'";
+    }
+    return operationProblem({ operation, scope });
+  }
+
+  /**
+   * Revolve a half section a full turn about a line of the same sketch, given in the sketch's mm:
+   * revolve({ sketch: 'Section', axis: { view: 'Front', at: [0, 12] } }). The parts are hidden while the line is picked,
+   * since the nearest thing under a press is taken, and what was picked has to be a line of that sketch. Another sketch
+   * with a line there is hidden too, until the revolve is done. operation New (default) makes a part; Add, Remove and
+   * Intersect need scope.
+   */
+  async function revolveAbout(opts) {
+    const problem = revolveProblem(opts);
+    if (problem) return { ok: false, reason: problem };
+    // Left hidden by a run that was cut short.
+    await restoreSketches();
+    let result;
+    try {
+      result = await revolvePicked(opts);
+    } finally {
+      if (hiddenSketches().length) {
+        if (openDialog()) await cancelDialog();
+        const left = await restoreSketches();
+        if (result) result.sketchesShown = !left.length;
+      }
+    }
+    return result;
+  }
+
+  async function revolvePicked(opts) {
+    const { sketch, axis, operation = 'New', scope } = opts;
+    const aimed = await aimAt(axis.view, axis.at);
+    if (!aimed.ok) return aimed;
+    if (!(await clearSelection())) return selectionFailure();
+    const before = mark();
+    const partsBefore = await partCountNow();
+    if (!Number.isInteger(partsBefore)) return { ok: false, reason: 'Cannot read the starting part count' };
+    let axisPicked;
+    let sketchesHidden;
+    let partsShown;
+    try {
+      if (!(await hidePartsForPick('axis of ' + sketch))) return { ok: false, reason: 'Could not hide the parts to pick the axis' };
+      const count = reader.featureCount();
+      ({ picked: axisPicked, hidden: sketchesHidden } = await pickPast(sketch, async () => {
+        const blocked = await selectSketch(sketch);
+        if (blocked) throw new Error(blocked.reason);
+        await activate(SEL.tools.revolve);
+        if (!(await waitFor(() => openDialog()))) throw new Error('Revolve dialog did not open');
+        await sleep(500);
+        try {
+          return await fill(SEL.labels.revolveAxis, { at: aimed.spot });
+        } catch (e) {
+          throw new Error('No axis line was picked at ' + JSON.stringify(axis.at) + ' in the ' + axis.view + ' view. ' + e.message);
+        }
+      }, async (other) => {
+        await cancelDialog();
+        if (!(await waitFor(() => reader.featureCount() === count, 5000)) || !(await clearSelection())) return false;
+        // Noted before the press: a hide that takes longer than the wait is still undone.
+        hiddenSketches().push(other);
+        return setSketchShown(other, false);
+      }));
+    } finally {
+      partsShown = await restoreParts();
+    }
+    const scopePicked = await setOperation(operation, scope);
+    await keepOperation(operation);
+    checkControl(SEL.labels.revolveAxis, axisPicked, 'selection');
+    checkControl('operation', operation, 'choice');
+    await confirmDialog();
+    return settle(before, SEL.tools.revolve, { axisPicked, sketchesHidden, operation, scopePicked, partsShown }, partsFor(operation), partsBefore);
+  }
+
+  /**
+   * Revolve a sketch a full turn about a line drawn in it: with axis: { view, at } in mm, see revolveAbout. axisAt is the
+   * older way, a point in px from the viewport's centre. Onshape's default revolve type is a full turn.
+   */
+  async function revolve(opts = {}) {
+    if (opts.axis !== undefined) return revolveAbout(opts);
+    const { sketch, axisAt, axisLabel, operation, scope } = opts;
+    if ((operation !== undefined && operation !== SEL.operations.newSolid) || scope !== undefined) {
+      return { ok: false, reason: 'With axisAt only a new solid can be asked for: give axis: { view, at } in mm for Add, Remove or Intersect' };
     }
     if (!Array.isArray(axisAt) || axisAt.length !== 2 || !Number.isFinite(axisAt[0]) || !Number.isFinite(axisAt[1]) ||
         (axisLabel !== undefined && (typeof axisLabel !== 'string' || !axisLabel.trim()))) {
@@ -6338,6 +6559,9 @@ function createActions(doc, win, SEL, reader) {
     const { name, value, type = 'Length' } = opts;
     const problem = variableProblem({ name, value, type });
     if (problem) return { ok: false, reason: problem };
+    // Onshape takes the same name again without a word, and what is made next then uses the new value.
+    const now = await variableNow(name);
+    if (now !== null) return { ok: false, reason: '#' + name + ' is there already (' + now + '): change it with setVariable, or take another name' };
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = await partCountNow();
@@ -6363,14 +6587,15 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * Give an existing variable a new value: setVariable({ name: 'plate_t', value: 8 }). Its row is found by
-   * "#plate_t =", opened with Edit, and the value typed in the variable's own type (type: 'Length' by default
-   * adds mm to a number, 'Angle' deg, 'Number' nothing; text is typed as it is). ok when the row then reads
-   * the new value and no feature has gained an error in the regeneration that follows.
+   * "#plate_t =", opened with Edit, and the value typed in the variable's own type, read from its row unless type says it
+   * (mm is added to a number for a length, deg for an angle, nothing for a plain number; text is typed as it is). ok when
+   * the row then reads the new value and no feature has gained an error in the regeneration that follows.
    */
   async function setVariable(opts = {}) {
-    const { name, value, type = 'Length' } = opts;
-    const problem = variableProblem({ name, value, type });
+    const { name, value } = opts;
+    const problem = variableProblem(opts);
     if (problem) return { ok: false, reason: problem };
+    const type = opts.type || (typeof value === 'number' ? await variableType(name) : 'Length');
     const prefix = '#' + name + ' =';
     const test = variableRow(name);
     await scrollListToEnd();
@@ -8526,7 +8751,7 @@ function createActions(doc, win, SEL, reader) {
   async function flexTest(opts = {}) {
     const problem = flexProblem(opts);
     if (problem) return { ok: false, reason: problem };
-    const { name, value, type = 'Length' } = opts;
+    const { name, value } = opts;
     const names = [].concat(opts.parts);
     const measure = async () => {
       const out = [];
@@ -8564,7 +8789,7 @@ function createActions(doc, win, SEL, reader) {
     const result = { ok: false, name, from, to: value, parts: names, before };
     let fault = null;
     try {
-      const up = await setVariable({ name, value, type });
+      const up = await setVariable({ name, value, type: opts.type });
       if (up.ok) result.flexed = await measure();
       else fault = 'At ' + value + ': ' + (up.reason || 'the change did not take');
     } catch (e) {
@@ -8577,7 +8802,7 @@ function createActions(doc, win, SEL, reader) {
         try {
           if (i) await sleep(2000);
           if (openDialog()) await cancelDialog();
-          back = await setVariable({ name, value: from, type });
+          back = await setVariable({ name, value: from, type: opts.type });
         } catch (e) {
           back = { ok: false, reason: e.message };
         }
@@ -8673,11 +8898,19 @@ function createActions(doc, win, SEL, reader) {
     return reserve(action, action, true);
   }
 
+  /** What an action returns on Onshape's sign-in page, or null. */
+  function signedOut() {
+    return SEL.signInPath.test(win.location.pathname) ? { ok: false, signedOut: true, tabLost: true, cancelled: false,
+      reason: 'Onshape has signed out and shows its sign-in page: ask the user to sign in, then open the document and inject again. ' +
+        'Parts that were hidden for a sketch or by showOnly are still hidden' } : null;
+  }
+
   function reserve(action, run, allowDialog) {
     return async (...args) => {
       if (activeAction) {
         return { ok: false, reason: 'Action already running: ' + activeAction, busy: true };
       }
+      if (signedOut()) return signedOut();
       if (!allowDialog && openDialog()) {
         return { ok: false, reason: 'A feature dialog is already open', dialogBlocked: true, cancelled: false };
       }
@@ -8697,7 +8930,7 @@ function createActions(doc, win, SEL, reader) {
         return result;
       } catch (error) {
         if (pinned && pinned.lost) {
-          return { ok: false, tabLost: true, cancelled: false, reason: tabFailure };
+          return signedOut() || { ok: false, tabLost: true, cancelled: false, reason: tabFailure };
         }
         throw error;
       } finally {
@@ -8740,7 +8973,7 @@ function createActions(doc, win, SEL, reader) {
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
-    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, shapeGeometry, patternAnchor, patternLabels, emptySpot, roundPattern, pivotOf, copiesTouch, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, equalReads, clearance, mirrorProblem, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, plainText, sumText, placingEdge, slotTwin, slotRoom, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
+    arc: inDialog(arc), spline: inDialog(spline), profile: inDialog(profile), planProfile, shapes: inDialog(shapes), roundedRectangle, entityPicks, convertEntities, regionsProblem, profileFits, edgesProblem, edgeViewsProblem, circleTies, centredIn, slotEnds, slotOutline, shapeGeometry, patternAnchor, patternLabels, emptySpot, roundPattern, readCopies, pivotOf, copiesTouch, boxOf, edgeBeside, polygonCorners, polygonRim, freeAngles, diameterSpots, boltHoles, boltHold, boltProblem, boltRims, equalReads, clearance, mirrorProblem, revolveProblem, pickPast, setSketchShown, sameFace, patternProblem, draftProblem, holeProblem, lengthOf, lengthNow, plainText, sumText, placingEdge, slotTwin, slotRoom, seenBox, bentLine, relatedTo, relatedPick, relatedLabel, edgeLine, primeRadius, cornerPress, sharpCorners, againIfMissed, cornerRims, asConstruction, profileTies, smoothJoins, slopeEnd, slopeDimensions, freeEnd, waitTogether, whatFollows, largestFirst, unreadVertices, bendSpot, doubledText, readAll, labelSpot, labelsOf, lineSpot, bodyProblem, surfaceProblem, variableProblem,
     closeSketch: inDialog(closeSketch),
     extrude: adding(extrude, true), revolve: adding(revolve, true), mirror: adding(mirror, true),
     split: adding(split, true), boolean: adding(boolean, true), fillet: adding(fillet, true), chamfer: adding(chamfer, true),

@@ -16,6 +16,47 @@ The test supplies synthetic geometry responses and an accelerated clock. It cann
 verify Onshape rendering, timing, constraint solving, actual volume or live selectors.
 No action changes verification status based on this test.
 
+## A third design by a fresh model, and revolve in mm (0.90.0)
+
+Live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows, 315 features and 86 parts before it. A new Opus 5.6 agent had only
+`skill/SKILL.md` and `skill/designing-parts.md`, and wrote the plan and the script for a vented motor cover: Ø60 × 3 plate, Ø16 hub 10 high,
+Ø6 bore, eight 4 mm slots as a pattern round the Origin with `#vc_slot_n` as its count, four M3 holes on a Ø50 bolt circle. Volumes in mm³.
+
+| Step | Result |
+| --- | --- |
+| eight variables, plate | 8482.30016, computed 8482.300 |
+| hub | 9889.73367, computed 9889.734 |
+| openings: bore, slot, pattern, bolt circle in one sketch | `defined`, 204 s, and the cut leaves 8620.44701, computed 8620.447 |
+| edge break, material, ten flex tests | not run: Onshape signed out during the edge break |
+
+The script did not run through in one go. What stopped it:
+
+- `#m3Clear` is not in that Part Studio. The mistake was in the task given to the agent, not in its script. The hole got a variable of its own,
+  `vc_screw_d`. The unknown name was reported after 44 s, now read through the filter box.
+- "Could not read the calibration line" once, zoomed out from the slot. It did not come up again in two further runs, so the new way through it
+  (the length of the line itself) is only tested on a made-up page.
+- The label of the slot's distance covered a corner of one copy. All copies were read twice, about 80 s each time, and a pattern that was right was
+  undone. With one copy read in full and a point of each other, the same sketch passed at the first try.
+- The page was reloaded to stop that run. Onshape kept the half drawn sketch as a feature, and the parts hidden for it stayed hidden.
+
+The rest was run live 2026-12-27 in the same Part Studio, 332 features and 87 parts before it. The bushing is the revolve example of the design guide, with
+`bu_` before its variable names. Volumes in mm³.
+
+| Step | Result |
+| --- | --- |
+| `variable` with a name that is there (`vc_slot_n`) | refused with its value, 8; still 332 features |
+| `flexTest` on that count, 8 to 10, without `type` | 8620.44701 to 8401.04878, computed 8401.049; back to 8620.44701; 23 s |
+| section sketch: profile, axis, sketch fillet | `defined` |
+| `revolve`, `axis: { view: 'Front', at: [0, 20] }`, New, before the change below | refused: the press took `Edge of Sketch 5`. Nothing was made |
+| the same after it | `Revolve 1`, 37977.20306, computed 37977.20; `sketchesHidden: ['Sketch 5']`, shown again; 21 s |
+| `revolve`, Remove, scope the bushing: a groove 3 wide, Ø30 to Ø26 | `Revolve 2`, 37449.41541, computed 37449.415; 23 s |
+
+Sketch 5 is an old sketch on Right that shows. In the Front view it is edge-on along the axis, and its line was taken first. It is now hidden for the
+pick, through its row's menu: the eye of a sketch's row only comes with a real pointer.
+
+Not run live: `revolve` with Add or Intersect, the bolt holes, chamfer and `flange_d` change of the bushing example, and the sign-out message in a real
+sign-out.
+
 ## Patterns round a point in a sketch (0.89.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows, 315 features and 86 parts, each in a new sketch on Top that

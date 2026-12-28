@@ -60,7 +60,7 @@ If it mates with a **standard part** (a motor size, a bearing, a profile), use t
 
 **Choose the base feature** by asking which single sketch explains most of the shape:
 - Same outline all the way through: **extrude** the outline. An L-bracket is one L, not two plates joined.
-- Round about an axis: **revolve** half the section. Don't stack discs.
+- Round about an axis, with two or more diameters: **revolve** half the section, as in example 3. Don't stack discs. One plain disc or ring is an extruded circle.
 - Hollow box: extrude the solid outline, then **shell** it. Don't draw inner and outer walls.
 - Prefer the view that shows the most detail in one profile. That removes later features.
 
@@ -137,7 +137,7 @@ Best first: the feature that does the work (hole to hole, or hole to the face th
 
 ### Construction geometry, and simple against dense sketches
 - Construction lines, pitch circles and layout boxes carry rules without becoming edges. Use `construction: true` on a rectangle, circle or profile in `shapes`.
-- One sketch should describe one idea. Put the outline in one sketch, and all holes of one depth in another.
+- One sketch should describe one idea. **Holes in the outline's sketch or in their own?** In the outline's sketch when one extrude makes the whole part, such as a flat plate with holes right through: one sketch and one feature. In their own sketch, cut after the adds, when they also go through something that is added later (a hub, a boss), or stop at another depth. All holes of one depth share a sketch.
 - Don't split so far that each hole has its own sketch. That is how trees reach 200 features.
 - Keep edge rounding out of sketches. Sketch a radius only when it does a job: a load-bearing root, an outer corner that a shell must follow, or a corner that no edge pick can reach.
 
@@ -149,7 +149,7 @@ Best first: the feature that does the work (hole to hole, or hole to the face th
 | `circle({diameter, center: [0, 0]})` | Bores and discs on the origin | Away from the origin it is placed by two plane distances. In `shapes`, it lines up with earlier circles instead |
 | `profile({points})` | Outlines with a corner on the origin, where distances from the planes are the sizes, and outlines centred on a plane, which are held Symmetric with whole widths. Points take variables and expressions | Equal only for rounded corners: give other equal sizes the same variable. Elsewhere it is placed by plane distances |
 | `cornerRadius` on a rectangle | Rounded plates: width, height and one radius for all four corners, each a number or a variable | Corners that a person would round last, as edges, belong in a `fillet`. |
-| `mirror`, `pattern` in `shapes` | Matching holes, slots and pockets. A mirrored copy is Symmetric to its original about the plane, a patterned one is held by one count and one spacing, which can be variables (`count: '#n'`, `spacing: '#pitch'`): give sizes to the original only, and change them there. `{ pattern: { of: [1], count: '#n', around: [0, 0] } }` goes round the Origin, `around: 0` round the centre of shape 0 (a bore) and moves with it | Can't take a mirror, a pattern or construction shapes, and `pattern` no polygon |
+| `mirror`, `pattern` in `shapes` | Matching holes, slots and pockets. A mirrored copy is Symmetric to its original about the plane, a patterned one is held by one count and one spacing, which can be variables (`count: '#n'`, `spacing: '#pitch'`): give sizes to the original only, and change them there. `{ pattern: { of: [1], count: '#n', around: [0, 0] } }` goes round the Origin, `around: 0` round the centre of shape 0 (a bore) and moves with it | `of` lists plain shapes only: a copy of a mirror, of a pattern or of a construction shape is refused, and a pattern of a polygon too. |
 | `cornerCircles` in `shapes` | Four matching holes or bosses at the corners of a rectangle: two spacings and one Ø, centred with the rectangle. Two sets with their own spacings can share a centre | `width` and `height` are the spacings between centres, not the plate. Draw them after the plate, with the same `center`: off the Origin they are then measured from its edges and move with it. |
 | `boltCircle` in `shapes` | Three or more equal holes round a centre: a pitch Ø and a hole Ø, in the same sketch as the flange's outline and bore | Draw it after the outline, with the same `center`: it is then Concentric to it and moves with it. Give the pitch circle its own variable: it matches the other part, not the flange. Two holes: a circle and its `mirror` |
 | `slot`, `polygon` | Slots and hexagons. A slot whose ends mirror each other about a plane is held centred on it. `width` and `diameter` take a number, a variable or an expression, and so do a polygon's `center` and a slot's `from` and `to` | Elsewhere they are placed by plane distances. A slot in a plate goes in `shapes` after the plate, as `{ slot: { center, length, width, along } }`: with the plate's `center`, or `{ of: 0, edge: 'top', by: 10 }`, it is measured from the plate's edges and moves with it. So does `{ polygon: { sides, diameter, center } }`; for a nut pocket give it the `center` of its screw hole, after the hole |
@@ -163,11 +163,7 @@ await G.newSketch('Top');
 const mm = { mm: true };
 const r = await G.constrain('Horizontal', [[30, 7]], mm);   // r.took: ['Length:36.966mm']
 ```
-Two actions still take screen points: the older `circle({ at, radiusPx })` and `revolve`'s `axisAt`. For those, convert while the sketch is open:
-```js
-const f = await G.sketchFrame();                       // f.ok must be true
-const px = ([u, v]) => [f.origin[0] + u * f.sx, f.origin[1] + v * f.sy];
-```
+`shapes` and the other quick actions, `revolve`'s `axis`, and every edge, face or hole pick take mm too. You never need screen points.
 ### Centring by symmetry
 For a rectangle, `rectangle({ width: '#outer_l', height: '#outer_w', center: [0, 0] })` does it all: two sizes, two Symmetric constraints. For anything else, pick two matching points and then the plane between them:
 ```js
@@ -178,13 +174,15 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 ### Tips that save failed picks
 - Press lines about 30% along. The middle can sit on a plane's line, and the wrong thing gets picked.
 - `constrain` returning `ok` doesn't prove that it took the right thing. Read `took`: the length or point should be the one you meant. Then the state, then the flex test.
-- Circles under 18 px across are refused. Zoom in first: `await G.zoomTo({ from: [0, -20], to: [50, 20] })` right after `newSketch`, with two corners of the area you will draw in. The Origin always stays in view.
+- **When to zoom.** In a tab with other parts, or for a part with details under about 5 mm, call `await G.zoomTo({ from: [0, -20], to: [50, 20] })` right after `newSketch`, with two corners of the area you will draw in and some room for labels (about a quarter more on each side). In an empty tab with a part of one size it isn't needed. Circles under 18 px across are refused, and the reason says to zoom. The Origin always stays in view.
 - `draw` snaps to what is near, which often adds the Horizontal, Vertical or Coincident that you want. In a tab with other parts it can also snap to them: call `hideParts()` after `newSketch` (shapes do that by themselves).
-- `fillet` and `chamfer` take edges from one view, or from a list of views, in one feature. Put edges of the same size in one feature. Edges seen end-on or hidden can't be picked. If another part is in the way, use `showOnly`.
+- `fillet` and `chamfer` take edges from one view, or from a list of views, in one feature. Put edges of the same size in one feature. Edges seen end-on or hidden can't be picked. If another part is in the way, use `showOnly`: it hides the other parts, not sketches or planes, and needs the part to exist.
+- Pick a round edge away from where the planes cross it: at 30° or 45°, `[r * 0.866, r * 0.5]`, not at `[r, 0]`. A side edge seen as a line is picked anywhere along it that isn't on `u = 0` or `v = 0`.
 - `hole`, `fillet` and `chamfer` sizes take a number or text with a variable in it, such as `'#hole_d'` or `'#thk / 4'`.
 - `hole` goes the way that an extrude from the same sketch goes. When the part is on the other side, give `opposite: true` and `scope`.
 - To change a size later, edit the dimension it has instead of adding a feature. Shapes return `labels` (`{ of, value, mm, label }`): give `label`, and `mm` as `from`, to `editDimension`.
-- Expressions work in `extrude` depth, `dimension` value, the sizes of shapes, and positions: the `center` of a circle, rectangle or polygon and the `from` and `to` of a slot. `center: ['#width / 2 - 8 mm', 0]` keeps a hole 8 from the edge at any `#width`, on a plate that is centred; `{ of: 0, edge: 'right', by: 8 }` does it on any plate. Give plain numbers in a sum a unit: `- 8 mm`, not `- 8`.
+- Expressions work in `extrude` depth, `dimension` value, every size of a shape (width, height, diameter, a slot's `length` and `width`, `count`, `spacing`, `cornerRadius`), and positions: the `center` of any shape and the `from` and `to` of a slot. `center: ['#width / 2 - 8 mm', 0]` keeps a hole 8 from the edge at any `#width`, on a plate that is centred; `{ of: 0, edge: 'right', by: 8 }` does it on any plate. Give plain numbers in a sum a unit: `- 8 mm`, not `- 8`.
+- A cut from the plane that a part stands on goes into the part by itself: Remove runs against the plane's normal, and is turned round when it misses (`flipped: true` in the result). No `flip` needed.
 - Give `operation` and `scope` on every extrude. Without them a growing body can merge with its neighbour.
 
 ## 6. Parametric intent
@@ -210,7 +208,7 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 ### Default sizes
 | Item | Value | Source |
 | --- | --- | --- |
-| Clearance hole, medium fit (use this) | M2 2.4, M2.5 2.9, M3 3.4, M4 4.5, M5 5.5, M6 6.6, M8 9, M10 11, M12 13.5 | S5 |
+| Clearance hole, medium fit (use this; for a printed part add the correction below, so M3 is 3.65) | M2 2.4, M2.5 2.9, M3 3.4, M4 4.5, M5 5.5, M6 6.6, M8 9, M10 11, M12 13.5 | S5 |
 | Clearance hole, fine / coarse fit | M3 3.2/3.6, M4 4.3/4.8, M5 5.3/5.8, M6 6.4/7, M8 8.4/10 | S5 |
 | Tap drill, coarse thread | M3 2.5, M4 3.3, M5 4.2, M6 5.0, M8 6.8, M10 8.5 | S6 |
 | Socket head, diameter × height | M2 3.8×2, M2.5 4.5×2.5, M3 5.5×3, M4 7×4, M5 8.5×5, M6 10×6, M8 13×8 | S7 |
@@ -219,7 +217,9 @@ On Top the zero lines are the rows `'Right'` (u = 0) and `'Front'` (v = 0). On F
 | CNC wall and tolerance | Wall at least 0.8 metal, 1.5 plastic. Expect about ±0.1 | S4 |
 | CNC pocket and hole | Pocket depth up to 4× width, inside corner radius at least 1/3 of depth. Hole depth 4× diameter preferred, 10× is typical | S4 |
 | FDM wall | 0.4 nozzle: 0.9 for two lines, 1.35 for three, 1.8 for four. Enclosures 2 or more | S9, S10 |
-| FDM moving gap | 0.3 or more. 0.5 around parts inside an enclosure | S9, S10 |
+| FDM moving gap, on each side (twice that on a diameter) | 0.3 or more. 0.5 around parts inside an enclosure | S9, S10 |
+| Hole that a turning shaft passes without touching | Shaft + 1, so 0.5 on each side | from the gap above |
+| Vent slots | 2 to 4 wide, with at least 2 of material between them and to the next feature. Where a finger must not reach a fan or live parts, ask which standard applies | rule of thumb |
 | FDM hole correction | + 0.25 for clearance, − 0.25 for screws that bite plastic | S10 |
 | FDM overhang | Up to 45° without support. Bridges under 5 | S11 |
 | Wall round a printed screw hole | At least 1× screw diameter | S10 |
@@ -247,6 +247,8 @@ const r = await G.flexTest({ name: 'width', value: 60, parts: 'Part 1', centred:
 - `centred` names the axes along which the part should stay put (`'x'`, `'y'`, `'z'` or a list). This is the check that volume can't make: a plate that slides off centre has the same volume. It needs a material on the part, because Onshape shows no centre of mass without one: `await G.assignMaterial({ part: 'Part 1', material: 'Aluminum - 6061' })`, with the material that you planned for (`'ABS'` for a printed part whose plastic is not known).
 - `volumes` is your own arithmetic for the new size. Leave it out only if you can't work it out.
 - If `r.restored` is false, the model is still at the test size. Set it back before you do anything else.
+
+A count is flexed the same way, `flexTest({ name: 'n', value: 12, … })`: the unit is taken from the variable.
 
 Test each main variable up and down, for example by 10% and then 50%. A variable that is worked out from others is refused: test the ones that it is worked out from.
 
@@ -334,7 +336,7 @@ One Ø9 sizes all four, and the spacings follow `inner_l` and `inner_w`, so the 
 - Lid outline on Rim, same recipe as the base. Extrude 2.5, `operation: 'New'`.
 - Lip: `rectangle({ width: '#lip_l', height: '#lip_w', center: [0, 0] })`, 60 × 40.4. That is 0.3 a side (S9) and passes between the bosses. Extrude 2 with `flip: true`, `operation: 'Add'`, and scope the lid only.
 - Lid holes: marker sketch, `hole` Ø3.65 Through all, scope the lid.
-- Chamfer the bottom outside edge by 0.6 for the print bed (view `'Front'` at `[[20, 0]]`), and the lid's top edge.
+- Chamfer the bottom outside edge by 0.6 for the print bed (view `'Bottom'` at `[[20, -22.5]]`: from the front it lies on the line of the Top plane), and the lid's top edge.
 
 **Tree, 26 features:** 10 variables, base sketch, extrude, shell, boss sketch, bosses, plane, pilot sketch, pilots, lid sketch, lid, lip sketch, lip, lid-hole sketch, lid holes, 2 chamfers. That is two parts, still under 30.
 
@@ -345,27 +347,29 @@ One Ø9 sizes all four, and the spacings follow `inner_l` and `inner_w`, so the 
 
 **Origin and base:** axis on Z, seating face of the flange on Top. Half section on Front. **Variables:** `bore_d` 12, `hub_d` 30, `flange_d` 64, `flange_t` 8, `total_h` 30, `pcd` 44, `hole_d` 5.5.
 
-**Section sketch:** points `[6,0] [32,0] [32,8] [15,8] [15,30] [6,30]` and an axis line `[0,0]` to `[0,30]`: 16 freedoms.
+**Section sketch:** the closed half section, six points from the bore outwards, and the axis as a construction line. Half diameters are typed as halves of a variable, because shafts and bores are bought and measured by diameter:
+```js
+await G.newSketch('Front');
+await G.zoomTo({ from: [-5, -5], to: [40, 35] });
+await G.shapes([
+  { profile: { points: [['#bore_d / 2', 0], ['#flange_d / 2', 0], ['#flange_d / 2', '#flange_t'],
+    ['#hub_d / 2', '#flange_t'], ['#hub_d / 2', '#total_h'], ['#bore_d / 2', '#total_h']] } },
+  { profile: { points: [[0, 0], [0, '#total_h']], open: true, construction: true } },     // the axis
+]);
+await G.sketchFillet({ at: [[15, 8]], radius: 2 });     // the loaded inner corner
+const s = await G.closeSketch();
+await G.revolve({ sketch: s.made[0], axis: { view: 'Front', at: [0, 20] }, operation: 'New' });
+```
+`profile` gives these rules, and by hand they would be the same:
 
 | Rule | Why | Removes |
 | --- | --- | --- |
 | Three Horizontal, three Vertical | Faces square to the axis | 6 |
-| Bottom edge Coincident with Top | This is the seating face | 1 |
-| Axis start Coincident with Origin, axis Vertical | The axis is the main datum | 3 |
-| Axis top Horizontal with `[6,30]` | The line's length means nothing, so no dimension | 1 |
-| Three radii, flange thickness, height | The real sizes | 5 |
+| Bottom edge on the Top plane | This is the seating face | 1 |
+| Three half diameters, flange thickness, height | The real sizes | 5 |
 
-Type radii as diameters, because shafts and bores are bought and measured by diameter:
-```js
-await G.dimension({ kind: 'horizontal', from: [0, 0], to: [6, 0], value: '#bore_d / 2' });
-await G.dimension({ kind: 'horizontal', from: [0, 0], to: [32, 0], value: '#flange_d / 2' });
-await G.dimension({ kind: 'horizontal', from: [0, 30], to: [15, 30], value: '#hub_d / 2' });
-await G.dimension({ kind: 'vertical', from: [32, 0], to: [32, 8], value: '#flange_t' });
-await G.dimension({ kind: 'vertical', from: [0, 0], to: [6, 30], value: '#total_h' });
-await G.sketchFillet({ at: [[15, 8]], radius: 2 });     // the loaded inner corner
-const s = await G.closeSketch();
-await G.revolve({ sketch: s.made[0], axisAt: px([0, 20]), operation: 'New' });  // px from section 5, measured before closing
-```
+The axis point `[0, 20]` is on the line and away from its ends. A solid shaft needs no extra line: its half section closes along `u = 0`, and that side is the axis. For a groove, draw its section and an axis line in a new sketch, and revolve it with `operation: 'Remove'` and `scope`.
+
 **Bolt holes:** one sketch on Top, `shapes([{ boltCircle: { count: 4, pitchDiameter: '#pcd', diameter: '#hole_d', center: [0, 0] } }])`, then Remove, Through all. Where the count itself will change, repeat one hole round the Origin in that sketch instead, still one sketch and one cut:
 ```js
 await G.shapes([{ circle: { diameter: '#hole_d', center: ['#pcd / 2', 0] } },

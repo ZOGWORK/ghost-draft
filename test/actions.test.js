@@ -18,7 +18,7 @@ function setup(extra = '') {
   Object.defineProperty(window.HTMLElement.prototype, 'offsetParent', { get() { return this.parentNode; } });
   const reader = createReader(doc, SEL);
   const gd = Object.assign(reader, createActions(doc, window, SEL, reader));
-  return { window, doc, gd };
+  return { window, doc, gd, dom };
 }
 
 /** Waits of the page take no time, and the clock moves on by them: a wait for something that never comes is over at once. */
@@ -1014,7 +1014,10 @@ describe('sketchFrame calibration', () => {
       let tool = false;
       let undone = Infinity;
       gd.findTool('Line').addEventListener('click', () => { tool = true; });
-      gd.findTool('Undo').addEventListener('click', () => { undone = Date.now(); });
+      gd.findTool('Undo').addEventListener('click', () => {
+        if (covered === 'ends' && slow === 0) ends.length = 0;
+        else undone = Date.now();
+      });
       doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') { tool = false; readout.textContent = ''; } });
       canvas.addEventListener('mousedown', (e) => {
         readout.textContent = '';
@@ -1022,6 +1025,7 @@ describe('sketchFrame calibration', () => {
         const at = [e.clientX, e.clientY];
         // The first line's upper end lies under something else, so it cannot be read.
         if (covered && !tool && Math.hypot(at[0] - 630, at[1] - 175) < 8) return;
+        if (covered === 'ends' && !tool && Math.hypot(at[0] - 330, at[1] - 305) < 8) return;
         const near = ends.some((p) => Math.hypot(p[0] - at[0], p[1] - at[1]) < 3);
         if (tool && ends.length < 2 && !near) ends.push(at);
         else if (near) readout.textContent = `Point:${((at[0] - 500) / 4).toFixed(3)} mm ${(-(at[1] - 250) / 4).toFixed(3)} mm 0.000 mm`;
@@ -1031,6 +1035,9 @@ describe('sketchFrame calibration', () => {
     };
     for (const slow of [1500, 5000, 8000]) expect(await run(slow)).toMatchObject({ ok: true, axes: [0, 1] });
     expect((await run(Infinity)).reason).toMatch(/calibration line was not undone/);
+    // Neither end reads, and the line itself does: undone, and drawn at another spot (0.90.0).
+    expect(await run(0, 'ends')).toMatchObject({ ok: true, axes: [0, 1] });
+    expect((await run(Infinity, 'ends')).reason).toMatch(/not undone/);
     // One end read: the line's own length says whether it is still there. Gone at last, another spot is tried.
     expect((await run(5000, true)).reason).not.toMatch(/not undone/);
     expect((await run(Infinity, true)).reason).toMatch(/not undone/);
@@ -1207,6 +1214,18 @@ describe('session timeout guard (0.28.0)', () => {
     expect(gd.actionInProgress()).toBeFalsy();
   });
 
+  it('says that Onshape has signed out, before an action and in the middle of one (0.90.0)', async () => {
+    const { dom, doc, gd } = setup();
+    const running = gd.newSketch('Top');
+    // Onshape swaps the page for its sign-in form without a reload.
+    dom.reconfigure({ url: 'https://cad.onshape.com/signin' });
+    doc.querySelectorAll(SEL.tab).forEach((t) => t.remove());
+    const during = await running;
+    const after = await gd.extrude({ sketch: 'Sketch 1', depth: 3 });
+    for (const r of [during, after]) expect(r).toMatchObject({ ok: false, signedOut: true, tabLost: true, reason: expect.stringMatching(/ask the user to sign in/) });
+    expect(gd.actionInProgress()).toBeFalsy();
+  });
+
   it('does not see a timeout on an ordinary page', () => {
     const { gd } = setup();
     expect(gd.sessionTimedOut()).toBe(false);
@@ -1234,6 +1253,86 @@ describe('linear and circular patterns (0.28.0)', () => {
     expect(await circ({ direction: dir })).toMatch(/takes axis, not direction/);
     expect(gd.openDialog()).toBeFalsy();
     expect(gd.patternProblem({ of: ['Extrude 10'], type: 'feature', along: { view: 'Front', at: [[0, 0]] }, count: 4 }, 'axis')).toBe(null);
+  });
+});
+
+describe('revolve about a line given in mm (0.90.0)', () => {
+  it('refuses what it cannot set up before touching the page', async () => {
+    const { gd } = setup();
+    const axis = { view: 'Front', at: [0, 12] };
+    const why = (o) => gd.revolve({ sketch: 'Section', axis, ...o }).then((r) => r.reason);
+    expect(await why({ sketch: '' })).toMatch(/sketch needs/);
+    for (const bad of [{}, { view: 'Iso', at: [0, 1] }, { view: 'Back', at: [0, 1] }, { view: 'Front', at: [[0, 1]] }, { view: 'Front', at: [0, NaN] }, [0, 12]]) {
+      expect(await why({ axis: bad })).toMatch(/axis needs \{ view, at: \[u, v\] \}/);
+    }
+    expect(await why({ axisAt: [3, 4] })).toMatch(/not both/);
+    expect(await why({ operation: 'Cut' })).toMatch(/operation must be one of/);
+    expect(await why({ operation: 'Remove' })).toMatch(/Remove needs scope/);
+    expect(await why({ scope: 'Part 1' })).toMatch(/scope is for/);
+    expect(await why({ axis: undefined, axisAt: [3, 4], operation: 'Remove', scope: 'Part 1' })).toMatch(/give axis: \{ view, at \} in mm/);
+    expect(gd.openDialog()).toBeFalsy();
+    expect(gd.revolveProblem({ sketch: 'Section', axis })).toBe(null);
+    expect(gd.revolveProblem({ sketch: 'Section', axis, operation: 'Remove', scope: ['Part 1'] })).toBe(null);
+  });
+
+  it('hides only the sketch whose line was taken instead, and picks again', async () => {
+    const { gd } = setup();
+    const lines = ['Edge of Sketch 5', 'Edge of Old layout', 'Edge of Sketch 95'];
+    const away = [];
+    const pick = async () => [lines.find((l) => !away.includes(l.slice(8)))];
+    const hide = async (n) => !!away.push(n);
+    expect(await gd.pickPast('Sketch 95', pick, hide)).toEqual({ picked: ['Edge of Sketch 95'], hidden: ['Sketch 5', 'Old layout'] });
+    // Nothing in the way: nothing is hidden. Sketch 5 is not taken for Sketch 95.
+    away.length = 0;
+    expect(await gd.pickPast('Sketch 5', pick, hide)).toEqual({ picked: ['Edge of Sketch 5'], hidden: [] });
+    expect(away).toEqual([]);
+  });
+
+  it('gives up on a pick that hiding a sketch cannot help', async () => {
+    const { gd } = setup();
+    const run = (picked, hide = async () => true) => gd.pickPast('Section', async () => picked, hide);
+    await expect(run(['Edge of Sketch 5'])).rejects.toThrow(/line of Section, and the press took Edge of Sketch 5, with Sketch 5 hidden/);
+    await expect(run(['Edge of Sketch 5'], async () => false)).rejects.toThrow(/took Edge of Sketch 5$/);
+    const hide = vi.fn(async () => true);
+    await expect(run(['Front plane'], hide)).rejects.toThrow(/took Front plane/);
+    await expect(run([], hide)).rejects.toThrow(/line of Section/);
+    expect(hide).not.toHaveBeenCalled();
+    let n = 0;
+    await expect(gd.pickPast('Section', async () => ['Edge of Sketch ' + ++n], hide)).rejects.toThrow(/took Edge of Sketch 6/);
+  });
+
+  it('hides and shows a sketch with exactly Hide and Show of its menu, and leaves other rows alone', async () => {
+    const page = (sketch) => {
+      const { doc, window, gd } = setup('<div class="os-list-item ns-user-feature" id="it"><div class="os-list-item-label"><span class="os-list-item-name">Layout</span></div></div>');
+      instant(window);
+      const row = doc.getElementById('it');
+      const pressed = [];
+      row.addEventListener('contextmenu', () => {
+        const hidden = row.classList.contains(SEL.hiddenRowClass);
+        for (const t of [hidden ? 'Show' : 'Hide', ...(sketch ? [hidden ? 'Show all sketches' : 'Hide other sketches'] : []), 'Delete']) {
+          const li = doc.createElement('li');
+          li.className = 'context-menu-item';
+          li.textContent = t;
+          li.addEventListener('click', () => {
+            pressed.push(t);
+            row.classList.toggle(SEL.hiddenRowClass, t === 'Hide');
+            doc.querySelectorAll('li.context-menu-item').forEach((e) => e.remove());
+          });
+          doc.body.append(li);
+        }
+      });
+      return { gd, row, pressed };
+    };
+    const { gd, row, pressed } = page(true);
+    expect(await gd.setSketchShown('Layout', false)).toBe(true);
+    expect(row.classList.contains(SEL.hiddenRowClass)).toBe(true);
+    // Hidden already: no press.
+    expect(await gd.setSketchShown('Layout', false)).toBe(true);
+    expect(await gd.setSketchShown('Layout', true)).toBe(true);
+    expect(pressed).toEqual(['Hide', 'Show']);
+    const other = page(false);
+    expect(await other.gd.setSketchShown('Layout', false)).toBe(false);
+    expect(other.pressed).toEqual([]);
   });
 });
 
@@ -1970,6 +2069,20 @@ describe('flexTest (0.46.0)', () => {
     return { gd, opened, row, late };
   };
   const cancel = '<button class="ns-dialog-button-cancel"></button>';
+
+  it('types a new value in the unit that the variable has (0.90.0)', async () => {
+    const box = dialogHtml.replace('Radius', 'Value').replace(/<\/div>\s*$/, '<button class="ns-dialog-button-ok"></button>' + cancel + '</div>');
+    try {
+      for (const [now, typed] of [['8', '12'], ['135 deg', '12 deg'], ['40 mm', '12 mm']]) {
+        const { gd, row } = variablePage(box);
+        row.querySelector(SEL.listItemName).textContent = '#width = ' + now;
+        expect(await gd.setVariable({ name: 'width', value: 12 })).toMatchObject({ ok: true, row: '#width = ' + typed });
+        vi.restoreAllMocks();
+      }
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 
   it('changes nothing and leaves no dialog open when the variable has no value to read', async () => {
     try {
@@ -3064,6 +3177,26 @@ describe('pattern in shapes (0.24.0)', () => {
     expect(Math.abs(Math.hypot(...moved) - Math.hypot(x, y))).toBeGreaterThanOrEqual(20);
   });
 
+  it('reads one copy of a pattern in full, and a point of each other (0.90.0)', async () => {
+    const { gd } = setup();
+    const run = async (count, copies) => {
+      const seen = [];
+      const reads = await gd.readCopies(count,
+        async (k) => { seen.push('all ' + k); return (copies[k] || '++').split('').map((c) => ({ ok: c === '+' })); },
+        async (k) => { seen.push('one ' + k); return (copies[k] || '++').includes('+'); });
+      return [reads.every((r) => r.ok), seen.join(', ')];
+    };
+    expect(await run(4, {})).toEqual([true, 'all 1, one 2, one 3']);
+    // A corner of the first copy is covered: the next one is read in full instead.
+    expect(await run(4, { 1: '+-' })).toEqual([true, 'all 1, all 2, one 3']);
+    expect(await run(4, { 3: '+-' })).toEqual([true, 'all 1, one 2, one 3']);
+    // No copy reads as a whole, as when a side was not picked; and a copy that is not there.
+    expect(await run(4, { 1: '+-', 2: '+-', 3: '+-' })).toEqual([false, 'all 1, all 2, all 3']);
+    expect(await run(4, { 3: '--' })).toEqual([false, 'all 1, one 2, one 3']);
+    expect(await run(4, { 1: '--' })).toEqual([false, 'all 1']);
+    expect(await run(2, { 1: '+-' })).toEqual([false, 'all 1']);
+  });
+
   it('knows where the preview of a round pattern has its label and its centre (0.89.0)', () => {
     const { gd } = setup();
     const frame = { origin: [2, -1], sx: 7.5, sy: -7.5, pxPerMm: 7.5, axes: [0, 1], size: [1054, 526] };
@@ -3888,6 +4021,20 @@ describe('rows found faster, and nothing left selected out of the page (0.62.0)'
     expect((await gd.renameFeature('Sketch 2', 'Lid')).reason).toMatch(/already a "Lid" in the list/);
     expect((await gd.renameFeature('Part 50', 'Sketch 40')).reason).toMatch(/already a "Sketch 40"/);
     expect(selected.size).toBe(0);
+  });
+
+  it('reads variables through the filter box, and refuses a name that is taken (0.90.0)', async () => {
+    const { gd, doc, scrolls, typedIn } = twoLists({ filter: true, names: { 5: '#gd_w = 12 mm', 9: '#gd_w = 80 mm', 12: '#gd_n = 8', 20: '#gd_wide = 3 mm' } });
+    expect(await gd.lengthNow('#gd_w / 2')).toEqual({ mm: 40 });
+    expect(await gd.lengthNow('#gd_n', true)).toEqual({ n: 8 });
+    // Missed without a walk through the list.
+    expect((await gd.lengthNow('#m3')).problem).toMatch(/No length or number variable #m3/);
+    expect([scrolls.Sketch, scrolls.Part]).toEqual([[], []]);
+    expect(typedIn).toEqual(['#gd_w', '', '#gd_n', '', '#m3', '']);
+    expect(await gd.variable({ name: 'gd_n', value: 5, type: 'Number' })).toMatchObject({ ok: false, reason: '#gd_n is there already (8): change it with setVariable, or take another name' });
+    expect((await gd.variable({ name: 'gd_w', value: 5 })).reason).toMatch(/there already \(80 mm\)/);
+    expect(doc.querySelector(SEL.filterBox).value).toBe('');
+    expect(gd.openDialog()).toBeFalsy();
   });
 
   it('looks for a feature from the end of the list', async () => {

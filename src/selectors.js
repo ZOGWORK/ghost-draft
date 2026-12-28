@@ -228,6 +228,8 @@ var GD_SELECTORS = {
   // Onshape's banner once the session has lapsed (seen 2026-12-21, build 1.225.1001599): the page stops
   // taking edits until "Click here to reconnect", and may then send the tab to the sign-in page.
   sessionTimedOutPattern: /Your Onshape session has timed out/,
+  // Where Onshape goes when the session ends, without the banner above and in the middle of an action (seen live 2026-12-26)
+  signInPath: /^\/signin\b/,
 
   // Toolbar tools by tooltip name
   tools: {
@@ -407,6 +409,10 @@ var GD_SELECTORS = {
   menu: {
     rename: 'Rename',
     edit: 'Edit…',
+    // A sketch's row has Hide or Show, and Hide other sketches while it shows (read live 2026-12-27).
+    hide: 'Hide',
+    show: 'Show',
+    hideOtherSketches: 'Hide other sketches',
     // The Parts heading's eye, read live 2026-12-22 (build 1.225.1002124): titled "Hide all parts" while
     // any part shows, "Show all parts" once all are hidden. Hidden inside an open sketch, the parts come
     // back by themselves when the sketch is cancelled, not when it is closed.

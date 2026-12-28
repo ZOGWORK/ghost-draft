@@ -25,9 +25,9 @@ are local millimeters relative to the origin. Convert to viewport offsets using
    between endpoints. It differs from the arc center. Use the measured sketch state.
 5. Check comparison.matches before continuing. Confirm and rename the sketch. Recheck the
    feature tree. For a full 360-degree revolve use a point inside the diameter away from
-   the origin and endpoints, such as axis.pick. Convert it to a viewport offset with
-   projectPicks. Pass the result as axisAt to revolve and specify operation 'New' to
-   require one additional part. If known, supply the exact axisLabel from the dialog.
+   the origin and endpoints, such as axis.pick. Pass it to revolve in the sketch's mm, as
+   axis: { view: 'Front', at: axis.pick } for a sketch on Front, and specify operation
+   'New' to require one additional part.
    Check the actual axis, full-turn setting and profile independently. Rename the feature.
 6. Check the new part's measured volume before any engraving. Run the comparison again with
    volumeMm3. Verify feature health and names separately.
