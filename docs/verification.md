@@ -57,6 +57,24 @@ pick, through its row's menu: the eye of a sketch's row only comes with a real p
 Not run live: `revolve` with Add or Intersect, the bolt holes, chamfer and `flange_d` change of the bushing example, and the sign-out message in a real
 sign-out.
 
+## A GT2 pulley, and small shapes in a pattern (0.91.0)
+
+Run live 2026-12-28 in the same Part Studio, 341 features and 88 parts before it: the GT2 pulley of the design guide, 20 teeth. Volumes in mm³.
+
+| Step | Result |
+| --- | --- |
+| `gt_od` as `#gt_n * 2 mm / PI - 0.508 mm` | 12.224 mm |
+| section sketch, `revolve` New | 2140.44632, computed 2140.4463; `Sketch 5` hidden for the pick |
+| groove and `pattern` with `count: '#gt_n'`, before the change | refused after two tries: each copy had two of the four edges, seen in a screenshot |
+| the same after the change | 20 whole grooves at the first try, `defined`; 173 s with drawing the groove |
+| `extrude` Remove without `flip` | ok, but 1881.42685: down into the hub. The guide's call now has `flip: true` |
+| that cut turned round by hand in its dialog | 2043.71194, computed 2043.7119 |
+| `flexTest`, `gt_n` 20 to 24 | 2955.5523, computed 2955.5523; back to 2043.71194 |
+
+- Not run: the guide's calls in one go with `flip: true`, and a real belt on a printed pulley.
+- Onshape lost its connection for a moment during one run. It stopped with "Active tab changed", and left a sketch that fails to regenerate.
+- A reload with a sketch open keeps the sketch, as before, and leaves the parts hidden.
+
 ## Patterns round a point in a sketch (0.89.0)
 
 Run live 2026-12-26 in the "Ghost Draft 2" Part Studio, Chrome on Windows, 315 features and 86 parts, each in a new sketch on Top that

@@ -4,7 +4,8 @@ Read this before you model anything in Onshape through Ghost Draft. It assumes n
 The whole guide in one paragraph: **decide what the part must do, plan it on paper, draw the shape, say how the shape behaves with constraints, then type only the few sizes that a person would want to change.** Finish with fillets, and prove the model by changing a size and checking that it still makes sense.
 
 How to read it:
-- Numbers marked **(S1)** to **(S18)** have a source, listed at the end. Numbers marked **(rule of thumb)** do not.
+- For a part that people see or hold, read [design-taste.md](design-taste.md) as well: it is about the look.
+- Numbers marked **(S1)** to **(S19)** have a source, listed at the end. Numbers marked **(rule of thumb)** do not.
 - "Not run live" means each step uses an action that exists, but nobody has run that exact sequence in Onshape. Do it one step at a time and check each result.
 - `G` is `window.GhostDraft`. Sizes are mm. Follow the safety rules in SKILL.md: ask before the first change to a document, work in the "Agent sandbox" tab, delete nothing without asking.
 
@@ -381,7 +382,43 @@ await G.shapes([{ circle: { diameter: '#hole_d', center: ['#pcd / 2', 0] } },
 
 **Checks** (computed): revolve 37,977.20, holes remove 760.27, chamfers remove 165.46, final **37,051.48**. Set `flange_d` to 70 and expect **42,093.74**. The bolt circle must stay at 44, because it matches the plate and not the flange.
 
-## 12. Common mistakes
+## 12. Worked example 4: GT2 belt pulley
+Built live 2026-12-28. **Request:** "A 20 tooth GT2 pulley for a 6 mm belt on a 5 mm shaft." **Reasoning.** The belt fixes the teeth, so nothing about them is a choice. Pitch 2, and the pitch line lies 0.254 outside the pulley (S19), so the outside diameter is `n * 2 / PI - 0.508`: 12.224 for 20 teeth. Never round it, and never scale a pulley to another tooth count.
+
+A groove is 0.75 deep with a round bottom of radius 0.555 and straight sides (S19). That is a slot pointing at the axis, 1.11 wide, its inner centre 0.195 inside the outside diameter. It runs out past the edge so that the cut is open. Real pulleys also round the lip of each groove slightly, which this leaves out, so print or cut a test piece with the real belt.
+
+**Variables:** `gt_n` 20 (Number), `gt_belt_w` 7 (belt + 1), `gt_bore_d` 5, `gt_hub_h` 7, `gt_od` `'#gt_n * 2 mm / PI - 0.508 mm'`, `gt_flange_d` `'#gt_od + 3.8 mm'`. One revolve makes the hub, the belt seat and the flange:
+```js
+await G.newSketch('Front');
+await G.zoomTo({ from: [-3, -3], to: [14, 18] });
+await G.shapes([
+  { profile: { points: [['#gt_bore_d / 2', 0], ['#gt_flange_d / 2', 0], ['#gt_flange_d / 2', '#gt_hub_h'], ['#gt_od / 2', '#gt_hub_h'],
+    ['#gt_od / 2', '#gt_hub_h + #gt_belt_w'], ['#gt_flange_d / 2', '#gt_hub_h + #gt_belt_w'],
+    ['#gt_flange_d / 2', '#gt_hub_h + #gt_belt_w + 1 mm'], ['#gt_bore_d / 2', '#gt_hub_h + #gt_belt_w + 1 mm']] } },
+  { profile: { points: [[0, 0], [0, '#gt_hub_h + #gt_belt_w + 1 mm']], open: true, construction: true } },
+]);
+const s = await G.closeSketch();
+const body = await G.revolve({ sketch: s.made[0], axis: { view: 'Front', at: [0, 4] }, operation: 'New' });
+```
+The teeth are one slot and one count, cut only through the belt seat:
+```js
+await G.offsetPlane({ name: 'Tooth start', from: 'Top', offset: '#gt_hub_h' });
+await G.newSketch('Tooth start');
+await G.zoomTo({ from: [-8, -8], to: [8, 8] });
+await G.shapes([
+  { slot: { center: [0, '#gt_od / 2 + 0.2025 mm'], length: 0.795, width: 1.11, along: 'v' } },
+  { pattern: { of: [0], count: '#gt_n', around: [0, 0] } },
+]);
+const t = await G.closeSketch();
+await G.extrude({ sketch: t.made[0], depth: '#gt_belt_w', operation: 'Remove', scope: body.newParts[0], flip: true });
+```
+`flip: true` matters: a Remove goes down from its plane by itself, here into the hub. That is a valid part with no error, and only the volume (1,881.43) shows it.
+
+**Checks**, computed and read live: before the teeth 2,140.45, the 20 grooves remove 96.73, final **2,043.71**. `gt_n` at 24 gives **2,955.55**. Then add the set screws, and a small chamfer inside the flange to lead the belt in. This one has a flange on one side only.
+
+**Other belts:** the method is the same, the groove isn't. Take pitch, pitch line offset and groove shape from the belt maker's drawing or the user, and don't use the belt's own tooth as the groove. HTD 5M is not here because no source for its groove could be read, and two that give parts of it disagree.
+
+## 13. Common mistakes
 | Mistake | What goes wrong | Do this |
 | --- | --- | --- |
 | Dimensioning everything until it turns black | One change breaks symmetry and matching sizes, and centred shapes slide | Constraints first, then few dimensions |
@@ -400,4 +437,5 @@ The clearance holes come from an Indian standard that is identical to ISO 273:19
 - **Machining, holes and loads:** S4 [Hubs, CNC design](https://www.hubs.com/knowledge-base/how-design-parts-cnc-machining/); S5 [ISO 273 values, from the identical IS 1821](https://law.resource.org/pub/in/bis/S01/is.1821.1987.pdf); S6 [Tap drill sizes](https://en.wikipedia.org/wiki/List_of_drill_and_tap_sizes); S7 [MISUMI, socket head sizes](https://us.misumi-ec.com/blog/metric-socket-head-cap-screws-dimensions/), [ISO 4762 table](https://fasten.it/norms/norm/din_en_iso_4762); S8 [NASA Fastener Design Manual](https://ntrs.nasa.gov/api/citations/19900009424/downloads/19900009424.pdf); S12 [Cantilever formulas](https://www.engineeringtoolbox.com/cantilever-beams-d_1848.html).
 - **Printing:** S9 [Prusa, modelling for printing](https://help.prusa3d.com/article/modeling-with-3d-printing-in-mind_164135); S10 [Hubs, printed enclosures](https://www.hubs.com/knowledge-base/enclosure-design-3d-printing-step-step-guide/); S11 [Hubs, FDM design](https://www.hubs.com/knowledge-base/how-design-parts-fdm-3d-printing/); S13 [Hubs, snap-fits](https://www.hubs.com/knowledge-base/how-design-snap-fit-joints-3d-printing/); S14 [UW-Madison, heat-set inserts](https://medesignlab.me.wisc.edu/?p=162), [CNC Kitchen](https://www.cnckitchen.com/blog/tipps-amp-tricks-fr-gewindeeinstze-im-3d-druck-3awey).
 - **Fits and openings:** S16 [TR Fastenings, thread engagement](https://www.trfastenings.com/Knowledge-Base/Fasteners-for-Plastic/Plas-Fix-45-installation), [and boss size](https://trfastenings.com/knowledge-base/fasteners-for-plastic/plas-tech-30-20-technical-information); S17 [Qidi, printed knobs](https://qidi3d.com/blogs/print-lab/3d-printed-knob-fit-problems-solutions); S18 [USB-C](https://en.wikipedia.org/wiki/USB-C).
+- **Belt pulley:** S19 [NopSCADlib, belts](https://github.com/nophead/NopSCADlib/blob/master/vitamins/belts.scad) [and pulleys](https://github.com/nophead/NopSCADlib/blob/master/vitamins/pulley.scad), an open-source model of the groove, not the belt maker's drawing.
 - **Moulding:** S15 [Protolabs, moulding](https://www.protolabs.com/services/injection-molding/plastic-injection-molding/design-guidelines/), [Hubs, moulding](https://www.hubs.com/guides/injection-molding/).

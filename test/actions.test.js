@@ -3197,6 +3197,28 @@ describe('pattern in shapes (0.24.0)', () => {
     expect(await run(2, { 1: '+-' })).toEqual([false, 'all 1']);
   });
 
+  it('takes every edge of a small shape into a pattern, each at a spot that reads as that edge (0.91.0)', async () => {
+    const { gd } = setup();
+    // A pulley's groove: 1.11 wide, 0.795 between the centres of its round ends.
+    const geo = [gd.shapeGeometry({ slot: { center: [0, 6.3145], length: 0.795, width: 1.11, along: 'v' } })];
+    const usual = await gd.pressSpots(geo, 0.5, false);
+    expect(usual).toHaveLength(4);
+    expect(gd.cramped(usual.map((p) => p.map((n) => n * 37)))).toBe(true);
+    expect(gd.cramped(usual.map((p) => p.map((n) => n * 370)))).toBe(false);
+    // A dimension's arrow lies on the top of the upper arc and on the middle of the left side: nothing reads there.
+    const covered = (p) => (Math.abs(p[0]) < 0.05 && p[1] > 7.2) || (p[0] < -0.55 && Math.abs(p[1] - 6.3145) < 0.05);
+    const read = async (p) => {
+      if (covered(p)) return '';
+      return Math.abs(Math.abs(p[0]) - 0.555) < 1e-6 && p[1] > 5.917 && p[1] < 6.712 ? 'Length:0.795mm' : 'Radius:0.555mm';
+    };
+    expect(usual.some(covered)).toBe(true);
+    const sure = await gd.pressSpots(geo, 0.5, true, read);
+    expect(sure).toHaveLength(4);
+    expect(sure.some(covered)).toBe(false);
+    // One that never reads is still pressed, at its usual spot.
+    expect(await gd.pressSpots(geo, 0.5, true, async () => null)).toEqual(usual);
+  });
+
   it('knows where the preview of a round pattern has its label and its centre (0.89.0)', () => {
     const { gd } = setup();
     const frame = { origin: [2, -1], sx: 7.5, sy: -7.5, pxPerMm: 7.5, axes: [0, 1], size: [1054, 526] };
