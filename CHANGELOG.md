@@ -2,6 +2,12 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.91.0
+
+- New guide `skill/design-taste.md` for parts that people see or hold: decide one idea, the outline, a family of three radii and one gap before the
+  first sketch, and look at screenshots before calling it finished. A case made from the sizes alone came out correct and looked like a prototype.
+- The design guide has a GT2 pulley as its fourth example, with every size following the tooth count. Neither has been run live yet.
+
 ## 0.90.0
 
 A third fresh model designed a part from the guide alone. What stopped it, and what it had to guess, is changed here.

@@ -155,6 +155,7 @@ npm run bundle   # writes dist/ghostdraft.inject.js
 - `src/actions.js`: drives the UI and checks results.
 - `skill/SKILL.md`: the guide an agent follows.
 - `skill/designing-parts.md`: how to design a part: planning, constraints, default sizes, checks, worked examples.
+- `skill/design-taste.md`: how to make a part look finished: outline, radii, seams, details, and looking at it.
 
 ## Contributing
 

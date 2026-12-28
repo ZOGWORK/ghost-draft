@@ -12,7 +12,8 @@ values into Onshape's fields, and reads the feature list back. It makes no netwo
 
 If you have to decide any part of the shape yourself, read [designing-parts.md](designing-parts.md) first.
 It covers planning a part, choosing the base feature, constraining a sketch the way a person does, default
-sizes and clearances, and checking the result, with three worked examples. In short: plan the part and its
+sizes and clearances, and checking the result, with four worked examples. For a case, a cover, a knob or anything else that
+people see or hold, read [design-taste.md](design-taste.md) too, and look at screenshots before you call it finished. In short: plan the part and its
 feature list, draw the shape, constrain it, then type only the sizes a person would want to change. This
 file says what each action does.
 
