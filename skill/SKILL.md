@@ -31,6 +31,8 @@ file says what each action does.
 
 1. Open the Onshape document in the browser tab you control and switch to the sandbox Part Studio.
    If it does not exist yet (and the user agreed), `await GhostDraft.createPartStudio('Agent sandbox')`.
+   A new document can be in inches. Then a sketch stops with "This document is not in millimetres": ask, since everyone in the
+   document sees the change, and run `await GhostDraft.setUnits()`. `was` in the result is the unit to put back.
 2. Build the script: `npm run bundle` writes `dist/ghostdraft.inject.js`.
 3. Run the whole file in the page (for example with a "run JavaScript in the page" browser tool). It sets
    `window.GhostDraft` and returns `"Ghost Draft <version> loaded"`.
@@ -389,6 +391,8 @@ Read `reason` first: it says what was left behind. Look before you repeat.
 - **A thrown error** closes the dialog that was open. `G.inspectDialog()` should be null before you go on.
 - **After `showOnly`**, call `showAgain()` also when something in between failed: put it in a `finally`.
 - The same step failing twice needs another way, not a third try.
+- **`viewOnly: true`**: the document can only be looked at. With `signedOut: true` the user has to sign in; without it, they need
+  edit rights from its owner.
 - **`signedOut: true`**: only the user can sign in. Ask, open the document again and inject. Look at the parts then: those that were hidden for a
   sketch or by `showOnly` at that moment are still hidden, and so after any reload of the page. Show them again, but not the ones the user had hidden.
 - **Don't reload the page with a sketch open.** Onshape may keep it half drawn, as a feature. Cancel it first.
@@ -616,7 +620,7 @@ Onshape marks an underdefined sketch with an overlay on its row; Ghost Draft rea
 - Each plane's named view has its own zoom. Use a `pxPerMm` only on the plane it came from.
 - In long feature trees only rows near the visible part exist; `revealRow` scrolls to find them.
 - Not verified yet: the Pierce constraint (pick the edge in a view where it is not seen end-on), and
-  `createPartStudio`/`renameTab` as functions.
+  `createPartStudio`/`renameTab`/`setUnits` as functions.
 - `constrain` returns `ok: true` when the sketch is still solvable and Onshape did not refuse the picks.
   It cannot see whether the constraint icon appeared: if the geometry did not move as expected, the pick
   missed (a spline's through-point instead of the curve, for example).
