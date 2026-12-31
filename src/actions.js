@@ -860,7 +860,7 @@ function createActions(doc, win, SEL, reader) {
   /** The length list of the open Workspace units dialog, with the buttons of the dialog around it, or null. */
   function unitsDialog() {
     const list = Array.from(doc.querySelectorAll(SEL.lengthUnitSelect)).find((e) => visible(e));
-    // The dialog's own frame was not read, only its insides: the nearest element round the list that has both buttons.
+    // The dialog is the nearest element round the list that has both buttons (works live 2026-12-31).
     for (let e = list && list.closest(SEL.unitOptions); e && e !== doc.body; e = e.parentElement) {
       const [ok, cancel] = [SEL.dialogOk, SEL.dialogCancel].map((s) => Array.from(e.querySelectorAll(s)).filter(visible));
       if (ok.length === 1 && cancel.length === 1) return { list, ok: ok[0], cancel: cancel[0] };

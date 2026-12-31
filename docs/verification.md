@@ -67,9 +67,18 @@ Live 2026-12-30, Edge on macOS (page 1389 × 688), signed out of Onshape, in a d
 | `massProperties` of a part | threw `press: nothing to press` | the same refusal |
 | `setUnits()` | | the same refusal |
 
-Not run live: view only while signed in, and `setUnits` where it can change something. Its steps were done by a hand-run script in two
-documents on 2026-12-28 (Inch to Millimeter, the native list set by its value and two events, then OK); the frame round the dialog's
-contents, with its two buttons, was not read, and `setUnits` finds it from the list outwards.
+Signed in, the same browser, in the mouse case's document (64 features, in mm):
+
+| Step | Result |
+| --- | --- |
+| `setUnits()` in a document in mm | `was: 'Millimeter', changed: false` in 0.4 s, dialog closed |
+| `setUnits('Inch')` | `was: 'Millimeter', changed: true` in 1.6 s; the base reads 8.284641 in³ |
+| `newSketch('Top')`, `rectangle` | refused: "This document is not in millimetres: cancelSketch(), then setUnits()"; sketch cancelled |
+| `setUnits()` | `was: 'Inch', changed: true` in 1.5 s; the base reads 135760.93619 mm³, as before |
+| `newSketch('Top')`, `rectangle` 60 × 40 | `defined`; sketch cancelled |
+| at the end | 64 features as before, none failing, the same part hidden |
+
+Not run live: view only while signed in.
 
 ## A mouse case from surfaces (0.92.0)
 
@@ -2180,7 +2189,7 @@ driving the page with synthetic events from the injected script. Volumes come fr
 | `mirror({ parts, plane })` | verified | Part 1 about Right: new 8000 mm³ part |
 | `renameFeature(from, to)` | verified | Extrude 1 → "Block" |
 | `massProperties(part)` | verified | Every volume above |
-| `setUnits(length)` | **unverified as a function** | Its steps were done by hand-run script on 2026-12-28, see 0.93.0 above |
+| `setUnits(length)` | verified | Millimeter to Inch and back, see 0.93.0 above |
 | `createPartStudio(name)`, `renameTab(from, to)` | **unverified as functions** | Their steps were done by hand-run script when the sandbox tab was made |
 | `revealRow(name)` | verified | Found Origin and sketch rows scrolled out of a 38-feature tree |
 | `pointAt`, `locateOrigin` | verified (readout only) | Corners read as model coordinates; both screen axes gave 6.381 px/mm on Right |

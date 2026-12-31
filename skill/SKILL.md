@@ -620,7 +620,7 @@ Onshape marks an underdefined sketch with an overlay on its row; Ghost Draft rea
 - Each plane's named view has its own zoom. Use a `pxPerMm` only on the plane it came from.
 - In long feature trees only rows near the visible part exist; `revealRow` scrolls to find them.
 - Not verified yet: the Pierce constraint (pick the edge in a view where it is not seen end-on), and
-  `createPartStudio`/`renameTab`/`setUnits` as functions.
+  `createPartStudio`/`renameTab` as functions.
 - `constrain` returns `ok: true` when the sketch is still solvable and Onshape did not refuse the picks.
   It cannot see whether the constraint icon appeared: if the geometry did not move as expected, the pick
   missed (a spline's through-point instead of the curve, for example).
