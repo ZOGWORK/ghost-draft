@@ -57,6 +57,40 @@ pick, through its row's menu: the eye of a sketch's row only comes with a real p
 Not run live: `revolve` with Add or Intersect, the bolt holes, chamfer and `flange_d` change of the bushing example, and the sign-out message in a real
 sign-out.
 
+## View only documents, and units (0.93.0)
+
+Live 2026-12-30, Edge on macOS (page 1389 × 688), signed out of Onshape, in a document shared by a link, 11 features. Nothing was changed in it.
+
+| Call | 0.92.0 | 0.93.0 |
+| --- | --- | --- |
+| `newSketch('Top')` | threw `No toolbar tool named "Create new sketch" is showing` after 0.7 s | `viewOnly: true, signedOut: true` in 2 ms |
+| `massProperties` of a part | threw `press: nothing to press` | the same refusal |
+| `setUnits()` | | the same refusal |
+
+Signed in, the same browser, in the mouse case's document (64 features, in mm):
+
+| Step | Result |
+| --- | --- |
+| `setUnits()` in a document in mm | `was: 'Millimeter', changed: false` in 0.4 s, dialog closed |
+| `setUnits('Inch')` | `was: 'Millimeter', changed: true` in 1.6 s; the base reads 8.284641 in³ |
+| `newSketch('Top')`, `rectangle` | refused: "This document is not in millimetres: cancelSketch(), then setUnits()"; sketch cancelled |
+| `setUnits()` | `was: 'Inch', changed: true` in 1.5 s; the base reads 135760.93619 mm³, as before |
+| `newSketch('Top')`, `rectangle` 60 × 40 | `defined`; sketch cancelled |
+| at the end | 64 features as before, none failing, the same part hidden |
+
+Signed in, 2027-01-01, in a public document of someone else's: `newSketch('Top')` is refused with `viewOnly: true, signedOut: false`.
+`massProperties` still threw `press: nothing to press` there, as that page has another mass tool, and is refused since.
+
+An 18 tooth #25 chain sprocket, 2027-01-01, in a new document that `setUnits()` turned to mm. Volumes in mm³; computed ones by numeric integration.
+
+| Step | Read | Computed |
+| --- | --- | --- |
+| half section revolved, mirrored | 3997.78 | 3997.8 |
+| hex bore, 5.3 across flats | 3632.88 | 3632.9 |
+| `circularPattern` of one tooth gap, `count: '#teeth'` | refused before the fix; now `Instance count: #teeth` in 15.8 s, 3167.82 | 3168.0 |
+
+19 rows, none failing.
+
 ## A mouse case from surfaces (0.92.0)
 
 Run live 2026-12-28 in a new document, Edge on a Mac, in many short runs with fixes in between. Volumes in mm³; computed ones by numeric integration.
@@ -2166,6 +2200,7 @@ driving the page with synthetic events from the injected script. Volumes come fr
 | `mirror({ parts, plane })` | verified | Part 1 about Right: new 8000 mm³ part |
 | `renameFeature(from, to)` | verified | Extrude 1 → "Block" |
 | `massProperties(part)` | verified | Every volume above |
+| `setUnits(length)` | verified | Millimeter to Inch and back, see 0.93.0 above |
 | `createPartStudio(name)`, `renameTab(from, to)` | **unverified as functions** | Their steps were done by hand-run script when the sandbox tab was made |
 | `revealRow(name)` | verified | Found Origin and sketch rows scrolled out of a 38-feature tree |
 | `pointAt`, `locateOrigin` | verified (readout only) | Corners read as model coordinates; both screen axes gave 6.381 px/mm on Right |

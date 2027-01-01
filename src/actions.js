@@ -855,6 +855,84 @@ function createActions(doc, win, SEL, reader) {
     return { ok: !!done, tabs: reader.tabs() };
   }
 
+  // ---------- units ----------
+
+  /** The length list of the open Workspace units dialog, with the buttons of the dialog around it, or null. */
+  function unitsDialog() {
+    const list = Array.from(doc.querySelectorAll(SEL.lengthUnitSelect)).find((e) => visible(e));
+    // The dialog is the nearest element round the list that has both buttons (works live 2026-12-31).
+    for (let e = list && list.closest(SEL.unitOptions); e && e !== doc.body; e = e.parentElement) {
+      const [ok, cancel] = [SEL.dialogOk, SEL.dialogCancel].map((s) => Array.from(e.querySelectorAll(s)).filter(visible));
+      if (ok.length === 1 && cancel.length === 1) return { list, ok: ok[0], cancel: cancel[0] };
+    }
+    return null;
+  }
+
+  const unitNow = (list) => (list.selectedOptions[0] ? reader.text(list.selectedOptions[0]) : null);
+
+  /** Open the Workspace units dialog from the document menu. Its list fills in a moment after it is there. */
+  async function openUnits() {
+    const button = doc.querySelector(SEL.documentMenuButton);
+    if (!button) return { reason: 'The document menu was not found' };
+    press(button);
+    const item = await waitFor(() =>
+      Array.from(doc.querySelectorAll(SEL.menuItem)).find((e) => visible(e) && SEL.workspaceUnitsPattern.test(reader.text(e))), 3000);
+    if (!item) {
+      key('Escape');
+      return { reason: 'The document menu has no Workspace units: changing them needs edit rights' };
+    }
+    press(item);
+    const dialog = await waitFor(() => {
+      const d = unitsDialog();
+      return d && unitNow(d.list) ? d : null;
+    });
+    return dialog ? { dialog } : { reason: 'The Workspace units dialog did not open, or its length list could not be read' };
+  }
+
+  async function closeUnits(button) {
+    press(button);
+    return !!(await waitFor(() => !unitsDialog()));
+  }
+
+  /**
+   * Set the unit lengths are shown and typed in, for the whole workspace: Ghost Draft reads the page in mm, and a new
+   * document can be in inches. The model keeps its size. Asks nothing: the agent must have the user's OK first, as
+   * everyone in the document sees the change. ok only when the dialog, opened again, shows the unit.
+   *   setUnits()          Millimeter
+   *   setUnits('Inch')    back to what it was (`was` in the result)
+   */
+  async function setUnits(length = SEL.millimeter) {
+    if (typeof length !== 'string' || !length.trim()) return { ok: false, reason: 'Expected a unit as Onshape lists it, such as "Millimeter"' };
+    const first = await openUnits();
+    if (!first.dialog) return { ok: false, reason: first.reason };
+    const { list, ok, cancel } = first.dialog;
+    const was = unitNow(list);
+    if (was === length) return { ok: await closeUnits(cancel), units: was, was, changed: false };
+    const option = Array.from(list.options).find((o) => reader.text(o) === length);
+    if (!option) {
+      const units = Array.from(list.options).map((o) => reader.text(o));
+      return { ok: false, reason: 'No length unit "' + length + '"; there are ' + units.join(', '), cancelled: await closeUnits(cancel) };
+    }
+    // Set without opening the list: the browser draws an open one itself, over the page, and nothing in the page closes it.
+    checkTab();
+    list.value = option.value;
+    for (const t of ['input', 'change']) dispatch(list, new win.Event(t, { bubbles: true }));
+    await sleep(300);
+    if (unitNow(list) !== length) {
+      return { ok: false, reason: 'The length list stayed at ' + unitNow(list), was, cancelled: await closeUnits(cancel) };
+    }
+    if (!(await closeUnits(ok))) return { ok: false, reason: 'Onshape kept the Workspace units dialog open', was, cancelled: await closeUnits(cancel) };
+    // The parts and the variables are written anew.
+    await sleep(1000);
+    const again = await openUnits();
+    if (!again.dialog) return { ok: false, reason: 'The unit was set but could not be read back: ' + again.reason, was };
+    const units = unitNow(again.dialog.list);
+    const closed = await closeUnits(again.dialog.cancel);
+    measuredView = null;
+    if (units !== length) return { ok: false, reason: 'The length unit reads ' + units + ' after it was set', units, was };
+    return { ok: closed, units, was, changed: true };
+  }
+
   // ---------- sketches ----------
 
   // Planes made by offsetPlane in this page, by name, with the default plane each is parallel to.
@@ -1413,8 +1491,8 @@ function createActions(doc, win, SEL, reader) {
         for (const e of [p, q]) ends.push((await readoutAt(vp, e[0], e[1], null, 1500)) || 'nothing');
         // A new document can be in inches, as this account's are (seen live 2026-12-28).
         if (ends.some((e) => SEL.otherUnitPoint.test(e))) {
-          return { ok: false, reason: 'This document is not in millimetres: set the length unit to Millimeter in Workspace units (the document menu), ' +
-            'cancel this sketch and open it again (points read ' + ends.join(' and ') + ')' };
+          return { ok: false, reason: 'This document is not in millimetres: cancelSketch(), then setUnits() (it changes the unit for everyone in the document, ' +
+            'so ask first), and open the sketch again (points read ' + ends.join(' and ') + ')' };
         }
         return { ok: false, reason: 'Could not read the calibration line; nothing was undone (its ends read ' + ends.join(' and ') +
           ', its length ' + one + ' and ' + two + ')' };
@@ -6077,10 +6155,14 @@ function createActions(doc, win, SEL, reader) {
    * One Linear or Circular pattern feature. `of` names the parts (type 'part') or features (type
    * 'feature') to repeat, picked from the lists; the direction or axis is an edge pressed in a named view
    * at a point in that view's plane mm, as fillet's edges are, and must read "Edge of …". The instance
-   * count includes the original. A part pattern must add (count - 1) parts for each part patterned; a
+   * count includes the original, and can be a variable ('#teeth'). A part pattern must add (count - 1) parts for each part patterned; a
    * feature pattern changes a part, so the part count must stay the same.
    */
-  async function patternFeature(toolName, axisLabel, opts, setUp) {
+  async function patternFeature(toolName, axisLabel, given, setUp) {
+    // A count can be a variable, as in a sketch's pattern; only the count, as spacing is no field of these.
+    const worked = await resolvePattern({ count: given.count });
+    if (worked.problem) return { ok: false, reason: worked.problem };
+    const opts = Object.assign({}, given, { count: worked.options.count });
     const type = opts.type || 'part';
     const along = opts.direction || opts.axis;
     const at = along && Array.isArray(along.at) && Array.isArray(along.at[0]) ? along.at : along && [along.at];
@@ -6109,7 +6191,7 @@ function createActions(doc, win, SEL, reader) {
     }
     if (edge.length !== 1 || !SEL.edgeEntryPattern.test(edge[0])) throw new Error('Expected an edge in ' + axisLabel + ', saw ' + edge.join(', '));
     const set = await setUp();
-    const count = await setNumber(SEL.labels.instanceCount, String(opts.count));
+    const count = await setNumber(SEL.labels.instanceCount, String((worked.options.typed || opts).count));
     let flipped = false;
     if (opts.opposite) {
       await flipDirection();
@@ -9104,12 +9186,27 @@ function createActions(doc, win, SEL, reader) {
         'Parts that were hidden for a sketch or by showOnly are still hidden' } : null;
   }
 
+  // What can be done in a document one may only look at. Its page has another mass tool, which massProperties does not find
+  // (seen live 2027-01-01).
+  const LOOKING = [showOnly, showAgain];
+
+  /** What an action returns in a document that is view only, or null. */
+  function viewOnly(action) {
+    if (!visible(doc.querySelector(SEL.viewOnlyBar))) return null;
+    const out = Array.from(doc.querySelectorAll('button')).some((e) => visible(e) && reader.text(e) === SEL.signInButtonText);
+    if (!out && LOOKING.includes(action)) return null;
+    return { ok: false, viewOnly: true, signedOut: out, cancelled: false,
+      reason: out ? 'Onshape is signed out here and shows this shared document as view only: ask the user to sign in, then open it and inject again'
+        : 'This document is view only for this account: nothing can be changed or measured in it. Ask the user for a document they can edit, or for a copy of this one' };
+  }
+
   function reserve(action, run, allowDialog) {
     return async (...args) => {
       if (activeAction) {
         return { ok: false, reason: 'Action already running: ' + activeAction, busy: true };
       }
       if (signedOut()) return signedOut();
+      if (viewOnly(action)) return viewOnly(action);
       if (!allowDialog && openDialog()) {
         return { ok: false, reason: 'A feature dialog is already open', dialogBlocked: true, cancelled: false };
       }
@@ -9169,7 +9266,7 @@ function createActions(doc, win, SEL, reader) {
     // Building blocks for features without their own action (see skill/SKILL.md, "Any other feature")
     press, key, setField, waitFor, sleep, clearSelection,
     tool, activate, rowLabel, revealRow, openDialog, dialogParam, pickInto, setNumber, chooseOption, confirmDialog,
-    actionInProgress, sessionTimedOut, budget, createPartStudio: standalone(createPartStudio), renameTab: standalone(renameTab),
+    actionInProgress, sessionTimedOut, budget, createPartStudio: standalone(createPartStudio), renameTab: standalone(renameTab), setUnits: standalone(setUnits),
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),

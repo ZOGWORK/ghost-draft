@@ -31,6 +31,8 @@ file says what each action does.
 
 1. Open the Onshape document in the browser tab you control and switch to the sandbox Part Studio.
    If it does not exist yet (and the user agreed), `await GhostDraft.createPartStudio('Agent sandbox')`.
+   A new document can be in inches. Then a sketch stops with "This document is not in millimetres": ask, since everyone in the
+   document sees the change, and run `await GhostDraft.setUnits()`. `was` in the result is the unit to put back.
 2. Build the script: `npm run bundle` writes `dist/ghostdraft.inject.js`.
 3. Run the whole file in the page (for example with a "run JavaScript in the page" browser tool). It sets
    `window.GhostDraft` and returns `"Ghost Draft <version> loaded"`.
@@ -389,6 +391,8 @@ Read `reason` first: it says what was left behind. Look before you repeat.
 - **A thrown error** closes the dialog that was open. `G.inspectDialog()` should be null before you go on.
 - **After `showOnly`**, call `showAgain()` also when something in between failed: put it in a `finally`.
 - The same step failing twice needs another way, not a third try.
+- **`viewOnly: true`**: the document can only be looked at. With `signedOut: true` the user has to sign in; without it, they need
+  a document they can edit, such as a copy.
 - **`signedOut: true`**: only the user can sign in. Ask, open the document again and inject. Look at the parts then: those that were hidden for a
   sketch or by `showOnly` at that moment are still hidden, and so after any reload of the page. Show them again, but not the ones the user had hidden.
 - **Don't reload the page with a sketch open.** Onshape may keep it half drawn, as a feature. Cancel it first.
@@ -501,7 +505,7 @@ Everything else you call returns an object with `ok` too, and a `reason` when th
 | `sweep({ profiles, path, operation, scope, surface })` | Solid sweep of profile sketch(es) along the curves of another sketch, closed or open (`profile` with `open: true`). `operation` and `scope` as for `loft`. `surface: true` makes a surface of the profile's open curves instead, along the whole path. |
 | `hole({ points, diameter, end, depth, scope, opposite, counterbore, countersink })` | Metric hole, Simple unless `counterbore: { diameter, depth }` or `countersink: { diameter, angle }` is given. `points: { view, at: [[u, v], ...] }`: sketch points or circle centres in a shown sketch, each read back as "Vertex of …". `end`: `'Through all'` (default) or `'Blind'` with `depth`. `diameter`, `depth` and the counterbore and countersink sizes are mm or text with a variable. Merge scope fills itself with the part the hole goes into; `scope` must match it when given, and is picked when it stayed empty. The feature is named after its size ("Ø 4 mm THRU"). |
 | `draft({ faces, neutral, angle, opposite })` | Neutral-plane draft. `faces: { view, at: [[u, v], ...] }`: a point inside each face in that view's plane mm, each read back as "Face of …". `neutral`: a plane's name (default `'Top'`). `angle` in degrees, more than 0 and under 90. `opposite: true` flips the pull direction (the press is checked). |
-| `linearPattern({ of, type, direction, distance, count, opposite })` | `of`: part or feature name(s); `type`: `'part'` (default) or `'feature'`. `direction: { view, at: [u, v] }`: a point on a straight edge, read back as "Edge of …". `count` includes the original. A part pattern must add `(count − 1)` parts per part; a feature pattern must not change the part count. |
+| `linearPattern({ of, type, direction, distance, count, opposite })` | `of`: part or feature name(s); `type`: `'part'` (default) or `'feature'`. `direction: { view, at: [u, v] }`: a point on a straight edge, read back as "Edge of …". `count` includes the original, and can be a variable: `'#teeth'`. A part pattern must add `(count − 1)` parts per part; a feature pattern must not change the part count. |
 | `circularPattern({ of, type, axis, count, angle })` | As `linearPattern`, about `axis: { view, at }`, an edge whose axis Onshape uses (a circular edge for its centre). `angle` defaults to 360, spread evenly. |
 | `shell({ faces, thickness, opposite })`, `shell({ parts, thickness })` | Open shell: `faces: { view, at: [[u, v], ...] }` are the faces to remove, a point inside each in the view's plane mm, or a list with each view once, as for `fillet`. Each must read "Face of …". `thickness` in mm or text with a variable. The wall is inside the part, or outside it with `opposite: true`. With `parts` whole parts are hollowed, closed all round. The older `faceAt` (viewport px) is unchecked. |
 | `mirror({ parts, plane, operation, scope })`, `mirror({ features, plane })` | Parts: a new part each, or `operation: 'Add'` to join the copy to its own part (or to `scope`): draw half, mirror the rest. Features: repeats bosses, cuts or fillets on the other side of their part, in one feature. `plane` is a plane's row name. Remove and Intersect need `scope` (unverified). |

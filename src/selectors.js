@@ -17,6 +17,13 @@ var GD_SELECTORS = {
   insertTabTooltip: 'Insert new tab',
   menuItem: 'a.dropdown-item',
   createPartStudioText: 'Create Part Studio',
+  // The document menu left of the document's name (its button read live 2026-12-30) and its units dialog, whose sections
+  // each hold a native list (read live 2026-12-28)
+  documentMenuButton: '.nav-hamburger-menu',
+  workspaceUnitsPattern: /^Workspace units/,
+  unitOptions: 'osx-unit-options',
+  lengthUnitSelect: '.os-unit-length .osx-default-unit select',
+  millimeter: 'Millimeter',
 
   // Feature list and part list share one row type (seen 1.224.1000707)
   listItem: '.os-list-item',
@@ -234,6 +241,10 @@ var GD_SELECTORS = {
   sessionTimedOutPattern: /Your Onshape session has timed out/,
   // Where Onshape goes when the session ends, without the banner above and in the middle of an action (seen live 2026-12-26)
   signInPath: /^\/signin\b/,
+  // The bar over a document that can only be looked at: "This document was shared via a link and is view only." Signed out,
+  // a shared document opens like this, not on the sign-in page (read live 2026-12-30).
+  viewOnlyBar: '.os-view-only-toolbar',
+  signInButtonText: 'Sign in',
 
   // Toolbar tools by tooltip name
   tools: {

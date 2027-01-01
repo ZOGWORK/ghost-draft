@@ -714,7 +714,7 @@ describe('standalone action ownership', () => {
     ['newSketch', 'Top'], ['extrude', { sketch: 'Sketch 1', depth: 5 }], ['revolve', {}],
     ['mirror', {}], ['split', {}], ['boolean', {}], ['fillet', {}], ['shell', {}],
     ['feature', 'Extrude'], ['editFeature', 'Sketch 1'], ['renameFeature', 'Sketch 1', 'Test'],
-    ['createPartStudio', 'Test'], ['renameTab', 'Agent sandbox', 'Test'], ['massProperties', 'Part 1'],
+    ['createPartStudio', 'Test'], ['setUnits'], ['renameTab', 'Agent sandbox', 'Test'], ['massProperties', 'Part 1'],
   ])('leaves a pre-existing sketch untouched before %s', async (action, ...args) => {
     const { doc, gd } = setup('<div class="feature-dialog">Sketch 1 Sketch plane Top plane' +
       '<button class="ns-dialog-button-cancel"></button></div>');
@@ -1226,9 +1226,93 @@ describe('session timeout guard (0.28.0)', () => {
     expect(gd.actionInProgress()).toBeFalsy();
   });
 
+  it('says that a document is view only, and whether the user is signed out (0.93.0)', async () => {
+    const bar = '<div class="os-view-only-toolbar">This document was shared via a link and is view only.</div>';
+    const out = setup(bar + '<button>Create account</button><button> Sign in </button>').gd;
+    for (const r of [await out.newSketch('Top'), await out.massProperties('Part 1'), await out.setUnits()]) {
+      expect(r).toMatchObject({ ok: false, viewOnly: true, signedOut: true, reason: expect.stringMatching(/ask the user to sign in/) });
+    }
+    const viewer = setup(bar).gd;
+    expect(await viewer.newSketch('Top')).toMatchObject({ ok: false, viewOnly: true, signedOut: false, reason: expect.stringMatching(/they can edit/) });
+    expect(await viewer.massProperties('Part 1')).toMatchObject({ ok: false, viewOnly: true });
+    // Looking is still possible for someone signed in: it gets past the refusal.
+    expect((await viewer.showOnly([]).catch((e) => e)).viewOnly).toBeUndefined();
+    expect(viewer.actionInProgress()).toBeFalsy();
+  });
+
   it('does not see a timeout on an ordinary page', () => {
     const { gd } = setup();
     expect(gd.sessionTimedOut()).toBe(false);
+  });
+});
+
+describe('document units (0.93.0)', () => {
+  // The menu, the list and its options as read live; the frame with the two buttons is made up.
+  function units({ start = 'Inch', deaf = false, menu = true, forget = false } = {}) {
+    const all = setup('<div class="nav-hamburger-menu"></div>');
+    const { doc, window } = all;
+    instant(window);
+    const seen = { unit: start, saved: 0, cancelled: 0 };
+    const open = () => {
+      doc.body.insertAdjacentHTML('beforeend', '<div id="frame"><button class="ns-dialog-button-ok"></button>' +
+        '<button class="ns-dialog-button-cancel"></button><osx-unit-options><div class="os-unit-length">' +
+        '<div class="osx-default-unit"><select>' + ['Inch', 'Meter', 'Millimeter'].map((u, i) => '<option value="' + i + '">' + u + '</option>').join('') +
+        '</select></div></div></osx-unit-options></div>');
+      const frame = doc.getElementById('frame');
+      const list = frame.querySelector('select');
+      const set = (u) => { list.selectedIndex = Array.from(list.options).findIndex((o) => o.text === u); };
+      set(seen.unit);
+      if (deaf) list.addEventListener('change', () => set(seen.unit));
+      frame.querySelector('.ns-dialog-button-ok').addEventListener('click', () => {
+        seen.saved++;
+        if (!forget) seen.unit = list.selectedOptions[0].text;
+        frame.remove();
+      });
+      frame.querySelector('.ns-dialog-button-cancel').addEventListener('click', () => { seen.cancelled++; frame.remove(); });
+    };
+    doc.querySelector('.nav-hamburger-menu').addEventListener('click', () => {
+      doc.body.insertAdjacentHTML('beforeend', '<ul id="menu"><a class="dropdown-item">Close document</a>' +
+        (menu ? '<a class="dropdown-item">Workspace units...</a>' : '') + '</ul>');
+      doc.querySelectorAll('#menu a').forEach((e) => e.addEventListener('click', () => {
+        seen.pressed = e.textContent;
+        doc.getElementById('menu').remove();
+        if (/units/.test(e.textContent)) open();
+      }));
+    });
+    return Object.assign(all, { seen });
+  }
+
+  it('sets millimetres, reads them back in the dialog opened again, and says what was there', async () => {
+    const { gd, doc, seen } = units();
+    expect(await gd.setUnits()).toEqual({ ok: true, units: 'Millimeter', was: 'Inch', changed: true });
+    expect(seen).toMatchObject({ unit: 'Millimeter', saved: 1, cancelled: 1 });
+    expect(await gd.setUnits('Inch')).toMatchObject({ ok: true, units: 'Inch', was: 'Millimeter' });
+    expect(doc.getElementById('frame')).toBe(null);
+  });
+
+  it('saves nothing when the unit is there already, is not in the list, or does not take', async () => {
+    const same = units({ start: 'Millimeter' });
+    expect(await same.gd.setUnits()).toMatchObject({ ok: true, changed: false });
+    const wrong = units();
+    expect(await wrong.gd.setUnits('mm')).toMatchObject({ ok: false, cancelled: true, reason: expect.stringMatching(/Inch, Meter, Millimeter/) });
+    const deaf = units({ deaf: true });
+    expect(await deaf.gd.setUnits()).toMatchObject({ ok: false, cancelled: true, reason: expect.stringMatching(/stayed at Inch/) });
+    for (const { seen, doc } of [same, wrong, deaf]) {
+      expect(seen).toMatchObject({ saved: 0, cancelled: 1 });
+      expect(doc.getElementById('frame')).toBe(null);
+    }
+  });
+
+  it('is not ok when Onshape kept the old unit after OK', async () => {
+    const { gd, seen } = units({ forget: true });
+    expect(await gd.setUnits()).toMatchObject({ ok: false, units: 'Inch', reason: expect.stringMatching(/reads Inch/) });
+    expect(seen).toMatchObject({ saved: 1, cancelled: 1 });
+  });
+
+  it('presses no other item of a menu without units', async () => {
+    const { gd, seen } = units({ menu: false });
+    expect(await gd.setUnits()).toMatchObject({ ok: false, reason: expect.stringMatching(/edit rights/) });
+    expect(seen.pressed).toBeUndefined();
   });
 });
 
@@ -1244,6 +1328,8 @@ describe('linear and circular patterns (0.28.0)', () => {
     expect(await lin({ count: 1 })).toMatch(/count must be/);
     expect(await lin({ count: 2.5 })).toMatch(/count must be/);
     expect(await lin({ distance: 0 })).toMatch(/distance must be/);
+    // A count from a variable is worked out first, and checked like a number (0.93.0).
+    expect(await circ({ count: '#no_such_count' })).toMatch(/count: .*no_such_count/);
     expect(await lin({ direction: { view: 'Iso', at: [0, 0] } })).toMatch(/direction needs/);
     expect(await lin({ direction: { view: 'Top', at: [[0, 0], [1, 1]] } })).toMatch(/direction needs/);
     expect(await lin({ axis: dir })).toMatch(/takes direction, not axis/);
