@@ -78,7 +78,18 @@ Signed in, the same browser, in the mouse case's document (64 features, in mm):
 | `newSketch('Top')`, `rectangle` 60 × 40 | `defined`; sketch cancelled |
 | at the end | 64 features as before, none failing, the same part hidden |
 
-Not run live: view only while signed in.
+Signed in, 2027-01-01, in a public document of someone else's: `newSketch('Top')` is refused with `viewOnly: true, signedOut: false`.
+`massProperties` still threw `press: nothing to press` there, as that page has another mass tool, and is refused since.
+
+An 18 tooth #25 chain sprocket, 2027-01-01, in a new document that `setUnits()` turned to mm. Volumes in mm³; computed ones by numeric integration.
+
+| Step | Read | Computed |
+| --- | --- | --- |
+| half section revolved, mirrored | 3997.78 | 3997.8 |
+| hex bore, 5.3 across flats | 3632.88 | 3632.9 |
+| `circularPattern` of one tooth gap, `count: '#teeth'` | refused before the fix; now `Instance count: #teeth` in 15.8 s, 3167.82 | 3168.0 |
+
+19 rows, none failing.
 
 ## A mouse case from surfaces (0.92.0)
 

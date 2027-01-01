@@ -6155,10 +6155,14 @@ function createActions(doc, win, SEL, reader) {
    * One Linear or Circular pattern feature. `of` names the parts (type 'part') or features (type
    * 'feature') to repeat, picked from the lists; the direction or axis is an edge pressed in a named view
    * at a point in that view's plane mm, as fillet's edges are, and must read "Edge of …". The instance
-   * count includes the original. A part pattern must add (count - 1) parts for each part patterned; a
+   * count includes the original, and can be a variable ('#teeth'). A part pattern must add (count - 1) parts for each part patterned; a
    * feature pattern changes a part, so the part count must stay the same.
    */
-  async function patternFeature(toolName, axisLabel, opts, setUp) {
+  async function patternFeature(toolName, axisLabel, given, setUp) {
+    // A count can be a variable, as in a sketch's pattern; only the count, as spacing is no field of these.
+    const worked = await resolvePattern({ count: given.count });
+    if (worked.problem) return { ok: false, reason: worked.problem };
+    const opts = Object.assign({}, given, { count: worked.options.count });
     const type = opts.type || 'part';
     const along = opts.direction || opts.axis;
     const at = along && Array.isArray(along.at) && Array.isArray(along.at[0]) ? along.at : along && [along.at];
@@ -6187,7 +6191,7 @@ function createActions(doc, win, SEL, reader) {
     }
     if (edge.length !== 1 || !SEL.edgeEntryPattern.test(edge[0])) throw new Error('Expected an edge in ' + axisLabel + ', saw ' + edge.join(', '));
     const set = await setUp();
-    const count = await setNumber(SEL.labels.instanceCount, String(opts.count));
+    const count = await setNumber(SEL.labels.instanceCount, String((worked.options.typed || opts).count));
     let flipped = false;
     if (opts.opposite) {
       await flipDirection();
@@ -9182,17 +9186,18 @@ function createActions(doc, win, SEL, reader) {
         'Parts that were hidden for a sketch or by showOnly are still hidden' } : null;
   }
 
-  // What can be done in a document one may only look at.
-  const LOOKING = [massProperties, showOnly, showAgain];
+  // What can be done in a document one may only look at. Its page has another mass tool, which massProperties does not find
+  // (seen live 2027-01-01).
+  const LOOKING = [showOnly, showAgain];
 
-  /** What an action returns in a document that is view only, or null. Signed out, even the mass panel is missing. */
+  /** What an action returns in a document that is view only, or null. */
   function viewOnly(action) {
     if (!visible(doc.querySelector(SEL.viewOnlyBar))) return null;
     const out = Array.from(doc.querySelectorAll('button')).some((e) => visible(e) && reader.text(e) === SEL.signInButtonText);
     if (!out && LOOKING.includes(action)) return null;
     return { ok: false, viewOnly: true, signedOut: out, cancelled: false,
       reason: out ? 'Onshape is signed out here and shows this shared document as view only: ask the user to sign in, then open it and inject again'
-        : 'This document is view only for this account: ask its owner for edit rights, or the user for another document' };
+        : 'This document is view only for this account: nothing can be changed or measured in it. Ask the user for a document they can edit, or for a copy of this one' };
   }
 
   function reserve(action, run, allowDialog) {

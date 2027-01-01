@@ -6,6 +6,7 @@ All notable changes. Versions follow [semver](https://semver.org/).
 
 - `setUnits()` sets the length unit of the workspace to Millimeter, reads it back in the dialog opened again, and gives the unit that was there.
   A new document can be in inches, and nothing could be drawn in it until somebody changed that.
+- `linearPattern` and `circularPattern` take `count` from a variable: `count: '#teeth'`, as the pattern in a sketch does.
 - A document that is view only is reported at once (`viewOnly: true`), with `signedOut` telling whether signing in would help. Signed out, a
   document shared by a link opens without a sign-in page, and `newSketch` said "No toolbar tool named "Create new sketch"".
 

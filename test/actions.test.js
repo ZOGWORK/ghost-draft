@@ -1233,7 +1233,8 @@ describe('session timeout guard (0.28.0)', () => {
       expect(r).toMatchObject({ ok: false, viewOnly: true, signedOut: true, reason: expect.stringMatching(/ask the user to sign in/) });
     }
     const viewer = setup(bar).gd;
-    expect(await viewer.newSketch('Top')).toMatchObject({ ok: false, viewOnly: true, signedOut: false, reason: expect.stringMatching(/edit rights/) });
+    expect(await viewer.newSketch('Top')).toMatchObject({ ok: false, viewOnly: true, signedOut: false, reason: expect.stringMatching(/they can edit/) });
+    expect(await viewer.massProperties('Part 1')).toMatchObject({ ok: false, viewOnly: true });
     // Looking is still possible for someone signed in: it gets past the refusal.
     expect((await viewer.showOnly([]).catch((e) => e)).viewOnly).toBeUndefined();
     expect(viewer.actionInProgress()).toBeFalsy();
@@ -1327,6 +1328,8 @@ describe('linear and circular patterns (0.28.0)', () => {
     expect(await lin({ count: 1 })).toMatch(/count must be/);
     expect(await lin({ count: 2.5 })).toMatch(/count must be/);
     expect(await lin({ distance: 0 })).toMatch(/distance must be/);
+    // A count from a variable is worked out first, and checked like a number (0.93.0).
+    expect(await circ({ count: '#no_such_count' })).toMatch(/count: .*no_such_count/);
     expect(await lin({ direction: { view: 'Iso', at: [0, 0] } })).toMatch(/direction needs/);
     expect(await lin({ direction: { view: 'Top', at: [[0, 0], [1, 1]] } })).toMatch(/direction needs/);
     expect(await lin({ axis: dir })).toMatch(/takes direction, not axis/);
