@@ -2,6 +2,17 @@
 
 All notable changes. Versions follow [semver](https://semver.org/).
 
+## 0.94.0
+
+Parts anyone can change from the top of the tree. A number plate for a robotics team, held on by magnets, was made live with these.
+
+- `configInput` adds an input to the Configuration panel: a length, angle, whole number, real number or text, with limits.
+- `sketchText` writes real Onshape text in the open sketch, centred on the Origin and fully defined. `text: '#Team_number'` follows a text input.
+- `variable` takes `measure: { view, at }`: the length of a sketch line or edge, which it then follows.
+- `boolean` Subtract takes `offset`, the printing gap between two parts that fit in each other, and `keep: true` leaves the tools in place.
+- `linearPattern` takes `distance` from a variable, as it did `count`.
+- A value with `<`, `>`, `"` or `&` in it reads back: Onshape keeps it escaped, so `#n > 2 ? 1 : 2` was refused though it was set.
+
 ## 0.93.0
 
 - `setUnits()` sets the length unit of the workspace to Millimeter, reads it back in the dialog opened again, and gives the unit that was there.

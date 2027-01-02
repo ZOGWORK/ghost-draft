@@ -57,6 +57,31 @@ pick, through its row's menu: the eye of a sketch's row only comes with a real p
 Not run live: `revolve` with Add or Intersect, the bolt holes, chamfer and `flange_d` change of the bushing example, and the sign-out message in a real
 sign-out.
 
+## Inputs, sketch text and printing gaps (0.94.0)
+
+Live 2026-12-31 and 2027-01-01, Edge on macOS, in a new document made for it: a team number plate of two parts, 42 features, none failing.
+
+| Call | Result |
+| --- | --- |
+| `configInput` Text, Integer (4 to 8) and three Length inputs | all listed in the panel; a changed value rebuilds the plate |
+| `sketchText({ text: '#Team_number', height: '#number_height' })` | `defined`; centred; the digits follow the input |
+| `variable({ name: 'number_width', measure })` on the text box | 241.35 mm for 33950; follows the number |
+| `boolean` Subtract, `offset: '#print_gap'`, `keep: true` | both parts stay, 0.2 mm between them |
+| `linearPattern` with `distance: '#magnet_spacing'` | 2 to 4 magnets a side |
+| `variable` with `#magnets_per_side > 2 ? … : …` | refused before, though set; reads back now |
+
+The inputs changed, and the volumes read each time (mm³, backplate and team plate), no failing feature:
+
+| Number | Magnets | Corner | Backplate | Team plate |
+| --- | --- | --- | --- | --- |
+| 33950 | 4 × Ø10 × 2 | 3 | 86102.95864 | 42811.68121 |
+| 7 | 8 × Ø10 × 2 | 8 | 43806.96306 | 33830.32174 |
+| 20486 | 8 × Ø6 × 2 | 1 | 87516.57497 | 41420.41166 |
+| 17 | 4 × Ø20 × 3 | 1 | 58947.06584 | 40230.02839 |
+
+Not run live: `configInput` Angle and Real, `sketchText` off the Top plane. The plate was not printed. With the variables in a closed folder, `lengthNow('#wall')` says that
+there is no such variable: the rows are not in the page then.
+
 ## View only documents, and units (0.93.0)
 
 Live 2026-12-30, Edge on macOS (page 1389 × 688), signed out of Onshape, in a document shared by a link, 11 features. Nothing was changed in it.
