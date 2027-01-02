@@ -4446,3 +4446,66 @@ describe('parts hidden while sketching (0.35.0)', () => {
     expect(presses).toEqual([]);
   });
 });
+
+describe('inputs, sketch text and printing gaps (0.94.0)', () => {
+  // The classes and texts of the panel, its list and the dialog as read live; the frame around them is made up.
+  function panel({ refuse = false } = {}) {
+    const row = (name) => '<div class="os-parameter-list-item"><span class="os-param-label">' + name + '</span><input></div>';
+    const all = setup('<div class="configuration-tables-pane"><i class="dropdown-toggle-split"></i><div id="inputs"></div></div>');
+    const { doc, window } = all;
+    instant(window);
+    const seen = { cancelled: 0 };
+    doc.querySelector(SEL.configuration.add).addEventListener('click', () => {
+      doc.querySelector(SEL.configuration.pane).insertAdjacentHTML('beforeend', '<a class="dropdown-item">Configuration variable</a>');
+      doc.querySelector(SEL.configuration.item).addEventListener('click', (e) => {
+        e.target.remove();
+        doc.body.insertAdjacentHTML('beforeend', '<div class="configuration-setup-dialog">' + SEL.configuration.types.map((t) => '<b>' + t + '</b>').join('') +
+          ['Name', 'Minimum', 'Maximum', 'Default'].map(row).join('') +
+          '<button class="button-ok' + (refuse ? ' disabled' : '') + '"></button><button class="backbone-cancel"></button></div>');
+        const dialog = doc.querySelector(SEL.configuration.dialog);
+        dialog.querySelectorAll('b').forEach((b) => b.addEventListener('click', () => { seen.type = b.textContent; }));
+        dialog.querySelector('.backbone-cancel').addEventListener('click', () => { seen.cancelled++; dialog.remove(); });
+        dialog.querySelector('.button-ok').addEventListener('click', () => {
+          seen.values = Array.from(dialog.querySelectorAll('input')).map((i) => i.value);
+          doc.getElementById('inputs').insertAdjacentHTML('beforeend', '<p>' + seen.values[0] + ' </p>');
+          dialog.remove();
+        });
+      });
+    });
+    return Object.assign(all, { seen });
+  }
+
+  it('makes an input with its type, limits and default, and takes no name twice', async () => {
+    const { gd, seen } = panel();
+    expect(await gd.configInput({ name: 'Magnet_d', value: 10, min: 3, max: 20 })).toEqual({ ok: true, name: 'Magnet_d', type: 'Length', value: 10 });
+    expect(seen).toMatchObject({ type: 'Length', values: ['Magnet_d', '3 mm', '20 mm', '10 mm'] });
+    expect((await gd.configInput({ name: 'Magnet_d', value: 10 })).reason).toMatch(/already/);
+    expect(await gd.configInput({ name: 'Team', type: 'Text', value: '33950' })).toMatchObject({ ok: true });
+    expect(seen.values).toEqual(['Team', '', '', '33950']);
+  });
+
+  it('closes the dialog when Onshape does not take the values', async () => {
+    const { gd, doc, seen } = panel({ refuse: true });
+    expect(await gd.configInput({ name: 'n', type: 'Integer', value: 4 })).toMatchObject({ ok: false, reason: expect.stringMatching(/does not take/) });
+    expect(seen.cancelled).toBe(1);
+    expect(doc.querySelector(SEL.configuration.dialog)).toBe(null);
+  });
+
+  it('refuses what it cannot make before touching the page', async () => {
+    const { gd } = setup();
+    const input = async (o) => (await gd.configInput(o)).reason;
+    expect(await input({ name: 'a b', value: 1 })).toMatch(/name needs/);
+    expect(await input({ name: 'a', type: 'Colour', value: 1 })).toMatch(/type must be/);
+    expect(await input({ name: 'a', value: '5' })).toMatch(/a number/);
+    expect(await input({ name: 'a', type: 'Text', value: 'x', min: 1 })).toMatch(/Text has none/);
+    expect((await gd.sketchText({ text: ' ', height: 5 })).reason).toMatch(/text needs/);
+    expect((await gd.sketchText({ text: 'A', height: 0 })).reason).toMatch(/height needs/);
+    expect((await gd.sketchText({ text: 'A', height: 5 })).reason).toMatch(/Open a sketch/);
+    expect((await gd.boolean({ parts: ['Part 1'], offset: 0.2 })).reason).toMatch(/offset is for Subtract/);
+    expect((await gd.boolean({ parts: ['Part 1'], operation: 'Subtract', targets: ['Part 2'], offset: 0 })).reason).toMatch(/offset is for Subtract/);
+    expect(gd.variableProblem({ name: 'w', value: 3, measure: { view: 'Top', at: [0, 0] } })).toMatch(/leave value/);
+    expect(gd.variableProblem({ name: 'w', measure: { view: 'Top' } })).toMatch(/measure needs/);
+    expect(gd.variableProblem({ name: 'w', measure: { view: 'Top', at: [0, 5] } })).toBe(null);
+    expect(gd.openDialog()).toBeFalsy();
+  });
+});

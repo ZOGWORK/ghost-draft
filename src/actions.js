@@ -5480,7 +5480,9 @@ function createActions(doc, win, SEL, reader) {
     // Read the current field. Changing the operation or scope can replace the original input.
     const input = dialogParam(label).querySelector(SEL.numberField);
     if (!input) throw new Error('Missing number field: ' + label);
-    const raw = input.getAttribute(SEL.automationText) || input.value;
+    // Onshape writes the text escaped there: "#n > 2" is "#n &gt; 2" (read live 2027-01-01).
+    const raw = (input.getAttribute(SEL.automationText) || input.value)
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
     const expected = withUnits(value).trim();
     const prefix = label + ':';
     const actual = raw.trim().startsWith(prefix) ? raw.trim().slice(prefix.length).trim() : raw.trim();
@@ -6008,8 +6010,13 @@ function createActions(doc, win, SEL, reader) {
     return settle(before, 'Split', { picked, toolPicked }, (b, a) => a > b, partsBefore);
   }
 
-  /** Boolean the named parts. operation: Union, Subtract or Intersect. */
-  async function boolean({ parts, operation = 'Union', targets }) {
+  /**
+   * Boolean the named parts. operation: Union, Subtract or Intersect. offset (Subtract only) takes that much more away all
+   * round: the printing gap between two parts that fit in each other, which then follows both. keep: true leaves the tool
+   * parts in place.
+   */
+  async function boolean({ parts, operation = 'Union', targets, offset, keep = false }) {
+    if (offset !== undefined && (operation !== 'Subtract' || !isSize(offset))) return { ok: false, reason: 'offset is for Subtract, and needs ' + SIZE };
     if (!(await clearSelection())) return selectionFailure();
     const before = mark();
     const partsBefore = await partCountNow();
@@ -6019,11 +6026,14 @@ function createActions(doc, win, SEL, reader) {
     if (operation !== 'Union') await chooseOption(operation);
     const picked = await pickInto(SEL.labels.booleanTools, parts);
     const targetPicked = targets ? await pickInto(SEL.labels.booleanTargets, targets) : [];
-    await setKeep(false);
+    const gap = offset === undefined ? {} : {
+      offset: [await fill(SEL.labels.booleanOffset, true), await fill(SEL.labels.booleanOffsetAll, true), await setNumber(SEL.labels.offsetDistance, offset)].pop(),
+    };
+    await setKeep(keep);
     await confirmDialog();
     return settle(
-      before, 'Boolean', { picked, targetPicked },
-      operation === 'Union' ? (b, a) => a < b : null, partsBefore,
+      before, 'Boolean', { picked, targetPicked, ...gap },
+      operation === 'Union' && !keep ? (b, a) => a < b : null, partsBefore,
     );
   }
 
@@ -6212,11 +6222,11 @@ function createActions(doc, win, SEL, reader) {
 
   /**
    * Linear pattern: linearPattern({ of: 'Part 9', direction: { view: 'Top', at: [u, v] }, distance: 30, count: 3 }).
-   * distance is the spacing between instances; opposite: true flips the direction.
+   * distance is the spacing between instances, and like count can be a variable ('#pitch'); opposite: true flips the direction.
    */
   async function linearPattern(opts = {}) {
     if (opts.axis !== undefined) return { ok: false, reason: 'A linear pattern takes direction, not axis' };
-    if (!(Number.isFinite(opts.distance) && opts.distance > 0)) return { ok: false, reason: 'distance must be a positive number of mm' };
+    if (!isSize(opts.distance)) return { ok: false, reason: 'distance must be a positive number of mm, or text with a variable, such as "#gap"' };
     return patternFeature(SEL.tools.linearPattern, SEL.labels.patternDirection, opts,
       async () => ({ distance: await setNumber(SEL.labels.distance, opts.distance) }));
   }
@@ -6821,9 +6831,13 @@ function createActions(doc, win, SEL, reader) {
   }
 
   /** Why a variable request cannot be run, or null. Exported for tests. */
-  function variableProblem({ name, value, type = 'Length' } = {}) {
+  function variableProblem({ name, value, type = 'Length', measure } = {}) {
     if (typeof name !== 'string' || !SEL.variableNamePattern.test(name)) return 'name must be letters, digits and _ (not starting with a digit), without the #';
     if (!Object.prototype.hasOwnProperty.call(SEL.labels.variableTypes, type)) return 'type must be ' + Object.keys(SEL.labels.variableTypes).join(', ');
+    if (measure !== undefined) {
+      if (value !== undefined || type !== 'Length') return 'measure gives a length: leave value and type out';
+      return lookFrom(measure && measure.view) && isUV(measure.at) ? null : "measure needs { view: 'Top', at: [u, v] }: a point on the edge to measure";
+    }
     if (!(Number.isFinite(value) || (typeof value === 'string' && value.trim()))) return 'value must be a number, or an expression as text';
     return null;
   }
@@ -6832,29 +6846,44 @@ function createActions(doc, win, SEL, reader) {
    * A variable the model can refer to as #name: variable({ name: 'plate_t', value: 6 }) makes "#plate_t = 6 mm".
    * type is 'Length' (mm, default), 'Angle' (deg) or 'Number'; a text value is typed as it is (an expression,
    * or a value with its own unit). Assigned and the type are chosen every time. Use it in another feature as a
-   * text value: extrude({ ..., depth: '#plate_t' }).
+   * text value: extrude({ ..., depth: '#plate_t' }). measure: { view: 'Top', at: [u, v] } in place of a value makes it the
+   * length of the sketch line or edge seen there, which it then follows: the width of a text, say.
    */
   async function variable(opts = {}) {
-    const { name, value, type = 'Length' } = opts;
-    const problem = variableProblem({ name, value, type });
+    const { name, value, type = 'Length', measure } = opts;
+    const problem = variableProblem(opts);
     if (problem) return { ok: false, reason: problem };
     // Onshape takes the same name again without a word, and what is made next then uses the new value.
     const now = await variableNow(name);
     if (now !== null) return { ok: false, reason: '#' + name + ' is there already (' + now + '): change it with setVariable, or take another name' };
     if (!(await clearSelection())) return selectionFailure();
+    const aimed = measure && (await aimAt(measure.view, measure.at));
+    if (aimed && !aimed.ok) return aimed;
     const before = mark();
     const partsBefore = await partCountNow();
     await activate(SEL.tools.variable);
     if (!(await waitFor(() => openDialog()))) return { ok: false, reason: 'Variable dialog did not open' };
     await sleep(500);
-    await ensureOption(SEL.labels.variableAssigned);
+    await ensureOption(measure ? SEL.labels.variableMeasured : SEL.labels.variableAssigned);
     await ensureOption(type);
     const box = dialogParam(SEL.labels.variableName).querySelector('input');
     if (!box) throw new Error('The Variable dialog has no Name box');
     await setField(box, name);
     await sleep(300);
     const typed = typeof value === 'number' ? value + SEL.labels.variableTypes[type] : value;
-    const set = await setNumber(SEL.labels.variableValue, typed);
+    let set;
+    if (measure) {
+      press(dialogParam(SEL.labels.variableEntities));
+      await sleep(200);
+      const at = toPx(aimed.look, measure.at);
+      await pressCanvas(viewport(), at[0], at[1]);
+      const picked = await waitFor(() => {
+        const now = entries(dialogParam(SEL.labels.variableEntities));
+        return now.length ? now : null;
+      }, 2500);
+      if (!picked || picked.length !== 1) throw new Error('No edge at [' + measure.at.join(', ') + '] in the ' + measure.view + ' view');
+      set = picked[0];
+    } else set = await setNumber(SEL.labels.variableValue, typed);
     await sleep(800);
     const nameNow = dialogParam(SEL.labels.variableName).querySelector('input');
     if (!nameNow || nameNow.value !== name) throw new Error('The variable name reads ' + (nameNow ? '"' + nameNow.value + '"' : 'nothing') + ', not ' + name);
@@ -7379,6 +7408,142 @@ function createActions(doc, win, SEL, reader) {
       notice: notices(seen),
       snapshot: reader.snapshot(),
     };
+  }
+
+  /**
+   * An input at the top of the Part Studio, which anyone can change without opening a feature:
+   * configInput({ name: 'Team_number', type: 'Text', value: '33950' }), configInput({ name: 'Magnets', type: 'Integer',
+   * value: 4, min: 4, max: 8 }). type: Length (mm, default), Angle, Integer, Real or Text. Other values use it as '#name';
+   * text in a sketch takes a Text input (sketchText's input). Onshape keeps a typed value between min and max.
+   */
+  async function configInput({ name, type = 'Length', value, min, max } = {}) {
+    const C = SEL.configuration;
+    if (!SEL.variableNamePattern.test(name || '')) return { ok: false, reason: 'name needs letters, digits and _, such as Team_number' };
+    if (!C.types.includes(type)) return { ok: false, reason: 'type must be one of ' + C.types.join(', ') };
+    const isText = type === 'Text';
+    if (isText ? typeof value !== 'string' || !value : !Number.isFinite(value)) return { ok: false, reason: 'value needs ' + (isText ? 'some text' : 'a number') };
+    if ([min, max].some((v) => v !== undefined && (isText || !Number.isFinite(v)))) return { ok: false, reason: 'min and max need numbers, and Text has none' };
+    const shown = (sel) => Array.from(doc.querySelectorAll(sel)).find(visible);
+    if (!shown(C.pane)) {
+      const toggle = doc.querySelector(C.toggle);
+      if (!toggle) return { ok: false, reason: 'No Configuration panel button' };
+      press(toggle);
+    }
+    const pane = await waitFor(() => shown(C.pane), 3000);
+    if (!pane) return { ok: false, reason: 'The Configuration panel did not open' };
+    const has = () => new RegExp('(^|\\s)' + name + '(\\s|$)').test(reader.text(shown(C.pane)));
+    if (has()) return { ok: false, reason: 'There is an input named ' + name + ' already' };
+    press(shown(C.add));
+    const item = await waitFor(() => Array.from(doc.querySelectorAll(C.item)).find((e) => visible(e) && reader.text(e) === C.variable), 3000);
+    if (!item) return { ok: false, reason: 'No "' + C.variable + '" in the panel\'s list' };
+    press(item);
+    const dialog = await waitFor(() => shown(C.dialog), 3000);
+    if (!dialog) return { ok: false, reason: 'The Variable input dialog did not open' };
+    const giveUp = (reason) => {
+      press(dialog.querySelector(C.cancel));
+      return { ok: false, reason };
+    };
+    const choice = Array.from(dialog.querySelectorAll('*')).find((e) => !e.children.length && reader.text(e) === type);
+    if (!choice) return giveUp('No type ' + type + ' in the dialog');
+    press(choice);
+    await sleep(400);
+    const unit = { Length: ' mm', Angle: ' deg' }[type] || '';
+    for (const [label, v] of [['Name', name], ['Minimum', min], ['Maximum', max], ['Default', value]]) {
+      if (v === undefined) continue;
+      const row = Array.from(dialog.querySelectorAll(C.row)).find((r) => reader.text(r.querySelector(C.label)) === label);
+      const box = row && row.querySelector('input');
+      if (!box) return giveUp('No ' + label + ' box in the dialog');
+      await setField(box, label === 'Name' ? v : v + unit, { enter: false });
+      await sleep(150);
+    }
+    const ok = dialog.querySelector(C.ok);
+    if (!(await waitFor(() => !ok.classList.contains('disabled'), 2000))) return giveUp('Onshape does not take these values');
+    press(ok);
+    if (!(await waitFor(() => !visible(dialog), 3000))) return giveUp('Onshape did not accept the input');
+    const listed = !!(await waitFor(has, 4000));
+    return { ok: listed, name, type, value, ...(listed ? {} : { reason: name + ' does not show in the Configuration panel' }) };
+  }
+
+  /**
+   * Real Onshape text in the open sketch, centred on the Origin: sketchText({ text: '33950', font: 'Allerta Stencil',
+   * height: '#num_h' }). The middle line of the text box gets the Origin as its midpoint and the height as its dimension,
+   * so the sketch is fully defined and the text stays centred when it is changed. font: as Onshape lists it; a stencil
+   * font needs no bridges. ok when font and text read back and the sketch is defined. text: '#Team_number' makes the text
+   * follow that Text input (configInput), by Onshape's own "Convert to expression".
+   */
+  async function sketchText({ text, font = 'Allerta Stencil', height } = {}) {
+    if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: 'text needs the words to write' };
+    if (!isSize(height)) return { ok: false, reason: 'height needs ' + SIZE };
+    if (!openDialog()) return { ok: false, reason: 'Open a sketch first (newSketch)' };
+    const size = await lengthNow(withUnits(height));
+    if (size.problem) return { ok: false, reason: 'height: ' + size.problem };
+    const h = size.mm;
+    const frame = await openSketchView();
+    if (!frame.ok) return frame;
+    const vp = viewport();
+    const follows = /^#[A-Za-z_]\w*$/.test(text);
+    const left = -0.42 * h * (follows ? 5 : text.length);
+    const corners = [[left, h / 2], [left + h, -h / 2]].map((p) => toPx(frame, p));
+    if (!onCanvas(frame, corners)) return { ok: false, reason: 'The text does not fit on the canvas: zoomTo the plate first' };
+    await hidePartsForSketch();
+    await activate(SEL.sketchTools.text);
+    await unsnapped(async () => {
+      for (const p of corners) await pressCanvas(vp, p[0], p[1]);
+    });
+    const dialog = await waitFor(() => Array.from(doc.querySelectorAll(SEL.sketchText.dialog)).find(visible), 3000);
+    if (!dialog) {
+      key('Escape');
+      return { ok: false, reason: 'The Text dialog did not open' };
+    }
+    const giveUp = (reason) => {
+      press(dialog.querySelector(SEL.sketchText.cancel));
+      key('Escape');
+      return { ok: false, reason };
+    };
+    const list = dialog.querySelector(SEL.sketchText.font);
+    const option = Array.from(list.options).find((o) => o.text.trim() === font);
+    if (!option) return giveUp('No font "' + font + '". Onshape has: ' + Array.from(list.options).map((o) => o.text.trim()).join(', '));
+    // The list is set by its value: opened, a native list would cover the page.
+    list.value = option.value;
+    dispatch(list, new win.Event('change', { bubbles: true }));
+    await sleep(300);
+    let box = dialog.querySelector(SEL.sketchText.text);
+    if (follows) {
+      press(box, { button: 2 });
+      const item = await waitFor(() => Array.from(doc.querySelectorAll(SEL.sketchText.menuItem))
+        .find((e) => visible(e) && reader.text(e) === SEL.sketchText.toExpression), 2000);
+      if (!item) return giveUp('No "' + SEL.sketchText.toExpression + '" in the menu of the text box');
+      press(item);
+      box = await waitFor(() => Array.from(dialog.querySelectorAll(SEL.sketchText.expression)).find(visible), 2000);
+      if (!box) return giveUp('The text box did not become an expression');
+      await setField(box, text);
+    } else {
+      box.focus();
+      Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, 'value').set.call(box, text);
+      dispatch(box, new win.Event('input', { bubbles: true }));
+      dispatch(box, new win.Event('change', { bubbles: true }));
+    }
+    await sleep(500);
+    if (box.value !== text || list.options[list.selectedIndex] !== option) return giveUp('The text or its font did not take');
+    press(dialog.querySelector(SEL.sketchText.ok));
+    if (!(await waitFor(() => !visible(dialog), 3000))) return giveUp('Onshape did not accept the text');
+    await sleep(600);
+    key('Escape');
+    await sleep(300);
+    // The top line of the box tells how wide the text came out, and so where its middle line is.
+    const top = toPx(frame, [left + h / 4, h / 2]);
+    const m = SEL.lengthReadout.exec((await readoutAt(vp, top[0], top[1], SEL.lengthReadout)) || '');
+    if (!m) return { ok: false, sketchModified: true, reason: 'The text was written, but its box could not be read, so it is not centred' };
+    await letGo();
+    const width = Number(m[1]);
+    const middle = toPx(frame, [left + width / 2, -0.45 * h]);
+    const centred = await constrain('Midpoint', [middle, 'Origin']);
+    if (!centred.ok) return Object.assign(centred, { sketchModified: true, width });
+    const on = toPx(frame, [0, -0.45 * h]);
+    const sized = await dimensionAt(on, [toPx(frame, [-width / 2 - 0.15 * h, 0.1 * h]), toPx(frame, [-width / 2 - 0.25 * h, 0.2 * h])], height);
+    const state = await sketchState();
+    return { ok: sized.ok && state === 'defined', text, font, width, height: withUnits(height), state, sketchModified: true,
+      ...(sized.ok ? {} : { reason: sized.reason }) };
   }
 
   /**
@@ -9266,7 +9431,7 @@ function createActions(doc, win, SEL, reader) {
     // Building blocks for features without their own action (see skill/SKILL.md, "Any other feature")
     press, key, setField, waitFor, sleep, clearSelection,
     tool, activate, rowLabel, revealRow, openDialog, dialogParam, pickInto, setNumber, chooseOption, confirmDialog,
-    actionInProgress, sessionTimedOut, budget, createPartStudio: standalone(createPartStudio), renameTab: standalone(renameTab), setUnits: standalone(setUnits),
+    actionInProgress, sessionTimedOut, budget, createPartStudio: standalone(createPartStudio), renameTab: standalone(renameTab), setUnits: standalone(setUnits), configInput: standalone(configInput),
     newSketch: adding(newSketch), sketchOnFace: adding(sketchOnFace), viewFor, constrain: inDialog(withMm(constrain, true)), sketchState, pointAt, locateOrigin,
     sketchFrame: inDialog(sketchFrame),
     rectangle: inDialog(rectangle), circle: inDialog(circle), line: inDialog(line),
@@ -9284,7 +9449,7 @@ function createActions(doc, win, SEL, reader) {
     massProperties: standalone(massProperties), assignMaterial: standalone(assignMaterial), showOnly: standalone(showOnly), showAgain: standalone(showAgain), flexTest: standalone(flexTest, true), flexProblem, flexFault, quantity, dialogText, cancelDialog, cancelSketch, notices, flipDirection, setDirection,
     // Any feature or sketch tool
     describeDialog, inspectDialog, fill, feature: adding(feature), editFeature: standalone(editFeature),
-    finishEdit: inDialog(finishEdit), draw: inDialog(withMm(draw, false)), dimensionAt: inDialog(dimensionAt),
+    finishEdit: inDialog(finishEdit), draw: inDialog(withMm(draw, false)), sketchText: inDialog(sketchText), dimensionAt: inDialog(dimensionAt),
     trim: inDialog(trim), offset: inDialog(offset), slot: inDialog(slot), polygon: inDialog(polygon), sketchFillet: inDialog(sketchFillet), zoomTo: inDialog(zoomTo), zoomWindow, windowShows, furtherOut, offsetPlan, dimension: inDialog(dimensionTool), editDimension: standalone(editDimension), dimensionPlan, dimensionTries,
     placingTries, pickRow, onRow, lastParts, byHand, setAllParts, hideParts: inDialog(hidePartsForSketch), restoreParts: inDialog(restoreParts),
   };

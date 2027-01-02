@@ -191,6 +191,37 @@ var GD_SELECTORS = {
     // (with an "R…" label wherever it lands); Enter opens the canvas value box at that radius, and the typed
     // radius makes the fillet, with its own radius dimension. Typed digits do nothing.
     fillet: 'Sketch fillet',
+    text: 'Text',
+  },
+
+  // The Configuration panel and its "Variable input" dialog, read live 2027-01-01. The inputs made there stand at the top of
+  // the Part Studio's tree, and #name uses them in any value.
+  configuration: {
+    toggle: '[data-bs-original-title="Configuration panel"]',
+    pane: '.configuration-tables-pane',
+    add: '.configuration-tables-pane .dropdown-toggle-split',
+    item: '.configuration-tables-pane .dropdown-item',
+    variable: 'Configuration variable',
+    dialog: '.configuration-setup-dialog',
+    row: '.os-parameter-list-item',
+    label: '.os-param-label',
+    types: ['Length', 'Angle', 'Integer', 'Real', 'Text'],
+    ok: '.button-ok',
+    cancel: '.backbone-cancel',
+  },
+
+  // The sketch Text tool, read live 2027-01-01: two presses give the corners of the text box, then this dialog opens. OK
+  // keeps the height of the box and stretches its width to the text; an upright construction line runs down its middle.
+  sketchText: {
+    dialog: '.sketch-text-dialog',
+    font: 'select.sketch-text-font-value',
+    text: 'textarea.sketch-textarea-value',
+    // Right-click on the text, then this entry: the box then takes an expression, such as #Team_number.
+    menuItem: '.context-menu-item',
+    toExpression: 'Convert to expression',
+    expression: 'input.os-param-number',
+    ok: '.button-ok',
+    cancel: '.backbone-cancel',
   },
 
   // Sketch Linear pattern's preview, read live 2026-12-20 (build 1.225.1001599, Top plane): instance
@@ -360,6 +391,10 @@ var GD_SELECTORS = {
     // Length / Angle / Number / Other choices, then Name (a text box), Value and Description. The row reads
     // "#gd_t = 6 mm" and its type is assign-variable.
     variableAssigned: 'Assigned',
+    variableMeasured: 'Measured',
+    variableEntities: 'Entities',
+    booleanOffset: 'Offset',
+    booleanOffsetAll: 'Offset all',
     variableTypes: { Length: ' mm', Angle: ' deg', Number: '' },
     variableName: 'Name',
     variableValue: 'Value',
